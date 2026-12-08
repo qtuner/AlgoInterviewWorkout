@@ -45,6 +45,13 @@ static class Screenshots
             await view.RunCodeAsync();
             await Settle();
             Save(window, Path.Combine(folder, "problem.png"), log);
+
+            var scratch = ScratchWindow.Show();
+            await Settle();
+            await scratch.RunAsync();
+            await Settle();
+            Save(scratch, Path.Combine(folder, "scratchpad.png"), log);
+            scratch.Close();
             log.Add("ok");
         }
         catch (Exception e) { log.Add("error: " + e); }

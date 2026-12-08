@@ -29,7 +29,9 @@ sealed class HomeView : ScrollViewer, IRefreshable
             Ui.Button("Notebook", () => MainWindow.Shared.Show(new NotebookView(), "Notebook"),
                       tooltip: "Your code and Claude's feedback, for review"),
             Ui.Button("C# cheat sheet", () => MainWindow.Shared.Show(new CheatSheetView(), "C# cheat sheet"),
-                      tooltip: "Arrays and collections: read before you start")).Margin(0, 10, 0, 0));
+                      tooltip: "Arrays and collections: read before you start"),
+            Ui.Button("Scratchpad", ScratchWindow.Open,
+                      tooltip: "A second window to try C# in: collections, arrays, LINQ. Compiles and runs (F5)")).Margin(0, 10, 0, 0));
         if (App.Claude is null)
             top.Children.Add(Ui.Caption("Claude isn't connected yet: open Settings to use Claude Code or an API key.").Margin(0, 6, 0, 0));
         page.Children.Add(Ui.Card(top, 20));

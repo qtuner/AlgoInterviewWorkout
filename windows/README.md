@@ -30,8 +30,9 @@ dotnet run --project src\AlgoReps.Windows
 2. Optionally **Set interview date**, then **Let Claude pick the problems**: one call reads
    the whole catalogue and what you've done and lays out the days until the interview.
    Without a date you get a standard 14-day plan.
-3. For the ▶ Run button (F5), install the .NET 11 SDK; the app says so in Settings if it's
-   missing. Everything else works without it.
+3. For the ▶ Run button (F5) and the **Scratchpad** (a second window for trying C#:
+   collections, arrays, LINQ, with starter snippets), install the .NET 11 SDK; the app says so
+   in Settings if it's missing. Everything else works without it.
 
 The app follows Windows' light or dark mode; **Settings → Appearance** sets one or the other.
 Your progress is saved in `%APPDATA%\AlgoReps`.
@@ -40,7 +41,7 @@ Your progress is saved in `%APPDATA%\AlgoReps`.
 
 | Key | Does |
 |---|---|
-| F5 | Run the editor |
+| F5 | Run the editor (in a problem or the Scratchpad) |
 | Ctrl+Shift+/ | Comment out notes (lines that aren't C#) |
 | Alt+← | Back |
 | Tab / Shift+Tab | Indent / outdent four spaces |

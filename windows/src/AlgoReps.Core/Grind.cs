@@ -132,6 +132,8 @@ public sealed class Settings
     public bool UseClaudeCode { get; set; }
     /// "System" (follow Windows), "Light" or "Dark".
     public string Theme { get; set; } = "System";
+    /// What the scratchpad window holds; null when it is empty or still the starter.
+    public string? ScratchCode { get; set; }
 }
 
 public sealed class ProgressData

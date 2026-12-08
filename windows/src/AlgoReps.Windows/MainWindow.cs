@@ -26,11 +26,15 @@ public sealed class MainWindow : Window
         _backButton = Ui.Button("‹ Back", Back);
         _backButton.Visibility = Visibility.Collapsed;
         var settings = Ui.Button("Settings", () => new SettingsWindow { Owner = this }.ShowDialog());
+        settings.Margin = new Thickness(0);
+        var scratch = Ui.Button("Scratchpad", ScratchWindow.Open, tooltip: "A second window to try C# in; compiles and runs (F5)");
         var bar = new DockPanel { Margin = new Thickness(12, 8, 12, 8) };
         DockPanel.SetDock(_backButton, Dock.Left);
         DockPanel.SetDock(settings, Dock.Right);
+        DockPanel.SetDock(scratch, Dock.Right);
         bar.Children.Add(_backButton);
         bar.Children.Add(settings);
+        bar.Children.Add(scratch);
         _title.VerticalAlignment = VerticalAlignment.Center;
         _title.Margin = new Thickness(8, 0, 0, 0);
         bar.Children.Add(_title);

@@ -360,6 +360,19 @@ public class RunnerTests
     }
 
     [Fact]
+    public void EveryScratchSnippetRuns()
+    {
+        Assert.NotNull(CSharpRunner.DotnetPath());
+        Assert.Equal(RunKind.Ran, CSharpRunner.Run(Scratch.Starter, CSharpRunner.ScratchFolder).Kind);
+        foreach (var (title, code) in Scratch.Snippets)
+        {
+            var r = CSharpRunner.Run(code, CSharpRunner.ScratchFolder);
+            Assert.True(r.Kind == RunKind.Ran, $"{title}: {r.Kind}\n{r.Output}");
+            Assert.NotEmpty(r.Output);
+        }
+    }
+
+    [Fact]
     public void RunsCompilesCrashesAndStops()
     {
         Assert.NotNull(CSharpRunner.DotnetPath());

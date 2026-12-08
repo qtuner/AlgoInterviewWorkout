@@ -70,6 +70,11 @@ named the pattern, traced your code and checked edge cases. Grind practises all 
    interviewer would: does it compile, is it correct, what does it cost, which edge cases
    does it miss.
 
+**Scratchpad** opens a second window with a loose editor that compiles and runs: try a
+`Dictionary`, a `HashSet`, `Array.Sort` or a LINQ query beside the problem, starting from one
+of the built-in snippets for arrays, lists, dictionaries, sets, stacks and queues, strings,
+LINQ and recursion. What you type there is kept.
+
 Hints and full solutions (with a trace and the complexity reasoning) are one click away, but
 only when you ask for them. Claude is told not to give away the pattern until you have seen
 the hint. A timer (with pause) keeps you honest.

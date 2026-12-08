@@ -34,14 +34,16 @@ public static partial class CSharpRunner
 
     /// One fixed folder, so the SDK's build cache makes later runs quick.
     public static string Folder => Path.Combine(Path.GetTempPath(), "AlgoRepsRun");
+    /// The scratchpad's own build folder, so it can run while a problem's editor does.
+    public static string ScratchFolder => Path.Combine(Path.GetTempPath(), "AlgoRepsScratch");
 
-    public static Task<RunResult> RunAsync(string code) => Task.Run(() => Run(code));
+    public static Task<RunResult> RunAsync(string code, string? folder = null) => Task.Run(() => Run(code, folder));
 
-    public static RunResult Run(string code)
+    public static RunResult Run(string code, string? folder = null)
     {
         if (DotnetPath() is not { } dotnet)
             return new(RunKind.Failed, "The .NET SDK isn't installed. Get it from https://dot.net and restart the app.");
-        var dir = Folder;
+        var dir = folder ?? Folder;
         var outDir = Path.Combine(dir, "out");
         try
         {
