@@ -46,7 +46,7 @@ static class Screenshots
             await Settle();
             Save(window, Path.Combine(folder, "problem.png"), log);
 
-            var scratch = ScratchWindow.Show();
+            var scratch = ScratchWindow.OpenWindow();
             await Settle();
             await scratch.RunAsync();
             await Settle();

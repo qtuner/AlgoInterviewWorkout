@@ -22,9 +22,9 @@ sealed class ScratchWindow : Window
     bool _running;
 
     /// Opens the scratchpad, or brings the open one to the front.
-    public static void Open() => Show();
+    public static void Open() => OpenWindow();
 
-    internal static ScratchWindow Show()
+    internal static ScratchWindow OpenWindow()
     {
         if (_open is { } w) { w.Activate(); return w; }
         _open = new ScratchWindow();
