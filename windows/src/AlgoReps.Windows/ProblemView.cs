@@ -36,6 +36,10 @@ sealed class ProblemView : Grid
     readonly Dictionary<int, string> _stepErrors = [];
     readonly HashSet<List<Message>> _asking = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<List<Message>, string> _askErrors = new(ReferenceEqualityComparer.Instance);
+    /// Half-typed follow-up questions, kept across re-renders (opening a step rebuilds every card).
+    readonly Dictionary<List<Message>, string> _askDrafts = new(ReferenceEqualityComparer.Instance);
+    /// True while ShowCode puts text in the editor, so the starter isn't taken for the learner's work.
+    bool _loading;
     bool _reviewing;
     string? _reviewError;
     bool _running;
@@ -100,8 +104,9 @@ sealed class ProblemView : Grid
 
         _editor.TextChanged += (_, _) =>
         {
-            if (Work.Code == _editor.Text) return;
+            if (_loading || Work.Code == _editor.Text) return;
             Work.Code = _editor.Text;
+            _stepErrors.Clear();
             Resume();
             _saveSoon.Stop();
             _saveSoon.Start();
@@ -124,9 +129,14 @@ sealed class ProblemView : Grid
     /// caret at the end of step 1 so the learner can type the restatement straight away.
     void ShowCode()
     {
-        if (!GrindWork.IsBlank(Work.Code)) { _editor.Text = Work.Code; return; }
-        _editor.Text = GrindWork.Starter;
-        _editor.CaretIndex = GrindWork.Starter.IndexOf(Environment.NewLine, StringComparison.Ordinal);
+        _loading = true;
+        try
+        {
+            if (!GrindWork.IsBlank(Work.Code)) { _editor.Text = Work.Code; return; }
+            _editor.Text = GrindWork.Starter;
+            _editor.CaretIndex = GrindWork.Starter.IndexOf(Environment.NewLine, StringComparison.Ordinal);
+        }
+        finally { _loading = false; }
     }
 
     /// Screenshots: types code into the editor as if the learner had.
@@ -210,7 +220,11 @@ sealed class ProblemView : Grid
         if (question.Trim().Length == 0) return;
         _asking.Add(thread);
         render();
-        await Ask(c => _session.AskAsync(c, thread, question.Trim()), e => { if (e is null) _askErrors.Remove(thread); else _askErrors[thread] = e; });
+        await Ask(c => _session.AskAsync(c, thread, question.Trim()), e =>
+        {
+            if (e is null) { _askErrors.Remove(thread); _askDrafts.Remove(thread); }
+            else _askErrors[thread] = e;
+        });
         _asking.Remove(thread);
         render();
     }
@@ -252,11 +266,11 @@ sealed class ProblemView : Grid
         var (label, color) = Ui.VerdictLabel(s?.Verdict);
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
 
-        // The row: ✓ ! ✗ for Claude's verdict, ● when ticked by hand, ○ when not done.
-        var (mark, markColor) = s?.Verdict switch
+        // The row: ○ until the step is ticked; then ✓ ! ✗ for Claude's verdict, or ● when ticked by hand.
+        var (mark, markColor) = s is not { Ticked: true } ? ("○", Ui.Secondary) : s.Verdict switch
         {
             Verdict.Good => ("✓", Ui.Good), Verdict.Almost => ("!", Ui.Warn), Verdict.Missing => ("✗", Ui.Bad),
-            _ => s is { Ticked: true } ? ("●", Ui.Good) : ("○", Ui.Secondary),
+            _ => ("●", Ui.Good),
         };
         var glyph = Ui.Text(mark, 15, FontWeights.Bold, markColor, wrap: false);
         glyph.Width = 22;
@@ -275,11 +289,17 @@ sealed class ProblemView : Grid
         {
             Child = row, Padding = new Thickness(6, 7, 8, 7), CornerRadius = new CornerRadius(6),
             Cursor = Cursors.Hand, Background = Brushes.Transparent,
-            ToolTip = s?.Verdict is null ? detail : $"{label}: {s.Feedback}",
+            ToolTip = s?.Verdict is null ? detail : s.Feedback is { } fb ? $"{label}: {fb}" : label,
         };
         header.MouseEnter += (_, _) => header.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
         header.MouseLeave += (_, _) => header.Background = Brushes.Transparent;
-        header.MouseLeftButtonUp += (_, _) => { if (!_expanded.Remove(i)) _expanded.Add(i); RenderSteps(); };
+        header.MouseLeftButtonUp += (_, _) =>
+        {
+            // An "open" forced by an error closes on the first click instead of toggling.
+            if (_stepErrors.Remove(i)) _expanded.Remove(i);
+            else if (!_expanded.Remove(i)) _expanded.Add(i);
+            RenderSteps();
+        };
         panel.Children.Add(header);
         if (!open) return panel;
 
@@ -330,6 +350,8 @@ sealed class ProblemView : Grid
         }
         if (App.Claude is null) return panel;
         var input = new TextBox { MinWidth = 200, Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(0, 6, 8, 0) };
+        input.Text = _askDrafts.GetValueOrDefault(thread, "");
+        input.TextChanged += (_, _) => { if (input.Text.Length == 0) _askDrafts.Remove(thread); else _askDrafts[thread] = input.Text; };
         var busy = _asking.Contains(thread);
         input.IsEnabled = !busy;
         var send = Ui.Button(busy ? "Asking…" : "Ask", () => AskFollowUp(thread, input.Text, render));
@@ -430,7 +452,7 @@ sealed class ProblemView : Grid
 
     internal async Task RunCodeAsync()
     {
-        if (_running || _editor.Text.Trim().Length == 0 || CSharpRunner.DotnetPath() is null) return;
+        if (_running || GrindWork.IsBlank(_editor.Text) || CSharpRunner.DotnetPath() is null) return;
         _running = true;
         RenderRun();
         _runResult = await CSharpRunner.RunAsync(_editor.Text);
@@ -592,7 +614,7 @@ sealed class ProblemView : Grid
         Button? copy = null;
         copy = Ui.Button("Copy for chatbot", () =>
         {
-            Clipboard.SetText(Prompts.Chatbot(P, _editor.Text, Work.Hinted || Work.SawSolution, App.TopicTitle));
+            Clipboard.SetText(Prompts.Chatbot(P, GrindWork.WithoutStarter(_editor.Text), Work.Hinted || Work.SawSolution, App.TopicTitle));
             copy!.Content = "Copied: paste it into any chatbot";
         }, tooltip: "The problem, the steps and your editor, ready for ChatGPT, Claude or Gemini");
         left.Children.Add(copy);

@@ -75,8 +75,25 @@ public sealed class GrindWork
     public static readonly string Starter =
         $"// 1. Restate the problem here{Environment.NewLine}// 2. Ask clarifying questions here{Environment.NewLine}";
 
-    /// True when the code is blank or still just the untouched starter.
-    public static bool IsBlank(string code) => string.IsNullOrWhiteSpace(code) || code.Trim() == Starter.Trim();
+    /// The starter's lines, so they can be told apart from what the learner wrote.
+    public static readonly IReadOnlyList<string> StarterLines =
+        Starter.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    static bool IsStarterLine(string line) => StarterLines.Contains(line.Trim());
+
+    /// True when the code is blank or holds nothing but the starter's own lines (a stray
+    /// newline or a deleted placeholder doesn't make it work in progress).
+    public static bool IsBlank(string code) =>
+        string.IsNullOrWhiteSpace(code) || code.Split('\n').All(l => l.Trim().Length == 0 || IsStarterLine(l));
+
+    /// The code without the app's own placeholder lines: what Claude and the clipboard get, so
+    /// an untouched "// 2. Ask clarifying questions here" isn't judged as the learner's question.
+    public static string WithoutStarter(string code)
+    {
+        if (!StarterLines.Any(l => code.Contains(l))) return code;
+        var newline = code.Contains("\r\n") ? "\r\n" : "\n";
+        return string.Join(newline, code.Replace("\r\n", "\n").Split('\n').Where(l => !IsStarterLine(l)));
+    }
 
     public string Code { get; set; } = "";
     public Dictionary<int, StepState> Steps { get; set; } = [];

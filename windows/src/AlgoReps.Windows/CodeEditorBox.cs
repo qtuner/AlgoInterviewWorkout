@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace AlgoReps.Windows;
 
@@ -29,12 +30,28 @@ sealed class CodeEditorBox : TextBox
         SetResourceReference(CaretBrushProperty, "TextFillColorPrimaryBrush");
     }
 
-    // The theme's focus style sets the background inside its template; put ours back on top.
+    // The theme's focus style sets the background inside its template; put ours back on top
+    // while focused, and let the template's own triggers (hover, disabled) have it back after.
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnGotKeyboardFocus(e);
-        if (Template?.FindName("ContentBorder", this) is System.Windows.Controls.Border b)
-            b.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        if (TemplateBorder() is { } b) b.SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+    }
+
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        TemplateBorder()?.ClearValue(BackgroundProperty);
+    }
+
+    /// The template's outer border: by its Fluent name when that still holds, otherwise the
+    /// first Border in the visual tree, so a renamed template part doesn't bring the white box back.
+    Border? TemplateBorder()
+    {
+        if (Template?.FindName("ContentBorder", this) is Border named) return named;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(this); i++)
+            if (VisualTreeHelper.GetChild(this, i) is Border b) return b;
+        return null;
     }
 
     string LineBeforeCaret()

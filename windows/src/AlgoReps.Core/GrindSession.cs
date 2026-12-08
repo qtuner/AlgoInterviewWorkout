@@ -14,6 +14,8 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
     public int? SessionIndex { get; private set; }
 
     public string SystemPrompt => Prompts.System(Problem, Topic, topicTitle);
+    /// What Claude is shown: the editor without the app's own placeholder lines.
+    public string Editor => GrindWork.WithoutStarter(Work.Code);
     bool MayReveal => Work.Hinted || Work.SawSolution;
 
     public int SessionNumber => SessionIndex.GetValueOrDefault(store.Record(Problem.Id).History.Count) + 1;
@@ -52,7 +54,7 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
     /// Judges step `i` (0-based) from the editor.
     public async Task CheckStepAsync(IClaude claude, int i)
     {
-        var ask = Prompts.StepAsk(i + 1, MayReveal, Work.Code);
+        var ask = Prompts.StepAsk(i + 1, MayReveal, Editor);
         var reply = await claude.CompleteAsync(SystemPrompt, [Message.User(ask)], "low", thinkingOff: true, maxTokens: 800);
         var (verdict, rest) = Steps.ParseVerdict(reply);
         var (feedback, say) = Steps.SplitSuggestion(rest);
@@ -69,7 +71,7 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
     /// Judges every step in one call; each gets its own verdict and follow-up thread.
     public async Task CheckAllAsync(IClaude claude)
     {
-        var ask = Prompts.AllStepsAsk(MayReveal, Work.Code);
+        var ask = Prompts.AllStepsAsk(MayReveal, Editor);
         var reply = await claude.CompleteAsync(SystemPrompt, [Message.User(ask)], "low", Prompts.AllStepsSchema(), thinkingOff: true, maxTokens: 4000);
         JsonArray items;
         try { items = JsonNode.Parse(reply)?["steps"]?.AsArray() ?? throw new FormatException(); }
@@ -91,7 +93,7 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
             s.Model = claude.Model;
             s.Ticked = true;
             var said = $"{verdict?.ToString().ToUpperInvariant()}\n{feedback}" + (s.Suggestion is { } x ? $"\nSAY: {x}" : "");
-            s.Thread = [Message.User($"Judge step {n}, \"{Steps.Talk[n - 1].Title}\", from my editor:\n```\n{Work.Code}\n```"), Message.Assistant(said)];
+            s.Thread = [Message.User($"Judge step {n}, \"{Steps.Talk[n - 1].Title}\", from my editor:\n```\n{Editor}\n```"), Message.Assistant(said)];
         }
         Save();
     }
@@ -132,7 +134,7 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
     /// The interviewer's review of the finished code.
     public async Task ReviewAsync(IClaude claude)
     {
-        var ask = Message.User(Prompts.ReviewAsk(Work.Code));
+        var ask = Message.User(Prompts.ReviewAsk(Editor));
         var reply = await claude.CompleteAsync(SystemPrompt, [ask], "low");
         Work.Review = reply;
         Work.ReviewModel = claude.Model;

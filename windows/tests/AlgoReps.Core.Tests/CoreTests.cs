@@ -227,6 +227,10 @@ public class SessionTests
         Assert.True(new GrindWork { Code = GrindWork.Starter }.IsEmpty);
         Assert.True(new GrindWork { Code = "  " + GrindWork.Starter.Trim() + "\n\n" }.IsEmpty);
         Assert.False(new GrindWork { Code = GrindWork.Starter + "int x = 1;" }.IsEmpty);
+        // A stray newline, or one placeholder deleted, is still not work.
+        Assert.True(new GrindWork { Code = GrindWork.Starter + Environment.NewLine }.IsEmpty);
+        Assert.True(new GrindWork { Code = GrindWork.StarterLines[0] + "\r\n\r\n" }.IsEmpty);
+        Assert.False(new GrindWork { Code = GrindWork.StarterLines[0] + ": find the longest run" }.IsEmpty);
 
         // Saving a session whose editor still holds only the starter leaves no draft behind.
         var store = new ProgressStore(null);
@@ -234,6 +238,25 @@ public class SessionTests
         s.Work.Code = GrindWork.Starter;
         s.Save();
         Assert.Null(store.Data.Grind.GetValueOrDefault("hash-tables-p2")?.Draft);
+    }
+
+    [Fact]
+    public async Task ClaudeNeverSeesThePlaceholders()
+    {
+        var code = GrindWork.StarterLines[0] + ": longest run of consecutive ints\r\n" + GrindWork.StarterLines[1] + "\r\nint x = 1;\r\n";
+        Assert.Equal(GrindWork.StarterLines[0] + ": longest run of consecutive ints\r\nint x = 1;\r\n", GrindWork.WithoutStarter(code));
+        Assert.Equal("int x = 1;", GrindWork.WithoutStarter("int x = 1;"));
+
+        var claude = new FakeClaude("MISSING\nNothing yet.\nSAY: Can it be empty?", """{"steps":[]}""", "Fine.");
+        var s = NewSession(new ProgressStore(null));
+        s.Work.Code = code;
+        await s.CheckStepAsync(claude, 1);
+        await s.CheckAllAsync(claude);
+        await s.ReviewAsync(claude);
+        foreach (var (_, messages) in claude.Calls)
+            Assert.DoesNotContain("questions here", messages[0].Content);
+        Assert.DoesNotContain("questions here", s.Step(1).Thread[0].Content);
+        Assert.Contains("longest run of consecutive ints", s.Step(1).Thread[0].Content);
     }
 
     [Fact]
