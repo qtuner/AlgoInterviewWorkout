@@ -1,0 +1,27 @@
+# Xcode
+build/
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcresult
+
+# Your signing settings
+Config/Local.xcconfig
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json
+AlgoReps.xcodeproj/
+
+# .NET (Windows app)
+bin/
+obj/
+publish/
+*.user

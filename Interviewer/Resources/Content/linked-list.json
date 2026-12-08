@@ -1,0 +1,1217 @@
+{
+  "id": "linked-list",
+  "title": "Linked Lists",
+  "tagline": "Nodes chained by references: no indexing, but O(1) insert and delete by rewiring, plus the reverse and merge moves most list questions are built from.",
+  "lesson": {
+    "idea": "A linked list is a chain of small objects called **nodes**. Each node holds one value and a reference, `next`, to the node after it; the last node's `next` is `null`. You are given only the first node, the **head**. There are no indices: to reach the fifth node you follow `next` four times. In exchange, inserting or removing a node costs O(1) once you are standing next to the spot, because nothing shifts: you change one or two references.\n\nAlmost every linked-list question is the same handful of moves. Walk with a `cur` reference. Rewire a `next`. Keep a `prev`, because you cannot step backwards. Put a **dummy node** in front of the head so the first node is not a special case. The two pieces interviewers ask for most are **reversing** a list (three references: `prev`, `cur`, `next`) and **merging** two sorted lists (a dummy node and a `tail`). Harder questions, such as reversing in groups of k, checking for a palindrome or adding two numbers, are combinations of those.\n\nThe difficulty is care, not cleverness. One assignment in the wrong order loses the rest of the list, and one `.next` on a `null` reference throws. What works: draw the boxes and arrows, name each reference by its role, save a reference before you overwrite it, and test the empty list and the one-node list by hand.",
+    "deepDive": [
+      {
+        "title": "What a linked list is",
+        "blocks": [
+          {
+            "text": "An array keeps its items side by side in one block of memory, which is why `a[5]` is instant: the machine computes where item 5 sits. A **linked list** keeps each item in its own small object, called a **node**, and every node holds a reference to the node after it. The nodes can be anywhere in memory. The references are what put them in order."
+          },
+          {
+            "code": "class ListNode {\n    public int val;        // the item\n    public ListNode next;  // the node after\n}"
+          },
+          {
+            "figure": "head\n |\n v\n[3] -> [7] -> [5] -> null"
+          },
+          {
+            "text": "Each box is one `ListNode` and each arrow is a `next` field. The first node is the **head**. The last node is the **tail**, and its `next` is `null`. The whole list is known through one variable that refers to the head, and an empty list is `head == null`. In an interview you are handed `head` and nothing else: no length, no index, no way to step backwards.\n\nThe words **pointer** and **reference** mean the same thing here: a variable that holds where a node is, not a copy of it. `ListNode b = a;` does not copy a node. Both names now refer to one node, so `b.val = 9` changes what `a.val` reads.\n\nA **singly linked** list has only `next`. A **doubly linked** list also stores `prev`, a reference to the node before, so you can walk both ways and a node can be removed knowing only the node itself. The price is one more reference per node and twice the assignments on every change. Interview problems use singly linked lists unless they say otherwise."
+          },
+          {
+            "figure": "singly:  [3] -> [7] -> [5]\n\ndoubly:  [3] <-> [7] <-> [5]"
+          }
+        ]
+      },
+      {
+        "title": "List versus array: what each costs",
+        "blocks": [
+          {
+            "text": "`List<T>` is an array underneath, so it stands for the array column here."
+          },
+          {
+            "figure": "                   List<T>  linked\nread item i        O(1)     O(i)\nadd at the front   O(n)     O(1)\nadd at the end     O(1)     O(n)\ninsert or delete\nat a known spot    O(n)     O(1)\nsearch by value    O(n)     O(n)"
+          },
+          {
+            "text": "An array pays for inserting and deleting: everything after the spot has to shift one slot. A linked list never shifts anything, it changes one or two references. But \"a known spot\" means you already hold a reference to the node **before** the spot, and getting there is a walk from the head. There is no way to jump to node i, so there is no {{binary-search|binary search}} either (that technique halves a sorted range by jumping to its middle).\n\nAdding at the end of a singly linked list is O(n) because you must walk to the last node first. Keep a second variable that refers to the tail and it becomes O(1).\n\nMemory: an `int` in an array takes 4 bytes. A node holding one `int` is a separate object with its own header plus the `next` reference, about 32 bytes on 64-bit .NET. The nodes are also scattered, and the processor is much faster at reading memory in a straight run than at hopping around, so walking a list is slower in practice than scanning an array of the same length.\n\nSo in everyday code `List<T>` usually wins. Linked lists earn their place when you hold references to nodes and need to unlink or splice in O(1) (an LRU cache, a store that throws out the entry used least recently when it is full, works this way; the {{caches|Caches}} lesson builds one), and in interviews, because rewiring references by hand shows whether you are careful."
+          }
+        ]
+      },
+      {
+        "title": "Walking a list",
+        "blocks": [
+          {
+            "code": "int Count(ListNode head) {\n    int n = 0;\n    ListNode cur = head;\n    while (cur != null) {\n        n++;\n        cur = cur.next;\n    }\n    return n;\n}"
+          },
+          {
+            "text": "`cur` is a second reference that starts on the head and hops along. Hold on to this distinction, because every list bug comes back to it: `cur = cur.next` **moves you** and leaves the list untouched. `cur.next = something` **rewires the list** and leaves you where you are. Assigning to a local variable never changes the list. Only assigning to a node's field does.\n\nThe loop condition decides where you stop:"
+          },
+          {
+            "figure": "while (cur != null)\n  visits every node, ends with\n  cur == null (off the end)\n\nwhile (cur.next != null)\n  stops ON the last node, but\n  throws if the list is empty"
+          },
+          {
+            "text": "Use the first to visit everything. Use the second when you need the last node itself, for example to append after it, and check for the empty list first.\n\nEach time you write `x.next` or `x.val`, ask: can `x` be `null` here? If it can, the program throws `NullReferenceException`. That is the commonest linked-list bug, and the loop condition is what has to rule it out."
+          }
+        ]
+      },
+      {
+        "title": "Insert and delete: rewiring pointers",
+        "blocks": [
+          {
+            "text": "Insert a new node 9 after the node `p` (the 7):"
+          },
+          {
+            "figure": "before        [3] -> [7] -> [5]\n                      p\n\n1: node.next = p.next\n              [3] -> [7] -> [5]\n                             ^\n                     [9] ----'\n\n2: p.next = node\n              [3] -> [7]    [5]\n                      |      ^\n                      v      |\n                     [9] ----'\n\nresult        [3] -> [7] -> [9] -> [5]"
+          },
+          {
+            "code": "var node = new ListNode { val = 9 };\nnode.next = p.next;  // 1: hook up the new node\np.next = node;       // 2: then redirect p"
+          },
+          {
+            "text": "The order matters. `p.next` is the only reference to the rest of the list. Do step 2 first and `p.next` is the new node, so nothing refers to `[5]` any more. Step 1 would then run `node.next = node`: the new node points at itself, and a walk from the head goes round it forever. The rule that prevents this: **before you overwrite a `next`, make sure something else still refers to what it pointed at**, either another node's field or a local variable you saved first.\n\nDeleting is one assignment. To remove the node after `p`, make `p` skip it:"
+          },
+          {
+            "figure": "before     [3] -> [7] -> [5]\n            p\n\np.next = p.next.next\n\nafter      [3] ---------> [5]\n           [7] is unreachable"
+          },
+          {
+            "text": "Nothing refers to `[7]` now, so the garbage collector reclaims it; in C# there is nothing to free. Notice what you needed: the node **before** the one being removed. That is why list code carries a `prev` reference, and why removing the head (which has no node before it) is a special case.\n\nOne trick worth knowing: if you are handed only the node `n` to delete, not the one before it, copy the next node's value into `n` and unlink the next node instead: `n.val = n.next.val; n.next = n.next.next;`. It cannot work on the last node."
+          }
+        ]
+      },
+      {
+        "title": "The dummy head",
+        "blocks": [
+          {
+            "text": "Task: remove every node whose value is 6. The head itself may have to go, perhaps several times in a row, so code written the obvious way needs one loop for the head and another for the rest.\n\nA **dummy head** is an extra node you create and place in front of the real head. It carries no data. It is also called a **sentinel**: a node that exists only to remove special cases. Now every real node has a node before it, so one rule covers them all, and the answer at the end is `dummy.next`, which is correct even if the old head was removed or nothing is left."
+          },
+          {
+            "code": "ListNode RemoveAll(ListNode head, int x) {\n    var dummy = new ListNode { next = head };\n    ListNode prev = dummy;\n    while (prev.next != null) {\n        if (prev.next.val == x) {\n            prev.next = prev.next.next;\n        } else {\n            prev = prev.next;\n        }\n    }\n    return dummy.next;\n}"
+          },
+          {
+            "figure": "remove 6 from 6 -> 1 -> 6 -> 6 -> 2\nD is the dummy\n\nprev  prev.next  action   list after\nD     6          unlink   1 6 6 2\nD     1          advance  1 6 6 2\n1     6          unlink   1 6 2\n1     6          unlink   1 2\n1     2          advance  1 2\n2     null       stop\n\nreturn D.next:  1 -> 2"
+          },
+          {
+            "text": "`prev` always stands on the node before the one being examined. After an unlink `prev` does **not** advance, because the node that just became `prev.next` has not been examined yet (rows 3 and 4: two 6s in a row). Advancing in both branches is the classic bug here.\n\nReach for a dummy whenever the first node might change: deleting, inserting before the head, merging, or building a new list from nothing."
+          }
+        ]
+      },
+      {
+        "title": "Reversing a list",
+        "blocks": [
+          {
+            "text": "Turn 1 -> 2 -> 3 into 3 -> 2 -> 1 without creating nodes. Every arrow has to flip, so walk the list and point each node's `next` at the node behind it. That takes three references:"
+          },
+          {
+            "bullets": [
+              "`prev`: the head of the part already reversed (starts as `null`)",
+              "`cur`: the node whose arrow is flipped in this pass",
+              "`next`: a saved copy of `cur.next`, because the flip destroys the only way forward"
+            ]
+          },
+          {
+            "code": "ListNode Reverse(ListNode head) {\n    ListNode prev = null, cur = head;\n    while (cur != null) {\n        ListNode next = cur.next;  // save\n        cur.next = prev;           // flip\n        prev = cur;                // step\n        cur = next;                // step\n    }\n    return prev;\n}"
+          },
+          {
+            "figure": "start   prev: null\n        cur:  1 -> 2 -> 3\n\npass 1  prev: 1\n        cur:  2 -> 3\n\npass 2  prev: 2 -> 1\n        cur:  3\n\npass 3  prev: 3 -> 2 -> 1\n        cur:  null     loop ends"
+          },
+          {
+            "text": "Each pass moves one node from the front of `cur`'s list to the front of `prev`'s list. Between them the two lists always hold every node, which is why nothing is lost. `prev` starts as `null` so that the old head, which becomes the new tail, ends up with `next == null`. Return `prev`: `cur` is `null` by then, and `head` still refers to the old first node, which is now the last one.\n\nThe recursive version says: reverse everything after the head, then hang the head on the end."
+          },
+          {
+            "code": "ListNode ReverseRec(ListNode head) {\n    if (head == null || head.next == null) {\n        return head;\n    }\n    ListNode newHead = ReverseRec(head.next);\n    head.next.next = head;\n    head.next = null;\n    return newHead;\n}"
+          },
+          {
+            "figure": "ReverseRec(1 -> 2 -> 3)\n  ReverseRec(2 -> 3)\n    ReverseRec(3)     returns 3\n  back at 2:  3 -> 2\nback at 1:    3 -> 2 -> 1"
+          },
+          {
+            "text": "When the inner call returns, `head.next` still refers to the node that used to come second, and that node is now the **last** node of the reversed rest. `head.next.next = head` hangs the head after it. `head.next = null` makes the head the new tail; leave it out and the head and the old second node point at each other, a loop with no end.\n\nThe recursion holds one call frame per node (the block of stack memory every unfinished call keeps, explained in {{memory-model}}), so it uses O(n) extra memory and a very long list can overflow the stack. The loop uses O(1). Write the loop unless you are asked for recursion."
+          }
+        ]
+      },
+      {
+        "title": "Merging and building with a tail",
+        "blocks": [
+          {
+            "text": "Merge two sorted lists into one sorted list, reusing the nodes. The idea is the one used for sorted arrays: look at the two fronts, take the smaller, move on. What is new is how the result is built: a dummy node to start from, and a `tail` reference that always stands on the last node of the result."
+          },
+          {
+            "code": "ListNode Merge(ListNode a, ListNode b) {\n    var dummy = new ListNode();\n    ListNode tail = dummy;\n    while (a != null && b != null) {\n        if (a.val <= b.val) {\n            tail.next = a;\n            a = a.next;\n        } else {\n            tail.next = b;\n            b = b.next;\n        }\n        tail = tail.next;\n    }\n    tail.next = a ?? b;\n    return dummy.next;\n}"
+          },
+          {
+            "figure": "a: 1 -> 3 -> 8     b: 2 -> 3 -> 9\n\na  b  take      result so far\n1  2  1 from a  1\n3  2  2 from b  1 2\n3  3  3 from a  1 2 3\n8  3  3 from b  1 2 3 3\n8  9  8 from a  1 2 3 3 8\n-  9  a ran out: attach rest of b\n\nresult: 1 2 3 3 8 9"
+          },
+          {
+            "text": "`a ?? b` means `a`, unless `a` is `null`, then `b`. When the loop ends one list has run out. What remains of the other is already linked and sorted, so one assignment attaches all of it. `<=` takes from `a` on a tie, so equal values keep their original order.\n\n**Adding two numbers** builds a list the same way. Each list is a number with one digit per node, **lowest digit first**: 478 is 8 -> 7 -> 4. That order is a gift, because addition by hand starts at the units and the units are at the heads. Add the two digits and the carry, append a node holding `sum % 10`, and carry `sum / 10` to the next column. Keep going while either list has digits **or a carry is left over**."
+          },
+          {
+            "figure": "478 + 59     a: 8 -> 7 -> 4\n             b: 9 -> 5\n\na  b  carry  sum  digit  new carry\n8  9  0      17   7      1\n7  5  1      13   3      1\n4  -  1      5    5      0\n\nresult: 7 -> 3 -> 5   (537)"
+          },
+          {
+            "text": "The full code is worked problem 2."
+          }
+        ]
+      },
+      {
+        "title": "Reversing part of a list",
+        "blocks": [
+          {
+            "text": "Reverse only positions `left` to `right` (counting from 1) and leave the rest alone: 1 2 3 4 5 6 with left 2 and right 5 becomes 1 5 4 3 2 6.\n\nWalk to the node just **before** the range and call it `before`. A dummy guarantees it exists even when the range starts at the head. `cur` is the first node of the range, and it never changes: it sinks to the back as the others pass it. Again and again, take the node right after `cur`, unlink it, and insert it right after `before`."
+          },
+          {
+            "code": "ListNode ReverseBetween(ListNode head,\n                        int left, int right) {\n    var dummy = new ListNode { next = head };\n    ListNode before = dummy;\n    for (int i = 1; i < left; i++) {\n        before = before.next;\n    }\n    ListNode cur = before.next;\n    for (int i = 0; i < right - left; i++) {\n        ListNode move = cur.next;\n        cur.next = move.next;\n        move.next = before.next;\n        before.next = move;\n    }\n    return dummy.next;\n}"
+          },
+          {
+            "figure": "left = 2, right = 5\nbefore = node 1, cur = node 2\n\nstart    1 [2 3 4 5] 6\nmove 3   1 [3 2 4 5] 6\nmove 4   1 [4 3 2 5] 6\nmove 5   1 [5 4 3 2] 6"
+          },
+          {
+            "text": "The three assignments are a delete followed by an insert: `cur.next = move.next` unlinks `move`, `move.next = before.next` points it at the current front of the range, and `before.next = move` makes it the new front. Each `next` is overwritten only after its old target is safe somewhere else, the same rule as before. Note that `move.next` is set to `before.next`, not to `cur`: they are the same node only in the first pass.\n\n**Reversing in groups of k** is this job repeated. With k = 3, the list 1 2 3 4 5 6 7 8 becomes 3 2 1 6 5 4 7 8; a leftover shorter than k stays as it is. For each group: check that k nodes exist, reverse them, reconnect the group to what comes before and after, and the old first node of the group, now its last, is the `before` of the next group. Worked problem 4 has the code."
+          },
+          {
+            "figure": "k = 3    1 2 3 4 5 6 7 8\n\ngroup 1  [3 2 1] 4 5 6 7 8\ngroup 2  3 2 1 [6 5 4] 7 8\n7 8      fewer than 3 left: keep"
+          }
+        ]
+      },
+      {
+        "title": "Three classics that combine the moves",
+        "blocks": [
+          {
+            "text": "**Palindrome.** Does the list read the same in both directions, like 1 2 3 2 1? You cannot walk backwards, so make the back half walk forwards: find the middle with a slow and a fast pointer (one node per step and two per step, so the slow one is halfway when the fast one runs off the end; taught in {{two-pointers-same}}), reverse from the middle on, then walk in from both ends comparing values. O(n) time and O(1) extra space. Worked problem 1 has the code."
+          },
+          {
+            "figure": "1 -> 2 -> 3 -> 2 -> 1     middle = 3\n\nreverse from the middle on:\n1 -> 2 -> 3 <- 2 <- 1\n\ncompare from both ends: 1 1, 2 2, 3 3"
+          },
+          {
+            "text": "**Intersection.** Two lists join and share their last nodes: the same node objects, not just equal values. Find the first shared node."
+          },
+          {
+            "figure": "a: 1 -> 2 -> 3\n              \\\n               8 -> 9\n              /\nb:      5 ---'"
+          },
+          {
+            "text": "If both lists had the same length you would walk them together and compare references. They do not, so let each walker continue onto the **other** list when it runs out. Both then cover the same total distance, so they reach the shared part on the same step."
+          },
+          {
+            "code": "ListNode Intersection(ListNode a,\n                      ListNode b) {\n    ListNode p = a, q = b;\n    while (p != q) {\n        p = p == null ? b : p.next;\n        q = q == null ? a : q.next;\n    }\n    return p;\n}"
+          },
+          {
+            "figure": "step  p     q\n0     1     5\n1     2     8\n2     3     9\n3     8     null\n4     9     1     q restarts on a\n5     null  2\n6     5     3     p restarts on b\n7     8     8     same node: answer"
+          },
+          {
+            "text": "`p != q` compares references, which is what \"the same node\" means. If the lists share nothing, both walkers become `null` on the same step, the loop ends and the method returns `null`.\n\n**Copy with a random pointer.** Each node has `next` and also `random`, which may refer to any node in the list or be `null`. Produce a **deep copy**: all new nodes, whose references lead only to new nodes. The catch is that when you copy a node, the node its `random` refers to may not have a copy yet.\n\nSo make two passes with a `Dictionary` from each original node to its copy. Pass 1 creates every copy. Pass 2 sets each copy's `next` and `random` by looking up the copies of the original's `next` and `random`. Worked problem 3 has the code."
+          }
+        ]
+      },
+      {
+        "title": "C#'s own LinkedList<T>",
+        "blocks": [
+          {
+            "text": ".NET ships a ready-made **doubly** linked list, `LinkedList<T>`, whose nodes are `LinkedListNode<T>`. A problem that hands you a `ListNode` wants the pointer work done by hand. `LinkedList<T>` is for when a list is a tool inside something bigger."
+          },
+          {
+            "code": "var list = new LinkedList<int>();\nlist.AddLast(2);               // 2\nlist.AddLast(3);               // 2 3\nLinkedListNode<int> n =\n    list.AddFirst(1);          // 1 2 3\nlist.AddAfter(n, 9);           // 1 9 2 3\nlist.Remove(n);                // 9 2 3\nint a = list.First.Value;      // 9\nint b = list.Last.Value;       // 3\nlist.RemoveLast();             // 9 2\nint c = list.Count;            // 2"
+          },
+          {
+            "bullets": [
+              "`AddFirst`, `AddLast`, `AddBefore(node, x)`, `AddAfter(node, x)`: O(1); each returns the new node",
+              "`Remove(node)`, `RemoveFirst()`, `RemoveLast()`: O(1)",
+              "`Remove(value)` and `Find(value)`: O(n), they search from the front",
+              "`First` and `Last`: the end nodes, or `null` when the list is empty",
+              "`node.Value`, `node.Next`, `node.Previous`: `Next` is `null` on the last node",
+              "`Count`: O(1), the list keeps a counter",
+              "There is no indexer: `list[i]` does not compile"
+            ]
+          },
+          {
+            "text": "The fast operations need the **node**. Keep the node that `AddFirst` returns, usually in a `Dictionary`, and removal is O(1). Search by value and it is O(n). That pairing of a dictionary with a linked list is the LRU cache: see worked problem 4 of {{csharp-collections}} and the {{caches|Caches}} lesson."
+          }
+        ]
+      },
+      {
+        "title": "Habits that prevent null bugs",
+        "blocks": [
+          {
+            "bullets": [
+              "Draw boxes and arrows for a three-node example before writing code, and redraw after every assignment.",
+              "Name references by their role: `prev`, `cur`, `next`; `dummy` and `tail`; `slow` and `fast`.",
+              "Before every `x.next` or `x.val`, ask whether `x` can be `null`. The loop condition has to rule it out.",
+              "Save before you overwrite: copy `cur.next` into a local before assigning to `cur.next`.",
+              "Use a dummy whenever the first node might change, and return `dummy.next`.",
+              "Decide what to return by asking which reference is on the first node **now**: `prev` after a reverse, `dummy.next` after a build.",
+              "Test by hand: the empty list, one node, two nodes, and a change at the head and at the tail."
+            ]
+          },
+          {
+            "text": "A sentence worth saying out loud in the interview: \"I'll put a dummy node in front so the head is not a special case, and when I'm done I'll check the empty list and a single node.\""
+          }
+        ]
+      },
+      {
+        "title": "Costs and which move to reach for",
+        "blocks": [
+          {
+            "figure": "walk, count, search     O(n)\nreach node i            O(i)\ninsert or delete at a\n  node you hold         O(1)\nreverse with a loop     O(n), O(1) space\nreverse by recursion    O(n), O(n) stack\nmerge two sorted lists  O(n + m)\nreverse in groups of k  O(n), O(1) space\ncopy with random        O(n), O(n) space\npalindrome check        O(n), O(1) space\nintersection            O(n + m)"
+          },
+          {
+            "text": "All of these touch each node a fixed number of times, so the time is linear. The extra space is O(1) whenever you only rewire nodes that already exist, and O(n) when you create something per node: a dictionary entry, a copy, or a call frame."
+          },
+          {
+            "bullets": [
+              "The first node may change or vanish: dummy head, return `dummy.next`",
+              "The order must flip, in whole or in part: the three-reference reverse",
+              "Two sorted inputs, or a result built node by node: dummy plus `tail`",
+              "Middle, n-th from the end, or a cycle (a list that loops back on itself): slow and fast pointers ({{two-pointers-same}})",
+              "Compare the two ends: find the middle, reverse the back half",
+              "k sorted lists: a min-heap of the heads, a container that always hands back its smallest item ({{heap}})",
+              "O(1) removal with a handle to the item: a doubly linked list plus a dictionary"
+            ]
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "You are given the `head` of a list and must reverse, merge, reorder, split or delete nodes **in place** with O(1) extra space.",
+      "The first node may change or disappear (delete matching nodes, insert before the head, merge): use a dummy node and return `dummy.next`.",
+      "A result list is built node by node (merge, add two numbers, or partition around a value: nodes smaller than x first, then the rest): a dummy node plus a `tail` reference.",
+      "Part of the list must be turned around: a sub-range, groups of k, or the back half for a palindrome check.",
+      "A structure with extra references must be deep-copied (a `random` pointer): a dictionary from each original node to its copy.",
+      "A design needs O(1) removal from the middle given a handle to the item, or O(1) work at both ends: a doubly linked list such as `LinkedList<T>`."
+    ],
+    "notWhen": [
+      "If the question is about the middle node, the n-th node from the end or a cycle (a `next` that leads back to an earlier node), use slow and fast pointers ({{two-pointers-same}}) because those need a difference in speed or a head start, not rewiring.",
+      "If you need access by index or {{binary-search|binary search}} (which keeps jumping to the middle of a sorted range), use an array or `List<T>` because reaching node i of a linked list is an O(i) walk.",
+      "If k sorted lists must be merged, use a min-heap of the k heads (a container that hands back its smallest item in O(log k); see {{heap}}) because folding them in one at a time costs O(N k).",
+      "If you only append and read in order, use `List<T>` because one block of memory is smaller and faster to scan than separately allocated nodes."
+    ],
+    "template": "ListNode Reverse(ListNode head) {\n    ListNode prev = null, cur = head;\n    while (cur != null) {\n        ListNode next = cur.next;\n        cur.next = prev;\n        prev = cur;\n        cur = next;\n    }\n    return prev;\n}\n\nListNode Merge(ListNode a, ListNode b) {\n    var dummy = new ListNode();\n    ListNode tail = dummy;\n    while (a != null && b != null) {\n        if (a.val <= b.val) {\n            tail.next = a;\n            a = a.next;\n        } else {\n            tail.next = b;\n            b = b.next;\n        }\n        tail = tail.next;\n    }\n    tail.next = a ?? b;\n    return dummy.next;\n}",
+    "templateNotes": [
+      "`Reverse`: `prev` is the head of the part already reversed and `cur` the head of the part not yet touched. Each pass moves one node from the second part to the first.",
+      "The four lines in the loop are **save, flip, step, step**. `next` is saved first because `cur.next = prev` destroys the only reference to the rest of the list.",
+      "Return `prev`. When the loop ends `cur` is `null`, and `head` is now the last node.",
+      "`Merge`: `dummy` is a throwaway node in front of the result, so the first append is not a special case. `tail` is always the last node of the result.",
+      "`tail = tail.next` sits after the `if`, so it runs for whichever node was appended.",
+      "`tail.next = a ?? b` attaches what is left of the list that did not run out (`??` gives `b` when `a` is `null`). `<=` takes from `a` on ties, so equal values keep their original order."
+    ],
+    "walkthrough": "`Reverse` on 4 -> 7 -> 9. Start: `prev = null`, `cur` on 4.\nPass 1: save `next` (7), point 4 at `null`, then `prev` is 4 and `cur` is 7.\nPass 2: save `next` (9), point 7 at 4, then `prev` is 7 and `cur` is 9.\nPass 3: save `next` (`null`), point 9 at 7, then `prev` is 9 and `cur` is `null`.\nThe loop ends and returns `prev`: 9 -> 7 -> 4.\n\n`Merge` on `a` = 1 -> 4 and `b` = 2 -> 3 -> 6. Start: `tail` on the dummy.\n1 <= 2: append 1 from `a`; `a` moves to 4.\n4 > 2: append 2 from `b`; `b` moves to 3.\n4 > 3: append 3 from `b`; `b` moves to 6.\n4 <= 6: append 4 from `a`; `a` is now `null`, so the loop ends.\n`tail.next = a ?? b` attaches the 6. `dummy.next` is 1 -> 2 -> 3 -> 4 -> 6.",
+    "walkthroughTrace": "Reverse(4 -> 7 -> 9)\n\npass  prev         cur\n-     null         4 -> 7 -> 9\n1     4            7 -> 9\n2     7 -> 4       9\n3     9 -> 7 -> 4  null\n\nMerge(1 -> 4, 2 -> 3 -> 6)\n\na     b     appended  result\n1     2     1         1\n4     2     2         1 2\n4     3     3         1 2 3\n4     6     4         1 2 3 4\nnull  6     rest      1 2 3 4 6",
+    "time": "O(n)",
+    "space": "O(1)",
+    "complexityWhy": "`Reverse` visits each of the n nodes once and does four assignments per node. `Merge` appends one node per pass, so two lists of n and m nodes take at most n + m passes. Both only rewire nodes that already exist, so the extra space is a few references: O(1). The recursive reverse is also O(n) time but keeps one call frame per node, O(n) space. Anything that needs the i-th node pays an O(i) walk to get there, and that hidden walk is what turns careless list code into O(n^2).",
+    "pitfalls": [
+      "Overwriting `cur.next` before saving it. The rest of the list becomes unreachable; save `next` first.",
+      "Returning `head` after a reverse (it is now the tail, so the caller sees one node) or `cur` (it is `null`). Return `prev`.",
+      "Reading `.next` or `.val` through a reference that may be `null`: `cur.next.val` needs both `cur` and `cur.next` checked.",
+      "Advancing after a delete. After `prev.next = prev.next.next` the new `prev.next` has not been examined, so advancing skips it and misses the second of two adjacent matches.",
+      "Forgetting `tail = tail.next` while building a list, so every append overwrites the same `next`; or returning `dummy` when the answer is `dummy.next`.",
+      "Leaving an old reference in place and creating a cycle: the recursive reverse without `head.next = null` leaves two nodes pointing at each other."
+    ],
+    "csharpTips": [
+      "`ListNode` is a class, so variables hold references. `b = a` copies the reference, not the node, and `a == b` asks whether both refer to the same node, not whether the values match.",
+      "Object initialisers build nodes without a constructor: `new ListNode { val = 5 }` or `new ListNode { next = head }`. Fields you do not set are `0` and `null`.",
+      "`a ?? b` is `a` unless it is `null`, then `b`. `cur?.next` gives `null` instead of throwing when `cur` is `null`, but in an interview an explicit check is easier to follow.",
+      "The library's `LinkedList<T>` is doubly linked: `AddFirst`, `AddLast` and `Remove(node)` are O(1), `Remove(value)` and `Find` are O(n), and there is no indexer."
+    ]
+  },
+  "problems": [
+    {
+      "id": "linked-list-p1",
+      "title": "Palindrome linked list",
+      "difficulty": "Easy",
+      "prompt": "Given the head of a singly linked list, return `true` if its values read the same forwards and backwards. Use O(1) extra space. Example: 1 -> 2 -> 2 -> 1 is a palindrome and 1 -> 2 -> 3 is not. The empty list and a single node count as palindromes.",
+      "insight": "**Key insight:** A singly linked list only reads forwards, so reverse the back half in place and then read both halves forwards: a palindrome becomes two identical sequences. Slow and fast pointers find the middle, and after the reversal `right` walks the reversed half, which is never the longer one, while `left` walks from `head`.\n\nYou cannot walk a singly linked list backwards, so turn the back half around. Three familiar pieces in a row: slow and fast pointers leave `slow` on the middle node ({{two-pointers-same}}), the three-reference loop reverses the list from `slow` on, and two walkers compare values from both ends.\n\nThe comparison runs while `right != null` because the reversed half is never the longer one. With an even length the front chain is one node longer: in the trace the first 2 still points at the second 2. Looping on `left` would read `right.val` after `right` has become `null`.\n\nThe list is left modified. If the caller needs it intact, reverse the back half again before returning, and say so even if you do not write it. The trace shows the three phases.",
+      "trace": "1 -> 2 -> 2 -> 1\n\n1 middle    slow on the second 2\n2 reverse   1 -> 2 -> 2 <- 1\n3 compare   left  right\n            1     1\n            2     2\n            right is null: true",
+      "code": "bool IsPalindrome(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n    }\n    ListNode prev = null;\n    while (slow != null) {\n        ListNode next = slow.next;\n        slow.next = prev;\n        prev = slow;\n        slow = next;\n    }\n    ListNode left = head, right = prev;\n    while (right != null) {\n        if (left.val != right.val) return false;\n        left = left.next;\n        right = right.next;\n    }\n    return true;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of nodes. Finding the middle walks half the list, the reverse rewires the other half, and the comparison walks at most half again: about 1.5 n steps, O(n). Only a handful of references are used, so the extra space is O(1). Copying the values into a `List<int>` and comparing from both ends is also O(n) time, but O(n) space."
+    },
+    {
+      "id": "linked-list-p2",
+      "title": "Add two numbers",
+      "difficulty": "Medium",
+      "prompt": "Two non-negative integers are stored as linked lists with one digit per node, lowest digit first, so 95 is 5 -> 9. Return their sum as a list in the same form. Example: 5 -> 9 plus 8 (95 + 8) gives 3 -> 0 -> 1 (103). Neither list is empty.",
+      "insight": "**Key insight:** Lowest digit first means the heads are already the units column, so you add exactly as on paper: one digit from each list plus `carry`, append `sum % 10`, keep `sum / 10`. The loop must also run while `carry > 0`, or 95 + 8 loses its final 1; a list that has run out simply contributes 0.\n\nLowest digit first means the heads are the units, so the lists can be added the way you add on paper: column by column with a carry. The result is built with a dummy node and a `tail`. The one line people get wrong is the loop condition: it must also run while `carry > 0`, or the final carry is dropped (95 + 8 would come out as 03). Reading a digit and stepping that list forward sit inside the same `if`, so a list that has run out contributes 0.\n\nEach row of the trace is one pass: the digits read from `a` and `b` (a dash when that list has run out), the carry coming in, the sum, the digit appended and the carry going out.\n\nIf the digits were stored highest first, reverse both lists, add, and reverse the result.",
+      "trace": "95 + 8      a: 5 -> 9     b: 8\n\na  b  carry  sum  digit  new carry\n5  8  0      13   3      1\n9  -  1      10   0      1\n-  -  1      1    1      0\n\nresult: 3 -> 0 -> 1   (103)",
+      "code": "ListNode AddTwoNumbers(ListNode a, ListNode b) {\n    var dummy = new ListNode();\n    ListNode tail = dummy;\n    int carry = 0;\n    while (a != null || b != null || carry > 0) {\n        int sum = carry;\n        if (a != null) {\n            sum += a.val;\n            a = a.next;\n        }\n        if (b != null) {\n            sum += b.val;\n            b = b.next;\n        }\n        tail.next =\n            new ListNode { val = sum % 10 };\n        tail = tail.next;\n        carry = sum / 10;\n    }\n    return dummy.next;\n}",
+      "time": "O(max(n, m))",
+      "space": "O(max(n, m))",
+      "complexityWhy": "n and m are the digit counts. The loop runs once per column: max(n, m) times, plus one more pass if a carry is left at the end. Each pass does O(1) work and creates one node, so the result has at most max(n, m) + 1 nodes. Apart from that output the method uses O(1) extra space."
+    },
+    {
+      "id": "linked-list-p3",
+      "title": "Copy a list with random pointers",
+      "difficulty": "Medium",
+      "prompt": "Each node is `class Node { public int val; public Node next, random; }`. `next` chains the list as usual; `random` refers to any node of the same list, or is `null`. Return a deep copy: a list of brand-new nodes with the same values, in which every `next` and `random` leads to the matching new node and never to an original.",
+      "insight": "**Key insight:** Creating a copy and wiring its `random` cannot happen in one step, because the target may not have a copy yet. So make all the copies first, recording original to copy in `map`, and only then set every copy's `next` and `random` by looking up the originals' targets.\n\nWhile copying a node you cannot set its `random` yet, because the node it should refer to may not have a copy. So split the work. Pass 1 creates a copy of every node and records it in a dictionary from original to copy. Pass 2 wires each copy: its `next` is the copy of the original's `next`, and its `random` is the copy of the original's `random`.\n\nTwo C# details. `Node` is a class that does not override `Equals`, so the dictionary tells keys apart by identity: two different nodes holding the same value are different keys. And `null` cannot be a dictionary key (the lookup throws), which is why both lookups are guarded.\n\nIn the trace A' is the copy of A. An O(1)-space version exists (weave each copy in right after its original, then unweave), but name this version first: it is the one you can get right under pressure.",
+      "trace": "A(7) -> B(4) -> C(9)\nrandom: A to C, B to A, C to null\n\npass 1   map  A:A'  B:B'  C:C'\n\npass 2   next   random\nA'       B'     C'\nB'       C'     A'\nC'       null   null",
+      "code": "Node CopyRandomList(Node head) {\n    if (head == null) return null;\n    var map = new Dictionary<Node, Node>();\n    for (Node c = head; c != null; c = c.next) {\n        map[c] = new Node { val = c.val };\n    }\n    for (Node c = head; c != null; c = c.next) {\n        if (c.next != null) {\n            map[c].next = map[c.next];\n        }\n        if (c.random != null) {\n            map[c].random = map[c.random];\n        }\n    }\n    return map[head];\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of nodes. Each pass visits every node once and does a constant number of dictionary operations, each O(1) on average: O(n) time. The dictionary holds one entry per node, so the extra space is O(n) on top of the n new nodes. Without the dictionary, finding each `random` target by walking the list would cost O(n^2)."
+    },
+    {
+      "id": "linked-list-p4",
+      "title": "Reverse nodes in groups of k",
+      "difficulty": "Hard",
+      "prompt": "Given the head of a list and k >= 1, reverse the nodes k at a time and return the new head. If fewer than k nodes are left at the end, leave them in their original order. Rewire the nodes; do not just swap values. Example: 1 2 3 4 5 6 7 8 with k = 3 becomes 3 2 1 6 5 4 7 8.",
+      "insight": "**Key insight:** Count k nodes ahead from `before` first; if `end` falls off the list the group is left alone, so no half-reversed tail ever needs undoing. Reverse the group with the ordinary three-reference loop but start `prev` at `after` and stop at `after`, so the old first node already points past the group; then `before.next = end` closes the front and `first` becomes the next `before`.\n\nHandle one group per pass of the outer loop. `before` is the node just before the group (the dummy at first). Step `end` forward k times from `before`; if it falls off the list the group is incomplete, so stop. Otherwise `first` and `end` are the group's two ends and `after` is the node that follows it.\n\nThe inner loop is the standard reverse with two changes: it stops at `after` instead of `null`, and `prev` starts as `after` instead of `null`. That second change makes the old first node point at `after`, which reconnects the back of the group for free. Then `before.next = end` reconnects the front, and `first`, now the last node of the group, becomes the next `before`.\n\nEach row of the trace is one pass of the outer loop, with D for the dummy.",
+      "trace": "1 2 3 4 5 6 7 8,  k = 3\n\nbefore  end   after  list afterwards\nD       3     4      3 2 1 4 5 6 7 8\n1       6     7      3 2 1 6 5 4 7 8\n4       null  -      return\n\nthird pass: only 7 8 follow node 4,\nso end runs off the list",
+      "code": "ListNode ReverseKGroup(ListNode head, int k) {\n    var dummy = new ListNode { next = head };\n    ListNode before = dummy;\n    while (true) {\n        ListNode end = before;\n        for (int i = 0; i < k; i++) {\n            end = end.next;\n            if (end == null) return dummy.next;\n        }\n        ListNode first = before.next;\n        ListNode after = end.next;\n        ListNode prev = after, cur = first;\n        while (cur != after) {\n            ListNode next = cur.next;\n            cur.next = prev;\n            prev = cur;\n            cur = next;\n        }\n        before.next = end;\n        before = first;\n    }\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of nodes. Every node is passed once by the look-ahead and once by the reversal, and each group costs O(k) for about n / k groups: O(n) in total, independent of k. Only a fixed number of references are used, so the extra space is O(1). A recursive version that reverses one group and recurses on the rest uses O(n / k) stack frames."
+    }
+  ],
+  "questions": [
+    {
+      "id": "linked-list-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You get the `head` of a singly linked list and must delete every node whose value is `x`, in place. The head may be one of them, and so may every node. Which technique lets a single loop handle all of those cases?",
+      "options": [
+        "Slow and fast pointers that both start on the head",
+        "A dummy node before the head, with a `prev` reference",
+        "Reverse the list, delete the matches, reverse it back",
+        "Recursion that returns the length of the list"
+      ],
+      "answer": 1,
+      "explanation": "Unlinking a node means changing the `next` of the node before it, and the head has no node before it. A dummy node in front gives every real node a predecessor, so `prev.next = prev.next.next` works everywhere, and `dummy.next` is the right answer even when the whole list is deleted. Slow and fast pointers (one moves one node per step, the other two; see {{two-pointers-same}}) locate a middle or a cycle; they do nothing for deletion. Reversing twice does not remove the special case, because the new first node can match too.",
+      "after": 5
+    },
+    {
+      "id": "linked-list-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Return the middle node of a singly linked list in a single pass. You are not told its length. Which technique fits?",
+      "options": [
+        "A dummy node in front, plus a `tail` reference",
+        "Reverse the list and stop when half is done",
+        "Slow and fast pointers: one step and two steps",
+        "The three references `prev`, `cur` and `next`"
+      ],
+      "answer": 2,
+      "explanation": "Move `slow` one node and `fast` two nodes per step; when `fast` runs off the end, `slow` has covered half the distance and stands on the middle. This is the same-direction two-pointer pattern, not a rewiring job, and it is taught in {{two-pointers-same}}. The `prev`, `cur`, `next` trio is the reverse loop, which changes the list. A dummy and a `tail` are for building or editing a list. Reversing does not tell you where halfway is.",
+      "after": 12,
+      "uses": "two-pointers-same"
+    },
+    {
+      "id": "linked-list-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A log viewer holds a million lines. Lines are only ever appended at the end, and as the user scrolls the screen keeps asking for line number `i`. Which container fits?",
+      "options": [
+        "`LinkedList<string>`, because appending is O(1)",
+        "A singly linked list with a tail reference",
+        "`List<string>`, because reading index `i` is O(1)",
+        "A doubly linked list with a dummy head node"
+      ],
+      "answer": 2,
+      "explanation": "The dominant operation is access by position, and any linked list has to walk from one end to reach line i: O(i) per read (`LinkedList<T>` does not even have an indexer). `List<T>` is an array underneath, so `lines[i]` is O(1), and adding at the end is O(1) amortised (averaged over many adds, as {{big-o}} explains), so the linked lists' cheap append buys nothing here. Linked lists pay off when you insert or remove in the middle with a node in hand, which this workload never does.",
+      "after": 10
+    },
+    {
+      "id": "linked-list-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A music app keeps a play queue. It must add a song at the end, take the next song from the front, and remove any queued song when the user taps its X button. The app can store a handle for each queued song. Every operation should be O(1). Which design fits?",
+      "options": [
+        "`Queue<Song>`, dequeuing until the tapped song is found",
+        "`List<Song>`, using `RemoveAt` for the tapped song",
+        "Singly linked list with head and tail references",
+        "`LinkedList<Song>`, keeping each `LinkedListNode<Song>`"
+      ],
+      "answer": 3,
+      "explanation": "O(1) removal from the middle needs a doubly linked list and a reference to the node: `Remove(node)` joins the two neighbours without searching, and `AddLast` and `RemoveFirst` are O(1) as well. A singly linked list cannot unlink a node without first finding the node before it, an O(n) walk. `List.RemoveAt` shifts everything after the removed item, O(n). A `Queue<T>` removes only from the front, so reaching the tapped song means dequeuing everything ahead of it.",
+      "after": 10
+    },
+    {
+      "id": "linked-list-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You must merge `k` sorted linked lists holding `N` nodes in total into one sorted list, and `k` can be in the thousands. Which approach runs in O(N log k)?",
+      "options": [
+        "Merge list 1 into list 2, the result into list 3, and so on",
+        "For each output node, scan all `k` heads for the smallest",
+        "Keep the `k` current heads in a min-heap ordered by `val`",
+        "Append all the lists, then run the two-list merge once"
+      ],
+      "answer": 2,
+      "explanation": "A min-heap of the k current heads hands over the smallest in O(log k) and accepts its successor in O(log k), so N nodes cost O(N log k) (the {{heap}} lesson covers merging k lists). Folding the lists in one at a time walks the growing result again on every merge: about N k / 2 node visits, O(N k). Scanning all k heads for each output node is O(N k) too. Appending the lists gives one unsorted list, and the two-list merge is only correct on two sorted inputs.",
+      "after": 13,
+      "uses": "heap"
+    },
+    {
+      "id": "linked-list-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Reorder the list `a1 -> a2 -> ... -> an` in place into `a1 -> an -> a2 -> a(n-1) -> ...` using O(1) extra space. Which plan works?",
+      "options": [
+        "Find the middle, reverse the back half, weave the two halves",
+        "Reverse the whole list, then merge it with the original",
+        "Push all nodes on a `Stack<ListNode>`, pop to interleave",
+        "Reverse the list in groups of two, starting at the head"
+      ],
+      "answer": 0,
+      "explanation": "The back half is needed in reverse order and a singly linked list cannot be walked backwards, so reverse that half in place and then weave: one node from the front half, one from the reversed back half. Each step is O(n) time and O(1) space. Reversing the whole list destroys the original order (they are the same nodes), so nothing is left to merge with. A stack does hand the nodes back last to first, but it stores n references: O(n) space. Reversing pairs gives `a2 -> a1 -> a4 -> a3`, a different order.",
+      "after": 12
+    },
+    {
+      "id": "linked-list-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A singly linked list has `n` nodes and you hold only `head`. What does it cost to add one node at the end?",
+      "options": [
+        "O(1)",
+        "O(log n)",
+        "O(n)",
+        "O(n^2)"
+      ],
+      "answer": 2,
+      "explanation": "The new node must be attached to the last node's `next`, and the only way to reach the last node is to follow `next` from the head n - 1 times: O(n). The attaching itself is one assignment. Keeping a second reference to the tail makes appending O(1), which is why queue-like lists store both ends. O(log n) would need a way to jump ahead, and a linked list has none.",
+      "after": 2
+    },
+    {
+      "id": "linked-list-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You keep a singly linked list sorted. `n` values arrive one at a time, and each is inserted at its correct position by walking from the head. What is the worst-case total time?",
+      "options": [
+        "O(n): each insert only rewires two references",
+        "O(n log n): binary search finds each position",
+        "O(n^2): finding each position is a walk from the head",
+        "O(n): each walk resumes where the last one stopped"
+      ],
+      "answer": 2,
+      "explanation": "The rewiring is O(1), but finding the spot means walking from the head, up to the current length of the list. Values that arrive in increasing order make every walk run to the end: 0 + 1 + ... + (n - 1) steps, which is O(n^2). {{binary-search|Binary search}} is not available, because reaching the middle node is itself a walk. And no walk can resume where the last one stopped, since the next value may belong anywhere.",
+      "after": 2
+    },
+    {
+      "id": "linked-list-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`ReverseRec` reverses a list of `n` nodes recursively: it reverses everything after the head, then hangs the head on the end. How much extra memory does it use?",
+      "options": [
+        "O(1): it only rewires nodes that already exist",
+        "O(log n): the remaining list halves on each call",
+        "O(n): one call frame per node waits on the stack",
+        "O(n^2): each call copies the rest of the list"
+      ],
+      "answer": 2,
+      "explanation": "Each call handles one node and then waits for the call on the rest, so n call frames are on the stack when the base case is reached: O(n) extra space. No nodes are created. O(1) describes the loop version, which is why the loop is preferred and why the recursive one can overflow the stack on a very long list. The list shrinks by one node per call, not by half, so the depth is n and not log n.",
+      "after": 6
+    },
+    {
+      "id": "linked-list-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A list of `n` nodes is reversed in groups of `k`. For each group the code looks ahead `k` nodes to check that the group is complete, reverses those `k` nodes, reconnects them and moves on. What is the running time?",
+      "options": [
+        "O(n k)",
+        "O(n log k)",
+        "O(n^2 / k)",
+        "O(n)"
+      ],
+      "answer": 3,
+      "explanation": "There are about n / k groups and each costs O(k): k steps of look-ahead plus k steps of reversal. That is (n / k) * 2k = 2n steps, so O(n) whatever k is. O(n k) charges k steps to every node instead of to every group. Nothing is sorted, so there is no log factor. O(n^2 / k) is what you would get if each group were located by walking from the head again, which the `before` reference avoids.",
+      "after": 19
+    },
+    {
+      "id": "linked-list-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A list of `n` nodes with `next` and `random` references is deep-copied in two passes, using a `Dictionary<Node, Node>` from each original to its copy. Not counting the `n` new nodes, what are the time and the extra space?",
+      "options": [
+        "O(n) time, O(1) extra space",
+        "O(n) time, O(n) extra space",
+        "O(n^2) time, O(n) extra space",
+        "O(n^2) time, O(1) extra space"
+      ],
+      "answer": 1,
+      "explanation": "Pass 1 creates n copies and n dictionary entries, and pass 2 does a constant number of O(1) lookups per node: O(n) time. The dictionary holds one entry per node, so the extra space is O(n). O(n^2) is the cost without the dictionary, when each `random` target has to be found by walking the list. O(1) extra space is possible only with the harder trick of weaving every copy in right after its original.",
+      "after": 18
+    },
+    {
+      "id": "linked-list-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Two lists of `n` and `m` nodes share **no** nodes. How does this routine behave on them?",
+      "code": "ListNode p = a, q = b;\nwhile (p != q) {\n    p = p == null ? b : p.next;\n    q = q == null ? a : q.next;\n}\nreturn p;",
+      "options": [
+        "It never ends: each pointer keeps restarting on the other list",
+        "It ends within n + m + 1 steps, with both pointers `null`",
+        "It ends after max(n, m) steps, when the longer list runs out",
+        "It ends after about n * m steps, once all pairs are compared"
+      ],
+      "answer": 1,
+      "explanation": "`p` covers the n nodes of `a`, becomes `null`, covers the m nodes of `b` and becomes `null` again on step n + m + 1. `q` does the same in the other order and reaches its second `null` on that same step, so `p == q` and the loop ends, returning `null`: O(n + m) time and O(1) space. (If n equals m, both are `null` already after n steps.) A pointer restarts only when it **is** `null`, and that extra step is what makes the two walks equally long. One pair is compared per step, so nothing like n * m happens.",
+      "after": 9
+    },
+    {
+      "id": "linked-list-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the loop that reverses a singly linked list and returns its new head.",
+      "code": "ListNode Reverse(ListNode head) {\n    ListNode prev = null, cur = head;\n    while (cur != null) {\n        ListNode next = [[1]];\n        cur.next = [[2]];\n        prev = cur;\n        cur = next;\n    }\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "cur.next",
+            "prev",
+            "cur"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "next",
+            "prev",
+            "cur"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "head",
+            "cur",
+            "prev"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`next` must hold `cur.next`, the rest of the list, before that field is overwritten. The flip is `cur.next = prev`: the node now points at the part already reversed. When the loop ends `cur` is `null` and `prev` is on the old last node, which is the new head. Returning `head` hands back the old first node, now the tail, so the caller sees a one-node list. Saving `cur` in `next` makes `cur = next` go nowhere, an endless loop.",
+      "after": 6
+    },
+    {
+      "id": "linked-list-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the merge of two sorted lists into one sorted list.",
+      "code": "ListNode Merge(ListNode a, ListNode b) {\n    var dummy = new ListNode();\n    ListNode tail = dummy;\n    while ([[1]]) {\n        if (a.val <= b.val) {\n            tail.next = a;\n            a = a.next;\n        } else {\n            tail.next = b;\n            b = b.next;\n        }\n        [[2]];\n    }\n    tail.next = a ?? b;\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "a != null || b != null",
+            "a != null && b != null",
+            "tail.next != null"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "tail = tail.next",
+            "tail.next = tail",
+            "tail = dummy.next"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "dummy",
+            "tail",
+            "dummy.next"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The loop compares `a.val` with `b.val`, so it may only run while **both** lists still have a node: `&&`. With `||` it reads `.val` through `null` as soon as one list runs out. `tail` must move onto the node just appended, `tail = tail.next`, or the next append overwrites the same field. The answer is `dummy.next`: `dummy` itself is the extra node, and `tail` is the last node appended, not the first.",
+      "after": 7
+    },
+    {
+      "id": "linked-list-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the method that removes every node whose value is `x` and returns the head of what is left.",
+      "code": "ListNode RemoveAll(ListNode head, int x) {\n    var dummy = new ListNode { next = head };\n    ListNode prev = [[1]];\n    while ([[2]]) {\n        if (prev.next.val == x) {\n            prev.next = [[3]];\n        } else {\n            prev = prev.next;\n        }\n    }\n    return dummy.next;\n}",
+      "blanks": [
+        {
+          "options": [
+            "head",
+            "dummy",
+            "dummy.next"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "prev != null",
+            "prev.next != null",
+            "prev.next.next != null"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "prev.next.next",
+            "prev.next",
+            "prev"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`prev` starts on the dummy so that the real head has a node before it and can be unlinked like any other. The loop examines `prev.next`, so that is what must not be `null`; `prev != null` lets the body read `prev.next.val` when `prev` is the last node. Unlinking makes `prev` skip one node: `prev.next = prev.next.next`. Starting `prev` on `head` (or on `dummy.next`, the same node) can never remove the first node and throws on an empty list.",
+      "after": 5
+    },
+    {
+      "id": "linked-list-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` and `b` hold two numbers, one digit per node, lowest digit first. Complete the code that returns their sum in the same form.",
+      "code": "var dummy = new ListNode();\nListNode tail = dummy;\nint carry = 0;\nwhile (a != null || b != null || [[1]]) {\n    int sum = carry;\n    if (a != null) { sum += a.val; a = a.next; }\n    if (b != null) { sum += b.val; b = b.next; }\n    tail.next = new ListNode { val = [[2]] };\n    tail = tail.next;\n    carry = [[3]];\n}\nreturn dummy.next;",
+      "blanks": [
+        {
+          "options": [
+            "carry > 0",
+            "carry >= 0",
+            "carry > 9"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "sum",
+            "sum / 10",
+            "sum % 10"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "sum % 10",
+            "sum / 10",
+            "sum - 10"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The loop must keep going while a carry is left even after both lists have run out, otherwise 5 + 5 produces 0 instead of 0 -> 1. `carry >= 0` is always true, so the loop would never end, and `carry > 9` is never true, so the last carry is lost. Each node stores the units digit of the column, `sum % 10`, and the tens digit, `sum / 10`, is carried into the next column. Swapping those two stores the carry and carries the digit.",
+      "after": 17
+    },
+    {
+      "id": "linked-list-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the method that reverses a list in groups of `k` (k >= 1), leaving a final group of fewer than `k` nodes as it is.",
+      "code": "ListNode ReverseKGroup(ListNode head, int k) {\n    var dummy = new ListNode { next = head };\n    ListNode before = dummy;\n    while (true) {\n        ListNode end = before;\n        for (int i = 0; i < k; i++) {\n            end = end.next;\n            if (end == null) return dummy.next;\n        }\n        ListNode first = before.next;\n        ListNode after = end.next;\n        ListNode prev = [[1]], cur = first;\n        while (cur != after) {\n            ListNode next = cur.next;\n            cur.next = prev;\n            prev = cur;\n            cur = next;\n        }\n        before.next = [[2]];\n        before = [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "null",
+            "after",
+            "before"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "first",
+            "after",
+            "end"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "end",
+            "first",
+            "after"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`prev` starts as `after`, so the group's old first node ends up pointing at the node that follows the group; starting from `null` would cut the list off there. Once the inner loop finishes, the head of the reversed group is its old last node, `end`, so that is what `before.next` must refer to. The old first node, `first`, is now the **last** node of the group, which makes it the node just before the next group. Setting `before = end` would put `before` on the front of the group it has just reversed.",
+      "after": 19
+    },
+    {
+      "id": "linked-list-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines of a method that inserts a new node holding `x` right after node `p` and returns the new node.",
+      "lines": [
+        "ListNode InsertAfter(ListNode p, int x) {",
+        "    var node = new ListNode { val = x };",
+        "    node.next = p.next;",
+        "    p.next = node;",
+        "    return node;",
+        "}"
+      ],
+      "explanation": "Create the node, point it at whatever follows `p`, and only then point `p` at it. `p.next` is the only reference to the rest of the list, so it has to be copied into `node.next` before it is overwritten. With those two lines swapped, `node.next = p.next` copies a reference to the new node itself: the node points at itself and everything after `p` is lost.",
+      "after": 4
+    },
+    {
+      "id": "linked-list-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the body of `ListNode ReverseRec(ListNode head)`, which reverses a list recursively and returns the new head.",
+      "lines": [
+        "if (head == null || head.next == null) {",
+        "    return head;",
+        "}",
+        "ListNode newHead = ReverseRec(head.next);",
+        "head.next.next = head;",
+        "head.next = null;",
+        "return newHead;"
+      ],
+      "explanation": "The base case comes first: an empty or one-node list is its own reverse, and without it the recursion reads `head.next` through `null`. Then reverse the rest, which returns the new head. At that point `head.next` is still the old second node, now the last node of the reversed rest, so `head.next.next = head` hangs the head after it. Only then can `head.next` be set to `null`; doing that one line earlier makes `head.next.next` throw.",
+      "after": 6
+    },
+    {
+      "id": "linked-list-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`before` is the node just before a range and `cur` is the first node of the range. Arrange the loop that reverses the range by moving the node after `cur` to the front of the range, `right - left` times.",
+      "lines": [
+        "for (int i = 0; i < right - left; i++) {",
+        "    ListNode move = cur.next;",
+        "    cur.next = move.next;",
+        "    move.next = before.next;",
+        "    before.next = move;",
+        "}"
+      ],
+      "explanation": "Take the node after `cur`, then do a delete followed by an insert. `cur.next = move.next` unlinks `move` while `move.next` still holds the node after it. `move.next = before.next` points `move` at the current front of the range while `before.next` still holds that front. `before.next = move` comes last. Any other order reads a field after it has been overwritten: for example, setting `before.next = move` first makes the next line store `move` in its own `next`.",
+      "after": 8
+    },
+    {
+      "id": "linked-list-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should insert `x` into a list sorted in ascending order, keep it sorted, and return the head. Tap the buggy line.",
+      "code": "ListNode InsertSorted(ListNode head, int x) {\n    var dummy = new ListNode { next = head };\n    ListNode prev = dummy;\n    while (prev.next != null && prev.val < x) {\n        prev = prev.next;\n    }\n    var node = new ListNode { val = x };\n    node.next = prev.next;\n    prev.next = node;\n    return dummy.next;\n}",
+      "bugLine": 4,
+      "fix": "    while (prev.next != null && prev.next.val < x) {",
+      "explanation": "`prev` has to stop on the last node whose **successor** is still smaller than `x`, so the test must look at `prev.next.val`. Testing `prev.val` compares the node `prev` is standing on, which walks one node too far: inserting 3 into 2 -> 5 gives 2 -> 5 -> 3. It also compares against the dummy's meaningless value 0 on the first pass. The dummy, the two-step insert and `return dummy.next` are all correct.",
+      "after": 5
+    },
+    {
+      "id": "linked-list-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "Each `Node` has `val`, `next` and `random`. This should return a deep copy of the list: no reference in the copy may lead to an original node. Tap the buggy line.",
+      "code": "var map = new Dictionary<Node, Node>();\nfor (Node c = head; c != null; c = c.next) {\n    map[c] = new Node { val = c.val };\n}\nfor (Node c = head; c != null; c = c.next) {\n    if (c.next != null) {\n        map[c].next = map[c.next];\n    }\n    if (c.random != null) {\n        map[c].random = c.random;\n    }\n}\nreturn head == null ? null : map[head];",
+      "bugLine": 10,
+      "fix": "        map[c].random = map[c.random];",
+      "explanation": "The copy's `random` is set to `c.random`, which is a node of the **original** list, so the result is only half a copy: changing the original later changes what the copy sees. It must be looked up like `next` is: `map[c.random]`, the copy of that node. Everything else is right: pass 1 creates a copy per node, both lookups are guarded because `null` cannot be a dictionary key, and the last line handles the empty list.",
+      "after": 18
+    },
+    {
+      "id": "linked-list-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`Reverse` is the standard in-place reverse and returns the new head. This should return `true` exactly when the list is a palindrome, for any list including an empty one. Tap the buggy line.",
+      "code": "bool IsPalindrome(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n    }\n    ListNode left = head, right = Reverse(slow);\n    while (left != null) {\n        if (left.val != right.val) return false;\n        left = left.next;\n        right = right.next;\n    }\n    return true;\n}",
+      "bugLine": 8,
+      "fix": "    while (right != null) {",
+      "explanation": "After the reverse, the back half is a chain that ends at the old middle node, and it is never longer than the front chain. With an even length the front chain is one node **longer**, because the node before the middle still points at it. Looping while `left != null` therefore reads `right.val` after `right` has become `null`: 1 -> 1 throws on the second pass. The loop must run while `right != null`. The slow and fast loop is the safe form and also copes with the empty list.",
+      "after": 16
+    },
+    {
+      "id": "linked-list-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`head` is not `null`. Which snippet returns the **last** node of the list?",
+      "optionsAreCode": true,
+      "options": [
+        "ListNode cur = head;\nwhile (cur != null) {\n    cur = cur.next;\n}\nreturn cur;",
+        "ListNode cur = head;\nwhile (cur.next != null) {\n    cur = cur.next;\n}\nreturn cur;",
+        "ListNode cur = head;\nwhile (cur.next != null) {\n    cur.next = cur.next.next;\n}\nreturn cur;",
+        "ListNode cur = head;\nwhile (cur.next.next != null) {\n    cur = cur.next;\n}\nreturn cur;"
+      ],
+      "answer": 1,
+      "explanation": "To stop **on** the last node, loop while `cur.next != null`: the last node is the one whose `next` is `null`. Looping while `cur != null` walks off the end and returns `null`. Testing `cur.next.next` stops on the node before the last, and throws on a one-node list. The version that assigns to `cur.next` never moves `cur`; it unlinks node after node and returns the head of a list it has destroyed.",
+      "after": 3
+    },
+    {
+      "id": "linked-list-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Which snippet attaches list `b` to the end of list `a` and returns the head of the combined list? Either list may be empty.",
+      "optionsAreCode": true,
+      "options": [
+        "if (a == null) return b;\nListNode cur = a;\nwhile (cur.next != null) {\n    cur = cur.next;\n}\ncur.next = b;\nreturn a;",
+        "ListNode cur = a;\nwhile (cur.next != null) {\n    cur = cur.next;\n}\ncur.next = b;\nreturn a;",
+        "if (a == null) return b;\nListNode cur = a;\nwhile (cur != null) {\n    cur = cur.next;\n}\ncur = b;\nreturn a;",
+        "if (a == null) return b;\nListNode cur = a;\nwhile (cur.next != null) {\n    cur = cur.next;\n}\ncur.next = b;\nreturn cur;"
+      ],
+      "answer": 0,
+      "explanation": "The correct version returns `b` when `a` is empty, otherwise walks to the last node of `a`, sets its `next` field and returns `a`. Without the first line, `cur.next` throws when `a` is `null`. The version that walks until `cur` is `null` and then writes `cur = b` only changes a local variable: no node's field is assigned, so the list is unchanged. Returning `cur` hands back the last node of `a` rather than the head.",
+      "after": 3
+    },
+    {
+      "id": "linked-list-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "You hold only `n`, a node somewhere in a singly linked list that is **not** the last node. You have no reference to the head. Which snippet makes the list read as if `n`'s value had been removed?",
+      "optionsAreCode": true,
+      "options": [
+        "n = n.next;",
+        "n.next = n.next.next;\nn.val = n.next.val;",
+        "n.val = n.next.val;\nn.next = n.next.next;",
+        "n.next.val = n.val;\nn.next = n.next.next;"
+      ],
+      "answer": 2,
+      "explanation": "You cannot unlink `n` itself, because that needs the node before it. Instead copy the next node's value into `n` and unlink the next node: the values now read as if `n` had gone. Order matters: unlinking first means the copied value comes from one node too far, so 1 2 3 4 with `n` on 2 becomes 1 4 4. Copying in the other direction, `n.next.val = n.val`, keeps `n`'s value and loses the next one. `n = n.next` only moves a local variable.",
+      "after": 4
+    },
+    {
+      "id": "linked-list-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`head` starts the list 1 -> 2 -> 3 -> 4. After this code runs, which list does `head` start?",
+      "code": "ListNode a = head.next;\nListNode b = a.next;\na.next = b.next;\nb.next = head;\nhead = b;",
+      "options": [
+        "3 -> 1 -> 2 -> 3 -> 1 -> ... (a cycle)",
+        "3 -> 4",
+        "1 -> 2 -> 4",
+        "3 -> 1 -> 2 -> 4"
+      ],
+      "answer": 3,
+      "explanation": "`a` is node 2 and `b` is node 3. `a.next = b.next` makes 2 point at 4, which takes 3 out of the chain. `b.next = head` makes 3 point at 1, and `head = b` makes 3 the first node: 3 -> 1 -> 2 -> 4. The cycle would appear only if 2 still pointed at 3. `3 -> 4` forgets that `b.next` was changed, and `1 -> 2 -> 4` forgets that `head` was reassigned.",
+      "after": 4
+    },
+    {
+      "id": "linked-list-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "This recursive reverse is missing a line. It is called on 1 -> 2 -> 3, and the caller then prints the first five values reached from the returned node by following `next`. What is printed?",
+      "code": "ListNode Rev(ListNode head) {\n    if (head == null || head.next == null) {\n        return head;\n    }\n    ListNode newHead = Rev(head.next);\n    head.next.next = head;\n    return newHead;\n}",
+      "options": [
+        "3 2 3 2 3",
+        "3 2 1 2 1",
+        "3 2 1, and then the list ends",
+        "1 2 1 2 1"
+      ],
+      "answer": 1,
+      "explanation": "The call on 2 gets 3 back and sets 3 -> 2, while 2 still points at 3. Back in the call on 1, `head.next.next = head` overwrites that: 2 now points at 1. But nothing ever clears `1.next`, which still refers to 2. From the returned node the walk is 3, 2, 1, 2, 1 and never ends. The 2-3 loop exists only for a moment and is repaired by the outer call; the loop that survives is between the old head and its neighbour, which is why the missing line is `head.next = null`.",
+      "after": 6
+    },
+    {
+      "id": "linked-list-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about .NET's `LinkedList<T>` are true? Select all that apply.",
+      "options": [
+        "`Remove(node)` is O(1), while `Remove(value)` is O(n)",
+        "`list[i]` reads the i-th item, at a cost of O(i)",
+        "`AddFirst(x)` returns the new `LinkedListNode<T>`",
+        "`First` is `null` when the list is empty",
+        "Each node stores a `Next` reference but no `Previous`",
+        "`Count` walks the whole list, so it costs O(n)"
+      ],
+      "answers": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "`LinkedList<T>` is doubly linked, so every node has both `Next` and `Previous`, and a node in hand can be unlinked in O(1). `Remove(value)` has to search from the front first, so it is O(n). `AddFirst(value)` returns the `LinkedListNode<T>` it created, which is what you store to get O(1) removal later. `First` and `Last` are `null` on an empty list. There is no indexer at all, so `list[i]` does not compile, and `Count` is a stored counter, O(1).",
+      "after": 10
+    },
+    {
+      "id": "linked-list-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "In the loop `while (cur != null) { next = cur.next; cur.next = prev; prev = cur; cur = next; }`, which statement is true at the start of **every** pass?",
+      "options": [
+        "`prev.next` is `cur`, so the two parts still form one joined list",
+        "`cur.next` is `prev`, since each arrow flips when `cur` arrives",
+        "`head.next` is still the second node until the last pass ends",
+        "`prev` heads the reversed part, `cur` the untouched rest; no node is lost"
+      ],
+      "answer": 3,
+      "explanation": "The loop keeps two separate lists: the reversed part, headed by `prev`, and the untouched rest, headed by `cur`. Each pass moves one node from the front of the second to the front of the first, so every node is always in exactly one of them. They are not joined: after the first pass `prev.next` is `null`, not `cur`. `cur.next` still points forward at the start of a pass; it is flipped during the pass. And `head.next` becomes `null` in the very first pass.",
+      "after": 6
+    },
+    {
+      "id": "linked-list-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "You hold only `head`, the first node of a singly linked list with 9 nodes. How many times must you follow `next` to reach the 6th node?",
+      "options": [
+        "8 times: walk to the end first",
+        "5 times",
+        "6 times",
+        "0 times: read it by its position"
+      ],
+      "answer": 1,
+      "explanation": "A linked list has no indices, so the only way to a node is to start at the head and follow `next` once per node passed: 5 hops lead from the 1st node to the 6th. 6 counts the nodes instead of the hops between them. Reading by position in one step is what an array offers, and it is exactly what a linked list gives up in exchange for cheap inserts and removals."
+    },
+    {
+      "id": "linked-list-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A loop walks a singly linked list with a reference `cur`, and at some point it needs the node just before `cur`. How does list code get hold of that node?",
+      "options": [
+        "It reads the node at index `i - 1`",
+        "It follows `next` until the list wraps round",
+        "It keeps a second reference, `prev`, one node behind",
+        "It steps back with `cur = cur.prev`"
+      ],
+      "answer": 2,
+      "explanation": "Each node of a singly linked list stores only `next`, so there is no way to step backwards from `cur`. The code has to remember the earlier node as it goes: a `prev` reference that trails one node behind. There is no `cur.prev` field here and no index to subtract from, and the chain ends in `null` instead of wrapping round."
+    },
+    {
+      "id": "linked-list-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`x` refers to the first node of the list 4 -> 6 -> null. After this code runs, what does the list that starts at `x` read?",
+      "code": "ListNode z = x.next;\nz.val = 1;",
+      "options": [
+        "4 -> 6",
+        "1 -> 6",
+        "4 -> 6 -> 1",
+        "4 -> 1"
+      ],
+      "answer": 3,
+      "explanation": "`ListNode z = x.next;` does not copy a node: `z` now refers to the same node that `x.next` refers to, the one holding 6. Writing `z.val = 1` changes that one node, so the list reads 4 -> 1. Answering 4 -> 6 treats `z` as a private copy. 4 -> 6 -> 1 imagines a third node, but no `new` ran, so there are still exactly two nodes."
+    },
+    {
+      "id": "linked-list-c04",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`head` refers to the first node of the singly linked list 8 -> 2. What is `head.next.next`?",
+      "options": [
+        "`null`",
+        "The node holding 2",
+        "The node holding 8",
+        "Nothing: reading it throws"
+      ],
+      "answer": 0,
+      "explanation": "`head.next` is the node holding 2. That is the last node, the tail, and the tail's `next` is `null`, so `head.next.next` is `null`. Reading it is safe, because the node holding 2 exists. An exception would come only from going one step further, `head.next.next.next`, which reads a field through `null`. The list does not lead back to the 8."
+    },
+    {
+      "id": "linked-list-c05",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Two numbers are stored one digit per node, lowest digit first: `a` is 6 -> 4 (46) and `b` is 8 -> 7 (78). Adding them column by column with a carry builds which list?",
+      "options": [
+        "14 -> 11",
+        "4 -> 2 -> 1",
+        "4 -> 2",
+        "1 -> 2 -> 4"
+      ],
+      "answer": 1,
+      "explanation": "6 + 8 = 14, so the first node holds 4 and 1 is carried. 4 + 7 + 1 = 12, so the next node holds 2 and 1 is carried again. Both lists have run out, but a carry is left over, so one more node holding 1 is appended: 4 -> 2 -> 1, which is 124. Stopping when the lists run out gives 4 -> 2 and loses the hundred. 1 -> 2 -> 4 is the right number written highest digit first."
+    },
+    {
+      "id": "linked-list-c06",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "In the list 1 2 3 4 5, `before` is the node 1 and `cur` is the node 2. What does the list read after these four lines have run once?",
+      "code": "ListNode move = cur.next;\ncur.next = move.next;\nmove.next = before.next;\nbefore.next = move;",
+      "options": [
+        "1 2 4 3 5",
+        "1 4 2 3 5",
+        "1 3 2 4 5",
+        "1 4 3 2 5"
+      ],
+      "answer": 2,
+      "explanation": "`move` is the node after `cur`, the 3. `cur.next = move.next` unlinks it, so 2 now points at 4, and the last two lines insert it right after `before`: 1 3 2 4 5. `cur` still refers to the 2, which sinks towards the back as later nodes pass it. 1 4 3 2 5 is what a second pass produces, when the 4 is moved to the front of the range as well."
+    },
+    {
+      "id": "linked-list-c07",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The list 1 2 3 4 5 is reversed in groups of `k = 3`. Only complete groups of k nodes are reversed. What is the result?",
+      "options": [
+        "2 1 4 3 5",
+        "3 2 1 4 5",
+        "3 2 1 5 4",
+        "5 4 3 2 1"
+      ],
+      "answer": 1,
+      "explanation": "The first three nodes form a complete group and are reversed: 3 2 1. Only two nodes are left, fewer than k, so they stay as they are: 4 5. Reversing the leftover as well gives 3 2 1 5 4, which is the mistake the look-ahead for k nodes exists to prevent. 2 1 4 3 5 is the result for k = 2."
+    },
+    {
+      "id": "linked-list-c08",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "List `a` is 1 -> 2 -> 9 and list `b` is 7 -> 9, where the 9 is one shared node. How many passes does this loop make before `p` and `q` are the same node?",
+      "code": "ListNode p = a, q = b;\nwhile (p != q) {\n    p = p == null ? b : p.next;\n    q = q == null ? a : q.next;\n}\nreturn p;",
+      "options": [
+        "2",
+        "6",
+        "5",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "`p` visits 1, 2 and 9, becomes `null`, restarts on the 7 and reaches the 9 on pass 5. `q` visits 7 and 9, becomes `null`, then walks 1, 2 and reaches the 9 on that same pass: both have covered both lists. On pass 2 `p` is on the shared node, but `q` has already left it. Each walker spends one pass on `null` before it restarts, which is the pass that an answer of 4 forgets."
+    },
+    {
+      "id": "linked-list-c09",
+      "after": 11,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`head` refers to a list with at least one node. Which of these lines can throw a `NullReferenceException`?",
+      "options": [
+        "`ListNode n = head.next;`",
+        "`int v = head.val;`",
+        "`bool one = head.next == null;`",
+        "`int v = head.next.val;`"
+      ],
+      "answer": 3,
+      "explanation": "Before every `x.next` or `x.val`, ask whether `x` can be `null`. `head` cannot be, so reading `head.val` or `head.next` is safe, and comparing `head.next` with `null` only looks at the reference. But `head.next` is `null` when the list has a single node, and `head.next.val` then reads a field through `null`. That line needs a check of `head.next` first."
+    },
+    {
+      "id": "linked-list-c10",
+      "after": 13,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Rearrange a singly linked list so that all nodes with values below `x` come first and the rest follow, each group keeping its original order. Which plan fits?",
+      "options": [
+        "Build two lists, each with a dummy node and a `tail`, then join them",
+        "Find the middle with slow and fast pointers, then swap the halves",
+        "Reverse the whole list, then reverse each half back again",
+        "Put every node in a min-heap ordered by `val`, then pop them all"
+      ],
+      "answer": 0,
+      "explanation": "The result is built node by node, which is the job of a dummy node plus a `tail`: walk the list once, append each node to the 'below x' list or to the 'rest' list, then link the first tail to the start of the second list. Appending keeps each group in its original order. A min-heap would sort the nodes, which destroys that order and costs O(n log n). The middle of the list says nothing about where the values below `x` are."
+    },
+    {
+      "id": "linked-list-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`head` starts the list 5 -> 6 -> 8 -> 9. After **two** passes of this loop, which lists do `prev` and `cur` head?",
+      "code": "ListNode prev = null, cur = head;\nwhile (cur != null) {\n    ListNode next = cur.next;\n    cur.next = prev;\n    prev = cur;\n    cur = next;\n}",
+      "options": [
+        "`prev`: 5 -> 6 and `cur`: 8 -> 9",
+        "`prev`: 6 -> 5 and `cur`: 9",
+        "`prev`: 8 -> 6 -> 5 and `cur`: 9",
+        "`prev`: 6 -> 5 and `cur`: 8 -> 9"
+      ],
+      "answer": 3,
+      "explanation": "Each pass moves one node from the front of `cur`'s list to the front of `prev`'s list. Pass 1 moves the 5. Pass 2 moves the 6 and points it at the 5, so `prev` heads 6 -> 5 and `cur` heads 8 -> 9. Writing 5 -> 6 forgets that the arrow was flipped. `cur` reaches the 9 only in the third pass, and by then the 8 has joined the front of `prev`'s list."
+    },
+    {
+      "id": "linked-list-c12",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Merge` runs on `a` = 1 -> 6 and `b` = 2 -> 3. How many passes does the `while` loop make, and what does `tail.next = a ?? b` attach afterwards?",
+      "code": "ListNode Merge(ListNode a, ListNode b) {\n    var dummy = new ListNode();\n    ListNode tail = dummy;\n    while (a != null && b != null) {\n        if (a.val <= b.val) {\n            tail.next = a;\n            a = a.next;\n        } else {\n            tail.next = b;\n            b = b.next;\n        }\n        tail = tail.next;\n    }\n    tail.next = a ?? b;\n    return dummy.next;\n}",
+      "options": [
+        "3 passes; it attaches the 6",
+        "4 passes; it attaches nothing",
+        "2 passes; it attaches 3 -> 6",
+        "3 passes; it attaches the 3"
+      ],
+      "answer": 0,
+      "explanation": "The loop runs only while both lists still have a node. It appends 1, then 2, then 3, and after that third pass `b` is `null`, so it stops. `a` still refers to the 6, and `a ?? b` is `a` whenever `a` is not `null`, so one assignment attaches the 6: 1 -> 2 -> 3 -> 6. A fourth pass would have to read `b.val` through `null`."
+    },
+    {
+      "id": "linked-list-c13",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is meant to build the list 1 -> 2 -> 3, but one line is missing. What does it return?",
+      "code": "var dummy = new ListNode();\nListNode tail = dummy;\nfor (int v = 1; v <= 3; v++) {\n    tail.next = new ListNode { val = v };\n}\nreturn dummy.next;",
+      "options": [
+        "`null`: nothing is attached",
+        "A single node holding 3",
+        "The list 1 -> 2 -> 3",
+        "A single node holding 1"
+      ],
+      "answer": 1,
+      "explanation": "`tail` never moves off the dummy, so every pass assigns to the same field, `dummy.next`, and each new node replaces the one before it. After the last pass `dummy.next` is the node holding 3, and its `next` is `null`. The missing line is `tail = tail.next;` after the append. The nodes holding 1 and 2 were created, but nothing refers to them any more."
+    },
+    {
+      "id": "linked-list-c14",
+      "after": 15,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "After this code has run, which comparisons are true?",
+      "code": "var a = new ListNode { val = 5 };\nvar b = new ListNode { val = 5 };\nListNode c = a;",
+      "options": [
+        "`a == c` is false and `a == b` is true",
+        "`a == c` is false and `a == b` is false",
+        "`a == c` is true and `a == b` is false",
+        "`a == c` is true and `a == b` is true"
+      ],
+      "answer": 2,
+      "explanation": "`ListNode` is a class, so `==` asks whether two variables refer to the same node, not whether the values match. `c = a` copies the reference, so `a` and `c` are one node and `a == c` is true. `a` and `b` are two separate nodes that happen to hold the same value, so `a == b` is false; comparing values needs `a.val == b.val`."
+    },
+    {
+      "id": "linked-list-c15",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`IsPalindrome` returns `true` for 1 -> 2 -> 2 -> 1. Afterwards the caller walks the list from `head`, following `next`. Which values does that walk read?",
+      "code": "bool IsPalindrome(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n    }\n    ListNode prev = null;\n    while (slow != null) {\n        ListNode next = slow.next;\n        slow.next = prev;\n        prev = slow;\n        slow = next;\n    }\n    ListNode left = head, right = prev;\n    while (right != null) {\n        if (left.val != right.val) return false;\n        left = left.next;\n        right = right.next;\n    }\n    return true;\n}",
+      "options": [
+        "1, 2, 2, 2, ... without an end",
+        "1, 2, 2 and then the list ends",
+        "1, 2, 2, 1: the list is unchanged",
+        "1, 2 and then the list ends"
+      ],
+      "answer": 1,
+      "explanation": "The reverse loop starts on the second 2 and sets its `next` to `null`, then points the last node back at it. The first 2 was never touched and still points at the second 2. So from `head` the walk reads 1, 2, 2 and stops; the old last node can now be reached only from the other end. That is what 'the list is left modified' means, and why the back half must be reversed again if the caller needs the list intact."
+    },
+    {
+      "id": "linked-list-c16",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is the body of `ReverseKGroup`. It runs on 1 2 3 4 5 6 with `k = 2`. In the **first** pass of the outer loop, which nodes are `end` and `after`, and where is `before` when the pass finishes?",
+      "code": "var dummy = new ListNode { next = head };\nListNode before = dummy;\nwhile (true) {\n    ListNode end = before;\n    for (int i = 0; i < k; i++) {\n        end = end.next;\n        if (end == null) return dummy.next;\n    }\n    ListNode first = before.next;\n    ListNode after = end.next;\n    ListNode prev = after, cur = first;\n    while (cur != after) {\n        ListNode next = cur.next;\n        cur.next = prev;\n        prev = cur;\n        cur = next;\n    }\n    before.next = end;\n    before = first;\n}",
+      "options": [
+        "`end` is 3, `after` is 4, `before` ends on node 1",
+        "`end` is 1, `after` is 2, `before` ends on node 2",
+        "`end` is 2, `after` is 3, `before` ends on node 1",
+        "`end` is 2, `after` is 3, `before` ends on node 2"
+      ],
+      "answer": 2,
+      "explanation": "`end` starts on the dummy and steps forward k = 2 times, so it stops on node 2, the last node of the group, and `after` is node 3. After the reversal the group reads 2 1, and node 1, the old first node, is now its last. `before = first` therefore puts `before` on node 1, just in front of the next group. Putting `before` on node 2 would leave it at the front of the group it has just reversed."
+    }
+  ]
+}

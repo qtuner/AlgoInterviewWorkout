@@ -1,0 +1,7 @@
+// Copy to Config/Local.xcconfig and fill in. Needed to install on an iPhone or iPad; the Mac
+// app builds without a team ("Sign to Run Locally").
+//
+// Your Apple developer team id: Xcode > Settings > Accounts, or developer.apple.com > Membership.
+DEVELOPMENT_TEAM = ABCDE12345
+// Any reverse-domain id you own; it must be unique to your team.
+APP_BUNDLE_ID = com.yourname.algoreps

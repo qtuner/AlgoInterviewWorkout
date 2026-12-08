@@ -1,0 +1,1027 @@
+{
+  "id": "csharp-strings-sorting",
+  "title": "C# Strings, Arrays and Sorting",
+  "tagline": "Build strings in O(n), do char arithmetic without surprises, and sort anything with a correct comparison, while keeping overflow and integer division under control.",
+  "lesson": {
+    "idea": "A C# `string` is immutable: every `+`, `Substring`, `ToLower` or `Replace` allocates a new string. Appending inside a loop therefore copies everything built so far each time, which is O(n^2) overall: the work grows with the square of the length n (the {{big-o}} lesson explains this notation). Collect the pieces in a `StringBuilder` (or a `char[]`) and convert once at the end.\n\nA `char` is a 16-bit number. `c - 'a'` is an `int` index from 0 to 25 and `c - '0'` is a digit value, but arithmetic on a char produces an `int`, so going back needs a cast: `(char)('a' + i)`. Forget the cast and you append or print a number instead of a letter.\n\nSorting is driven by a comparison that returns negative, zero or positive. Write it with `CompareTo`, never with subtraction, which overflows for values that are far apart. For several keys, compare the first and fall through to the next only on a tie. `Array.Sort` and `List.Sort` sort in place and are **not stable**: items that compare as equal can come out in either order. LINQ `OrderBy` and `ThenBy` are stable (ties keep their input order) but lazy: they return a new sequence and sort nothing until it is read, so finish with `ToArray()` or `ToList()`.\n\n`int` arithmetic wraps silently on overflow. Widen to `long` **before** multiplying or summing, compute midpoints as `l + (r - l) / 2`, and remember that `/` truncates toward zero and `%` takes the sign of its left operand.",
+    "deepDive": [
+      {
+        "title": "Strings cannot be changed",
+        "blocks": [
+          {
+            "text": "A C# `string` is **immutable**: once created, its characters never change. Every call that looks like it edits a string (`+`, `ToUpper`, `Replace`, `Trim`, `Substring`) builds and returns a **new** string and leaves the original alone."
+          },
+          {
+            "code": "string s = \"cat\";\ns.ToUpper();             // result thrown away\nstring t = s.ToUpper();  // t \"CAT\", s \"cat\"\n// s[0] = 'b';           does not compile"
+          },
+          {
+            "text": "The trap this sets is `s += c` inside a loop. Each `+=` copies everything built so far into a fresh string, so building n characters copies 1 + 2 + ... + n characters in total. That is O(n^2) for a job that should be O(n)."
+          },
+          {
+            "figure": "final length   characters copied\n1,000          about 500 thousand\n100,000        about 5 billion"
+          }
+        ]
+      },
+      {
+        "title": "StringBuilder: build once, convert once",
+        "blocks": [
+          {
+            "text": "A `StringBuilder` (in `System.Text`) is a growable buffer of characters: the string version of `List<T>`. `Append` adds to the end in O(1) amortised, and one `ToString()` at the end makes the real string."
+          },
+          {
+            "code": "var sb = new StringBuilder();\nsb.Append('a');          // a\nsb.Append(\"bc\");         // abc\nsb.Append(42);           // abc42\nint len = sb.Length;     // 5\nchar c = sb[1];          // 'b'\nsb[0] = 'X';             // Xbc42\nsb.Length--;             // Xbc4\nstring res = sb.ToString();"
+          },
+          {
+            "text": "`Append` accepts chars, strings and numbers. `sb.Length--` drops the last character, which is how you undo a step in backtracking, a search that builds a candidate answer piece by piece and removes the last piece to try a different one (see {{backtracking-basic}}). `sb.Insert(0, x)` shifts everything and is O(n), so to build back to front, append and reverse at the end.\n\nWhen the final length is known, a `char[]` does the same job: fill it by index and finish with `new string(arr)`."
+          }
+        ]
+      },
+      {
+        "title": "A char is a number",
+        "blocks": [
+          {
+            "text": "`char` holds a character code, and the codes run in order: `'a'` is 97 up to `'z'` at 122, `'A'` is 65, `'0'` is 48 up to `'9'` at 57. Subtracting two chars gives the distance between them, which turns letters and digits into array indices."
+          },
+          {
+            "code": "int i = 'd' - 'a';            // 3\nint digit = '7' - '0';        // 7\nchar ch = (char)('a' + 3);    // 'd'\nint oops = 'a' + 3;           // 100\nstring s1 = \"\" + 'a' + 'b';   // \"ab\"\nstring s2 = 'a' + 'b' + \"\";   // \"195\""
+          },
+          {
+            "text": "The rule: arithmetic on chars produces an `int`. Getting a letter back needs the `(char)` cast. Without it, `sb.Append('a' + 3)` appends the text 100. The last line shows the same thing: `'a' + 'b'` is 97 + 98 before any string is involved.\n\nThe standard use is a counting array, which is faster and simpler than a dictionary when the keys are letters:"
+          },
+          {
+            "code": "int[] cnt = new int[26];\nforeach (char c in \"banana\") {\n    cnt[c - 'a']++;\n}\n// cnt[0] is 3 (a), cnt[1] is 1 (b),\n// cnt[13] is 2 (n)"
+          },
+          {
+            "text": "Reading digits into a number is the same arithmetic: for each digit `c`, `num = num * 10 + (c - '0')`.\n\nCharacter tests are static methods that take the char: `char.IsDigit(c)`, `char.IsLetter(c)`, `char.IsLetterOrDigit(c)`, `char.ToLower(c)`, `char.ToUpper(c)`."
+          }
+        ]
+      },
+      {
+        "title": "Taking strings apart",
+        "blocks": [
+          {
+            "code": "string s = \"hello world\";\nint n = s.Length;              // 11\nchar c = s[4];                 // 'o'\nstring a = s.Substring(6);     // \"world\"\nstring b = s.Substring(0, 5);  // \"hello\"\nstring d = s[3..8];            // \"lo wo\"\nint at = s.IndexOf('w');       // 6\nint no = s.IndexOf('z');       // -1\nbool has = s.Contains(\"lo\");   // true\nstring[] p = s.Split(' ');     // 2 parts\nstring j = string.Join(\"-\", p);\n                               // \"hello-world\"\nint v = int.Parse(\"42\");       // 42\nstring t = v.ToString();       // \"42\"\nstring z = new string('a', 3); // \"aaa\""
+          },
+          {
+            "text": "`Substring(start, length)`: the second argument is a **count**, not an end index. In Java and JavaScript it is an end index, so this is the bug you will write after time away. A range `s[i..j]` does take an end, which is excluded. Both make a copy, so each costs O(length).\n\n`==` on strings compares the characters, so no `Equals` call is needed. `<` and `>` do not compile for strings. Use `string.CompareOrdinal(a, b)`, which returns a negative number, zero or a positive number.\n\nTo sort or reverse the characters, go through a `char[]` and back:"
+          },
+          {
+            "code": "char[] cs = \"listen\".ToCharArray();\nArray.Sort(cs);\nstring key = new string(cs);   // \"eilnst\"\nArray.Reverse(cs);\nstring rev = new string(cs);   // \"tsnlie\""
+          },
+          {
+            "text": "`cs.ToString()` does not do this. It returns the type name, `System.Char[]`."
+          }
+        ]
+      },
+      {
+        "title": "Sorting in place",
+        "blocks": [
+          {
+            "text": "`Array.Sort(arr)` and `list.Sort()` reorder the container itself, ascending, in O(n log n). They return nothing, so there is no result to assign."
+          },
+          {
+            "code": "int[] a = { 5, 2, 9, 1 };\nArray.Sort(a);               // 1, 2, 5, 9\nArray.Reverse(a);            // 9, 5, 2, 1\nvar list = new List<int> { 3, 1, 2 };\nlist.Sort();                 // 1, 2, 3"
+          },
+          {
+            "text": "These sorts are **not stable**. A stable sort keeps items that compare as equal in their original relative order. With plain ints nobody can tell the difference. With records sorted on one field it decides which of two tied records comes first.\n\nStrings sort by culture rules by default (roughly dictionary order). For raw character-code order pass a comparer: `Array.Sort(words, StringComparer.Ordinal)`. The two differ on case: ordinal puts `Zebra` before `apple`, because `'Z'` is 90 and `'a'` is 97."
+          }
+        ]
+      },
+      {
+        "title": "Writing a comparison",
+        "blocks": [
+          {
+            "text": "To sort by anything else, pass a **comparison**: a function that takes two items `x` and `y` and returns an `int`. Negative means `x` goes first, positive means `y` goes first, zero means a tie. Every built-in type has a `CompareTo` that returns exactly that."
+          },
+          {
+            "code": "string[] w = { \"pear\", \"fig\", \"apple\", \"kiwi\" };\nArray.Sort(w, (x, y) => {\n    int c = x.Length.CompareTo(y.Length);\n    if (c != 0) return c;\n    return string.CompareOrdinal(x, y);\n});\n// fig, kiwi, pear, apple"
+          },
+          {
+            "text": "The `(x, y) => { ... }` passed to `Array.Sort` is a **lambda**: a function written inline with no name. Its parameters go on the left of `=>` and its body on the right; when the body is a single expression the braces and `return` can be dropped, as in `(x, y) => x.CompareTo(y)`.\n\nThat is the pattern for two keys: compare by the first, and only on a tie let the second decide. For descending order swap the sides: `y.Length.CompareTo(x.Length)`. `list.Sort` takes the same lambda.\n\nTo sort and still know where each value came from, sort an array of **indices** by the values they point at:"
+          },
+          {
+            "code": "int[] a = { 30, 10, 20 };\nint[] idx = { 0, 1, 2 };\nArray.Sort(idx,\n    (i, j) => a[i].CompareTo(a[j]));\n// idx is 1, 2, 0"
+          },
+          {
+            "text": "Never write a comparison as a subtraction such as `(x, y) => x - y`. It looks equivalent and it overflows:"
+          },
+          {
+            "figure": "x =  2,000,000,000\ny = -2,000,000,000\n\nx - y should be   4,000,000,000\nint wraps it to    -294,967,296\n\nnegative means \"x first\": wrong"
+          }
+        ]
+      },
+      {
+        "title": "OrderBy: a sorted copy, and stable",
+        "blocks": [
+          {
+            "text": "LINQ is the set of query methods that work on any sequence, such as `OrderBy`, `Where`, `Select` and `Count` (`using System.Linq`). It sorts another way. `OrderBy` takes a function that picks the key, leaves the source untouched and returns a new sequence. It **is** stable. `ThenBy` adds a tie-breaker, and `OrderByDescending` reverses."
+          },
+          {
+            "code": "string[] w = { \"pear\", \"fig\", \"apple\", \"kiwi\" };\nstring[] byLen = w\n    .OrderBy(x => x.Length)\n    .ToArray();\n// fig, pear, kiwi, apple"
+          },
+          {
+            "text": "Compare with the previous result: pear and kiwi tie on length and stay in their input order, pear first.\n\nTwo traps. The result is lazy: nothing is sorted until something reads it, and it sorts again on every read, so end with `ToArray()` or `ToList()`. And calling `w.OrderBy(...)` without using the result does nothing at all.\n\nIn an interview, default to `Array.Sort` with a lambda (in place, no extra memory). Reach for `OrderBy` when ties must keep their order."
+          }
+        ]
+      },
+      {
+        "title": "Integer arithmetic that bites",
+        "blocks": [
+          {
+            "text": "An `int` is 32 bits and holds about plus or minus 2.1 billion. Going past either end does not throw. It wraps around silently."
+          },
+          {
+            "code": "int big = int.MaxValue;     // 2147483647\nint w = big + 1;            // -2147483648\nint a = 100000, b = 100000;\nlong bad = a * b;           // 1410065408\nlong good = (long)a * b;    // 10000000000\nint q = -7 / 2;             // -3\nint r = -7 % 3;             // -1\nint m = ((-7 % 3) + 3) % 3; // 2\ndouble h = 7 / 2;           // 3\ndouble h2 = 7 / 2.0;        // 3.5"
+          },
+          {
+            "text": "The multiplication is done in the type of its **operands**. The type of the variable on the left does not matter, so `a * b` overflows as an `int` before it is widened. Cast one operand first.\n\n`/` between two ints drops the fraction, rounding toward zero. `%` takes the sign of its left side, so a remainder used as an index needs the `((x % m) + m) % m` fix.\n\nWhen to switch to `long`: values up to a billion that you add or multiply, or a sum over 100,000 such values. For a midpoint write `l + (r - l) / 2`, because `l + r` can wrap even when both are valid."
+          }
+        ]
+      },
+      {
+        "title": "Arrays: fill, alias, copy",
+        "blocks": [
+          {
+            "code": "int[] a = new int[4];           // 0, 0, 0, 0\nArray.Fill(a, -1);              // all -1\nint[] alias = a;                // same array\nint[] copy = (int[])a.Clone();  // new array\nalias[0] = 7;                   // a[0] is 7\nint first = copy[0];            // still -1\nint[] part = a[1..3];           // new, 2 items"
+          },
+          {
+            "text": "Assignment never copies an array, a list or a `StringBuilder`. It gives you a second name for the same object. That is also why filling a jagged array with one shared row makes every row change together: allocate each row with its own `new`."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "s += x in a loop, n times   O(n^2)\nStringBuilder, n appends    O(n)\nSubstring, ToCharArray      O(length)\n==, CompareOrdinal          O(length)\nArray.Sort, List.Sort       O(n log n)\nsort n strings, length L    O(n L log n)\nOrderBy + ToArray           O(n log n)\ncount letters with int[26]  O(n)"
+          },
+          {
+            "text": "Sorting cost is counted in comparisons, and a comparison is not always O(1): two strings of length L take O(L) to compare, which is where the extra L comes from. `Array.Sort` works in place. `OrderBy` needs O(n) extra space for its copy."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Building output character by character or piece by piece: `StringBuilder`, then one `ToString()`.",
+      "Counting or indexing by letter or digit: an `int[26]` or `int[10]` indexed with `c - 'a'` or `c - '0'`.",
+      "A canonical key for a group of strings (anagrams): sort a `char[]` copy and wrap it with `new string(cs)`.",
+      "Sorting intervals, pairs or records: `Array.Sort` or `List.Sort` with a comparison lambda built from `CompareTo`.",
+      "Equal elements must keep their original order: LINQ `OrderBy(...).ThenBy(...)` followed by `ToArray()`.",
+      "Sums, products or midpoints that can pass about 2.1 billion: switch to `long` or rearrange the arithmetic."
+    ],
+    "notWhen": [
+      "If you only need the k smallest or largest items, use a `PriorityQueue` of size k (the size-k heap pattern in the {{heap}} lesson) because a full sort pays O(n log n) for order you never use.",
+      "If the keys are small non-negative ints (letters, digits, ages), use a counting array because it groups or sorts in O(n) with no comparisons.",
+      "If you only compare characters at two positions, index the string directly; calling `Substring` just to compare allocates a copy every time.",
+      "If identifiers must be ordered by raw character code, use `StringComparer.Ordinal` or `string.CompareOrdinal`, because the default string comparison is culture-sensitive."
+    ],
+    "template": "void CheatSheet(string s, int[][] iv, int n) {\n    // Build text with StringBuilder: keep letters and digits, lowercased\n    var sb = new StringBuilder();\n    foreach (char ch in s) {\n        if (!char.IsLetterOrDigit(ch)) continue;\n        sb.Append(char.ToLower(ch));\n    }\n    string t = sb.ToString();\n\n    // char math: a char minus 'a' is an int; cast back to get a char\n    int idx = t[0] - 'a';\n    char next = (char)('a' + idx + 1);\n\n    // Substring(start, LENGTH), not (start, end)\n    string mid = t.Substring(1, 2);\n\n    // Sorted letters as a key: char[] -> sort -> new string\n    char[] cs = t.ToCharArray();\n    Array.Sort(cs);\n    string key = new string(cs);\n\n    // Split and Join\n    string[] parts = \"b a c\".Split(' ');\n    string joined = string.Join(\",\", parts);\n\n    // Sort intervals by their start\n    Array.Sort(iv,\n        (x, y) => x[0].CompareTo(y[0]));\n\n    // LINQ sort: by length, then alphabetically; ToArray runs it\n    var byLen = parts.OrderBy(p => p.Length)\n        .ThenBy(p => p, StringComparer.Ordinal)\n        .ToArray();\n\n    // DP table: a jagged array, each row filled with -1\n    int[][] dp = new int[n][];\n    for (int i = 0; i < n; i++) {\n        dp[i] = new int[n];\n        Array.Fill(dp[i], -1);\n    }\n\n    // Avoid overflow: cast to long BEFORE multiplying\n    long big = (long)int.MaxValue * 2;\n\n    // Binary search midpoint that can't overflow\n    int l = 0, r = n - 1;\n    int m = l + (r - l) / 2;\n\n    // ^1 means the last character\n    char last = t[^1];\n}",
+    "templateNotes": [
+      "`StringBuilder.Append` is O(1) amortised and the single `ToString()` at the end is O(n). The same loop written with `t += ch` is O(n^2).",
+      "`t[0] - 'a'` is an `int`. `'a' + idx + 1` is also an `int`, so the `(char)` cast is required to get a letter back.",
+      "`Substring(1, 2)` means start at index 1 and take **2 characters**; the second argument is a length, not an end index.",
+      "Sorted letters as a key: `ToCharArray`, `Array.Sort`, `new string(cs)`. Calling `cs.ToString()` gives the type name, not the text.",
+      "The comparison lambda returns `x[0].CompareTo(y[0])`; swap the two sides for descending order. `OrderBy` and `ThenBy` do nothing until `ToArray()` enumerates them.",
+      "Each row of a jagged array is allocated and filled inside the loop; filling the outer array with one shared row would make every row the same object."
+    ],
+    "walkthrough": "Call it with `s` equal to `Cab!`, `iv = [[5,6],[1,2]]` and `n = 2`.\nThe loop skips `!` and lower-cases the rest, so `t` is `cab`.\n`idx` is `'c' - 'a'` = 2, and `next` is `(char)('a' + 3)`, the letter `d`.\n`t.Substring(1, 2)` takes two characters starting at index 1: `ab`.\nSorting the char array gives a, b, c, so `key` is `abc`.\n`Split(' ')` on `b a c` yields three parts and `Join` glues them into `b,a,c`.\n`Array.Sort` reorders `iv` by first column to `[[1,2],[5,6]]`.\nAll parts have length 1, so `ThenBy` decides and `byLen` is a, b, c.\n`dp` becomes two rows of `[-1, -1]`.\n`big` is 4294967294, which only fits because the cast to `long` happens before the multiply.\n`l = 0`, `r = 1`, so `m = 0 + (1 - 0) / 2 = 0`.\n`t[^1]` is the last character, `b`.",
+    "time": "O(n) to build; O(n log n) to sort",
+    "space": "O(n)",
+    "complexityWhy": "Appending n characters to a `StringBuilder` is O(n) in total because its buffer grows geometrically, whereas `s += ch` copies the whole string each time for 1 + 2 + ... + n = O(n^2). `Array.Sort` and `List.Sort` are introsort, a quicksort that switches to heap sort or insertion sort where those do better (the {{sorting-algorithms}} lesson explains all three): O(n log n) comparisons, in place, not stable. Each comparison has its own cost: comparing two strings of length L is O(L), so sorting n such strings is O(n * L log n). `OrderBy` is also O(n log n) but buffers its input, so it needs O(n) extra space, and it sorts again every time the query is enumerated unless you materialise it. `Substring`, `ToCharArray`, `new string(cs)` and array ranges such as `a[1..]` all copy, so each is O(length).",
+    "pitfalls": [
+      "`s.Substring(i, j)` with `j` meant as an end index; the second argument is a length, so use `j - i` (or `j - i + 1` for an inclusive end).",
+      "Comparisons written as `a - b`: the subtraction overflows when the values are far apart and the order comes out wrong. Use `a.CompareTo(b)`.",
+      "`sb.Append('a' + i)` appends a number such as 98, because `char + int` is an `int`. Cast with `(char)('a' + i)`.",
+      "`long total = a * b;` multiplies in `int` first and overflows before the widening. Write `(long)a * b`.",
+      "Calling `OrderBy` and ignoring the result: it returns a new lazy sequence and never changes its source.",
+      "Expecting `-7 % 3` to be 2: in C# it is -1. Normalise with `((x % m) + m) % m` before using a remainder as an index."
+    ],
+    "csharpTips": [
+      "`s[^1]` is the last character and `s[1..^1]` drops the first and last; ranges exclude their end and copy the data.",
+      "`char.IsLetterOrDigit`, `char.IsDigit`, `char.ToLower` and `char.ToUpper` are static methods that take the char as an argument.",
+      "`string.Join(\",\", items)` builds a separated string in one call; `Split(' ')` keeps empty entries for repeated separators unless you pass `StringSplitOptions.RemoveEmptyEntries`.",
+      "`int.Parse(text)` throws on bad input and `int.TryParse(text, out int v)` returns false; for a single digit character use `c - '0'`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "csharp-strings-sorting-p1",
+      "title": "Palindrome ignoring punctuation",
+      "difficulty": "Easy",
+      "prompt": "Return true if the string reads the same forwards and backwards once you ignore case and everything that is not a letter or digit. `Was it a car, or a cat I saw?` is a palindrome; `0P` is not. A string with no letters or digits counts as a palindrome.",
+      "insight": "**Key insight:** No cleaned copy is needed: two indices `l` and `r` walk inward, and each simply steps past a character that fails `char.IsLetterOrDigit`. Only when both rest on real characters are they compared through `char.ToLower`, and the single `l < r` condition is the only bounds check.\n\nBuilding a cleaned copy works but is unnecessary. Two indices walk inward and each skips characters that fail `char.IsLetterOrDigit`; when both rest on real characters, compare them through `char.ToLower`. Handling one skip per loop iteration keeps the bounds check in a single place, the `l < r` condition.",
+      "code": "bool IsPalindrome(string s) {\n    int l = 0, r = s.Length - 1;\n    while (l < r) {\n        if (!char.IsLetterOrDigit(s[l])) {\n            l++;\n        } else if (!char.IsLetterOrDigit(s[r])) {\n            r--;\n        } else {\n            if (char.ToLower(s[l])\n                != char.ToLower(s[r])) {\n                return false;\n            }\n            l++;\n            r--;\n        }\n    }\n    return true;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the length of the string. Each iteration moves `l` right or `r` left (or both), so there are at most n iterations of O(1) work. Nothing is allocated: characters are read in place by index."
+    },
+    {
+      "id": "csharp-strings-sorting-p2",
+      "title": "Run-length compression",
+      "difficulty": "Easy",
+      "prompt": "Replace each run of equal characters with the character followed by the run length, so `aaabcc` becomes `a3b1c2`. A run of twelve `x` becomes `x12`. The empty string stays empty.",
+      "insight": "**Key insight:** Find each run with a second index: `j` starts at `i` and advances while `s[j] == s[i]`, so `j - i` is the run length and `i = j` jumps straight to the next run. Handling a whole run per outer iteration means the last run is emitted like any other, with nothing to flush after the loop, and `sb.Append(j - i)` writes the count as text.\n\nThe output is built piece by piece, so use a `StringBuilder`: `Append(char)` adds the letter and `Append(int)` adds the count as decimal text, with no manual conversion. Finding each run with an inner index `j` that scans to the end of the run avoids the classic mistake of forgetting to flush the final run.",
+      "code": "string Compress(string s) {\n    var sb = new StringBuilder();\n    int i = 0;\n    while (i < s.Length) {\n        int j = i;\n        while (j < s.Length && s[j] == s[i]) j++;\n        sb.Append(s[i]);\n        sb.Append(j - i);\n        i = j;\n    }\n    return sb.ToString();\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the input. The inner loop only moves `j` forward and `i` then jumps to `j`, so every character is examined a constant number of times. The builder ends up holding at most 2n characters (a run of length 1 emits two)."
+    },
+    {
+      "id": "csharp-strings-sorting-p3",
+      "title": "Group anagrams",
+      "difficulty": "Medium",
+      "prompt": "Given an array of lowercase words, put words that are anagrams of each other into the same group and return the groups in any order. The words `eat, tea, tan, ate, nat, bat` form three groups: `eat, tea, ate`, then `tan, nat`, then `bat`.",
+      "insight": "**Key insight:** Two words are anagrams exactly when their sorted letters spell the same string, so the sorted string is a canonical key: every member of a group produces the identical `key`, and a `Dictionary<string, List<string>>` does the grouping in one pass. The key must be a `string`, compared by value, not the `char[]`, which is compared by reference.\n\nTwo words are anagrams exactly when their letters, sorted, spell the same string. That sorted string is a canonical key: `ToCharArray`, `Array.Sort`, then `new string(cs)`. The key must be a `string`, which is compared by value; the `char[]` itself would be compared by reference and every word would land in its own group.\n\nThe trace shows the key computed for each word of the example.",
+      "code": "List<List<string>> GroupAnagrams(string[] words) {\n    var map =\n        new Dictionary<string, List<string>>();\n    foreach (string w in words) {\n        char[] cs = w.ToCharArray();\n        Array.Sort(cs);\n        string key = new string(cs);\n        if (!map.TryGetValue(key, out var g)) {\n            g = new List<string>();\n            map[key] = g;\n        }\n        g.Add(w);\n    }\n    return new List<List<string>>(map.Values);\n}",
+      "time": "O(n * L log L)",
+      "space": "O(n * L)",
+      "complexityWhy": "n is the number of words and L the length of the longest. Building a key sorts up to L characters, O(L log L), and hashing or comparing the key is O(L), so the loop is O(n * L log L). The dictionary keeps a key and a reference for every word, O(n * L) characters in total. To remove the log factor, count each word's letters into an `int[26]` and use `string.Join(\",\", cnt)` as the key: O(L + 26) per word with no sort.",
+      "trace": "word   sorted key   group\neat    aet          1\ntea    aet          1\ntan    ant          2\nate    aet          1\nnat    ant          2\nbat    abt          3"
+    },
+    {
+      "id": "csharp-strings-sorting-p4",
+      "title": "Merge overlapping intervals",
+      "difficulty": "Medium",
+      "prompt": "Given intervals as an `int[][]` in which each row is `[start, end]`, merge all that overlap or touch and return the result sorted by start. `[[8,10],[1,3],[2,6]]` becomes `[[1,6],[8,10]]`, and `[[1,4],[4,5]]` becomes `[[1,5]]`.",
+      "insight": "**Key insight:** Sorting by start turns a global question into a local one: anything that can merge with an interval is now next to it, so one pass comparing each interval with the **last kept** one, `res[^1]`, is enough. Overlap is `c[0] <= last[1]` so touching intervals merge, and `Math.Max` on the end handles an interval nested inside the previous one.\n\nAfter sorting by start, anything that can merge with an interval sits right next to it, so one pass comparing each interval with the **last** one kept is enough. The sort is `Array.Sort` with a lambda on column 0 built from `CompareTo`. `res[^1]` reads the last kept interval. The test is `<=`, not `<`, because intervals that only touch (`[1,4]` and `[4,5]`) must merge. `Math.Max` matters because a later interval can lie completely inside the previous one: `[1,10]` then `[2,3]` must stay `[1,10]`.\n\n`last` is a reference to the row stored in `res`, not a copy, so assigning `last[1]` changes the kept interval directly and nothing has to be written back.\n\nOn the example, sorting gives `[1,3]`, `[2,6]`, `[8,10]`. `[2,6]` starts at 2 <= 3, so the kept interval grows to `[1,6]`. `[8,10]` starts at 8 > 6, so it is added as a new interval.",
+      "code": "int[][] Merge(int[][] iv) {\n    if (iv.Length == 0) return iv;\n    Array.Sort(iv,\n        (x, y) => x[0].CompareTo(y[0]));\n    var res = new List<int[]> { iv[0] };\n    for (int i = 1; i < iv.Length; i++) {\n        int[] last = res[^1], c = iv[i];\n        if (c[0] <= last[1]) {\n            last[1] = Math.Max(last[1], c[1]);\n        } else {\n            res.Add(c);\n        }\n    }\n    return res.ToArray();\n}",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of intervals. The sort is O(n log n) and dominates the single O(n) merging pass. The result list holds up to n rows when nothing overlaps; the sort itself is in place and needs only O(log n) stack. Note that the code reuses and edits the input rows instead of copying them."
+    }
+  ],
+  "questions": [
+    {
+      "id": "csharp-strings-sorting-q01",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p2",
+        "prompt": "Build the compressed result with StringBuilder."
+      },
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You assemble a result of up to 100,000 characters, one character per loop iteration. Which approach keeps the whole build O(n)?",
+      "options": [
+        "`res += ch;` on a `string` each iteration",
+        "`sb.Append(ch);` on a `StringBuilder`, then one `ToString()`",
+        "`res = res.Insert(res.Length, ch.ToString());`",
+        "`res = string.Join(\"\", res, ch);` each iteration"
+      ],
+      "answer": 1,
+      "explanation": "`StringBuilder` appends into a growable buffer in O(1) amortised time, and the one `ToString()` at the end is O(n). The other three all create a brand-new string on every iteration, copying everything built so far, because strings are immutable: that is 1 + 2 + ... + n = O(n^2) character copies. `Insert` and `Join` are just longer spellings of the same copy.",
+      "after": 2
+    },
+    {
+      "id": "csharp-strings-sorting-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`i <= j` are valid indices of `s`. Which expression is the piece of `s` from index `i` through index `j` **inclusive**?",
+      "options": [
+        "`s.Substring(i, j)`",
+        "`s.Substring(i, j - i)`",
+        "`s[i..j]`",
+        "`s.Substring(i, j - i + 1)`"
+      ],
+      "answer": 3,
+      "explanation": "The second argument of `Substring` is a **length**, and positions `i` through `j` inclusive contain `j - i + 1` characters. `Substring(i, j)` treats the end index as a length, which returns the wrong piece or throws when `i + j` passes the end of the string. `Substring(i, j - i)` and the range `s[i..j]` both stop one short, because a range excludes its end; `s[i..(j + 1)]` would be the correct range form.",
+      "after": 4
+    },
+    {
+      "id": "csharp-strings-sorting-q03",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Extend the interval comparison to sort by start, then by end on ties. Test [1, 4] alongside [1, 2]."
+      },
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`int[][] p` holds rows `[height, k]`. You need them sorted in place by height **descending**, and for equal heights by `k` ascending. Which approach is correct?",
+      "options": [
+        "`Array.Sort(p)` with no comparer; rows compare element by element",
+        "`Array.Sort` by `k`, then `Array.Sort` again by height descending",
+        "One `Array.Sort` whose comparison checks height first, then `k` on a tie",
+        "`p.OrderByDescending(x => x[0]).ThenBy(x => x[1]);` as a statement"
+      ],
+      "answer": 2,
+      "explanation": "A single comparison that compares heights (descending) and falls back to `k` only when they are equal defines the complete order, so it does not matter that the sort is unstable. Two separate `Array.Sort` passes rely on the second pass keeping ties in their previous order, which introsort does not guarantee. `Array.Sort(p)` with no comparer fails at run time because `int[]` does not implement `IComparable`. The LINQ chain describes the right order but is never enumerated or assigned, so `p` is unchanged.",
+      "after": 7
+    },
+    {
+      "id": "csharp-strings-sorting-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An index `i` in `[0, n)` moves by a step `d` that can be negative and much larger than `n` in size (assume nothing overflows). Which expression always lands back in `[0, n)` at the right wrapped position?",
+      "options": [
+        "`((i + d) % n + n) % n`",
+        "`(i + d) % n`",
+        "`Math.Abs(i + d) % n`",
+        "`(i + d + n) % n`"
+      ],
+      "answer": 0,
+      "explanation": "In C# `%` takes the sign of its left operand, so `(i + d) % n` is negative whenever `i + d` is negative and not a multiple of `n`. Adding `n` to that remainder and reducing once more maps it into `[0, n)`. `Math.Abs` gives an in-range but wrong position: stepping back one from index 0 with `n = 5` should give 4, not 1. Adding `n` before a single `%` only rescues steps down to about `-n`; anything more negative still goes below zero.",
+      "after": 8
+    },
+    {
+      "id": "csharp-strings-sorting-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You must sort identifiers such as `apple`, `Banana`, `cherry` strictly by character code, so that every uppercase ASCII letter sorts before every lowercase one, whatever the machine's culture settings. Which call does that?",
+      "options": [
+        "`Array.Sort(words, StringComparer.Ordinal);`",
+        "`Array.Sort(words);`",
+        "`Array.Sort(words, (a, b) => a.CompareTo(b));`",
+        "`Array.Sort(words, StringComparer.OrdinalIgnoreCase);`"
+      ],
+      "answer": 0,
+      "explanation": "`StringComparer.Ordinal` compares raw character codes, so `Banana` (B is 66) comes before `apple` (a is 97) on every machine. Plain `Array.Sort(words)` and `a.CompareTo(b)` look like the obvious choice, but both use a culture-sensitive linguistic comparison, which normally puts `apple` before `Banana`. `OrdinalIgnoreCase` is culture-independent but treats `B` and `b` alike, so uppercase no longer sorts first. `string.CompareOrdinal(a, b)` is the lambda-friendly form of the right answer.",
+      "after": 11
+    },
+    {
+      "id": "csharp-strings-sorting-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`emps` is an array of `(string name, int dept)` already ordered by seniority. You need it ordered by `dept`, and within each department the seniority order must be preserved. Which statement guarantees that?",
+      "options": [
+        "`Array.Sort(emps, (a, b) => a.dept.CompareTo(b.dept));`",
+        "`emps = emps.OrderBy(e => e.dept).ToArray();`",
+        "`emps.OrderBy(e => e.dept);`",
+        "`emps.ToList().Sort((a, b) => a.dept.CompareTo(b.dept));`"
+      ],
+      "answer": 1,
+      "explanation": "LINQ `OrderBy` is a **stable** sort: elements with equal keys keep their original relative order, and `ToArray()` materialises the result so it can be assigned back. `Array.Sort` is the natural first reach, but it is an unstable introsort, so employees in the same department may be shuffled. `OrderBy` on its own line builds a lazy query and throws it away. `ToList().Sort(...)` sorts a temporary copy (also unstably) and leaves `emps` untouched.",
+      "after": 7
+    },
+    {
+      "id": "csharp-strings-sorting-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "What is the total running time of this loop for a string `s` of length `n`?",
+      "code": "string res = \"\";\nforeach (char ch in s) {\n    res += char.ToUpper(ch);\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n^2 log n)"
+      ],
+      "answer": 2,
+      "explanation": "Strings are immutable, so `res += x` allocates a new string and copies all of `res` into it. The copies have lengths 1, 2, ..., n, which sums to O(n^2). It looks like O(n) because the body is a single statement, but that statement hides a linear copy. A `StringBuilder` (doubling buffer, O(1) amortised append) or a `char[]` filled by index makes it O(n).",
+      "after": 1
+    },
+    {
+      "id": "csharp-strings-sorting-q08",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p3",
+        "prompt": "Build the dictionary of anagram groups. Trace where \"eat\" and \"tea\" go."
+      },
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Group anagrams: for each of `n` words (longest length `L`) you sort its characters to make a key and add the word to a `Dictionary<string, List<string>>`. What is the total time?",
+      "options": [
+        "O(n * L log L)",
+        "O(n * L)",
+        "O(n log n * L)",
+        "O(n^2 * L)"
+      ],
+      "answer": 0,
+      "explanation": "Per word, sorting the characters costs O(L log L); creating the key string and hashing it are O(L) and are absorbed. That happens n times, so O(n * L log L). Nothing sorts the **words**, so there is no log n factor. O(n * L) is reachable only by replacing the character sort with a 26-entry count key. O(n^2 * L) is the brute force that compares every pair of words.",
+      "after": 16
+    },
+    {
+      "id": "csharp-strings-sorting-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You sort `n` strings, each of length `L`, with `Array.Sort(words, StringComparer.Ordinal)`. Many of them share long common prefixes. What is the worst-case time?",
+      "options": [
+        "O(n log n)",
+        "O(n * L log n)",
+        "O(n * L)",
+        "O(n log n + n * L)"
+      ],
+      "answer": 1,
+      "explanation": "The sort performs O(n log n) comparisons, and comparing two strings is not O(1): it walks both until they differ, up to `L` characters when they share a long prefix. Multiplying gives O(n * L log n). O(n log n) is the trap of counting each comparison as constant time. O(n * L) is merely the cost of reading the input once, and the additive form would need each string to be scanned only a constant number of times, which a comparison sort does not guarantee.",
+      "after": 10
+    },
+    {
+      "id": "csharp-strings-sorting-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "To count the distinct substrings of length `k` in a string `s` of length `n` you run the code below. What are the worst-case time and extra space?",
+      "code": "var seen = new HashSet<string>();\nfor (int i = 0; i + k <= s.Length; i++) {\n    seen.Add(s.Substring(i, k));\n}\nreturn seen.Count;",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n * k) time, O(n) space",
+        "O(n) time, O(n * k) space",
+        "O(n * k) time, O(n * k) space"
+      ],
+      "answer": 3,
+      "explanation": "`Substring(i, k)` allocates and copies `k` characters, and `Add` has to hash all `k` of them, so each iteration is O(k) and the loop is O(n * k). If the substrings are all different, the set keeps up to n - k + 1 strings of `k` characters each: O(n * k) space, not O(n). Treating `Substring` and string hashing as O(1) is the usual slip. A rolling hash, which updates the hash of the current window in O(1) as one character leaves and the next one enters instead of hashing all `k` characters again, is the standard way to bring the time down to O(n).",
+      "after": 10
+    },
+    {
+      "id": "csharp-strings-sorting-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "What is the running time of this recursive sum on an array of length `n`?",
+      "code": "int Sum(int[] a) {\n    if (a.Length == 0) return 0;\n    return a[0] + Sum(a[1..]);\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(2^n)"
+      ],
+      "answer": 2,
+      "explanation": "A range applied to an array, `a[1..]`, allocates a **new array** and copies the remaining elements, which is O(length). The copies have lengths n - 1, n - 2, ..., 0, so the total is O(n^2) even though there are only n calls. It is not exponential, because each call makes just one recursive call. Passing a start index instead (`Sum(a, i + 1)`) removes the copying and gives O(n).",
+      "after": 9
+    },
+    {
+      "id": "csharp-strings-sorting-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "`sorted` is declared once, and then each of `q` queries scans it completely. With `n` words, what is the total time?",
+      "code": "var sorted = words.OrderBy(w => w.Length);\nforeach (int len in queries) {\n    foreach (string w in sorted) {\n        if (w.Length >= len) hits++;\n    }\n}",
+      "options": [
+        "O(n log n + q * n)",
+        "O(q * n log n)",
+        "O(n log n + q)",
+        "O(q * n)"
+      ],
+      "answer": 1,
+      "explanation": "`OrderBy` is deferred: `sorted` is a query, not a sorted collection, and **every** `foreach` over it buffers and sorts the source again. So each of the `q` queries pays O(n log n) for the sort plus O(n) for the scan, O(q * n log n) in total. O(n log n + q * n) is what you get after adding `.ToArray()` or `.ToList()` to the first line, which sorts exactly once. The key `w.Length` is O(1) to read, so the strings add no extra factor.",
+      "after": 10
+    },
+    {
+      "id": "csharp-strings-sorting-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`s` contains only lowercase letters. Complete the code that returns its distinct letters in alphabetical order.",
+      "code": "int[] cnt = new int[26];\nforeach (char ch in s) {\n    int k = [[1]];\n    cnt[k]++;\n}\nvar sb = new StringBuilder();\nfor (int i = 0; i < 26; i++) {\n    if (cnt[i] > 0) sb.Append([[2]]);\n}\nreturn sb.ToString();",
+      "blanks": [
+        {
+          "options": [
+            "ch",
+            "ch - 'a'",
+            "ch - 'A'",
+            "'a' - ch"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "'a' + i",
+            "(char)i",
+            "(char)('a' + i)",
+            "i"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`ch - 'a'` maps the letters a to z onto 0..25. Plain `ch` is the character code 97..122 and `ch - 'A'` is 32..57, both outside a 26-element array, and `'a' - ch` is zero or negative. Going back, `'a' + i` is an `int`, so `Append` would write digits such as 97 instead of a letter; the `(char)` cast is what makes it a character. `(char)i` is a control character with code 0..25, and `i` appends the index itself.",
+      "after": 3
+    },
+    {
+      "id": "csharp-strings-sorting-q14",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Extend the interval comparison to sort by start, then by end on ties. Test [1, 4] alongside [1, 2]."
+      },
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`int[][] p` holds rows `[score, id]`. Complete the sort: score **descending**, and for equal scores `id` ascending.",
+      "code": "Array.Sort(p, (x, y) => {\n    int c = [[1]];\n    if (c != 0) return c;\n    return [[2]];\n});",
+      "blanks": [
+        {
+          "options": [
+            "x[0].CompareTo(y[0])",
+            "y[0].CompareTo(x[0])",
+            "y[1].CompareTo(x[1])",
+            "x[0].CompareTo(x[1])"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "y[1].CompareTo(x[1])",
+            "c",
+            "x[1].CompareTo(y[1])",
+            "x[0].CompareTo(y[0])"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A comparison returns a negative number when `x` should come first. For descending score, call `CompareTo` on `y`: `y[0].CompareTo(x[0])` is negative exactly when `x` has the larger score. Only when the scores tie (`c == 0`) does the second key decide, and ascending `id` is the natural direction, `x[1].CompareTo(y[1])`. Returning `c` or comparing column 0 again on a tie returns 0, which leaves equal scores in an arbitrary order because `Array.Sort` is not stable.",
+      "after": 6
+    },
+    {
+      "id": "csharp-strings-sorting-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` and `b` are non-negative integers written as digit strings (possibly hundreds of digits long). Complete the code that returns their sum as a string.",
+      "code": "var sb = new StringBuilder();\nint i = a.Length - 1, j = b.Length - 1, carry = 0;\nwhile (i >= 0 || j >= 0 || carry > 0) {\n    int sum = carry;\n    if (i >= 0) sum += [[1]];\n    if (j >= 0) sum += b[j--] - '0';\n    sb.Append([[2]]);\n    carry = sum / 10;\n}\nchar[] cs = sb.ToString().ToCharArray();\nArray.Reverse(cs);\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "a[i--]",
+            "a[i--] - '0'",
+            "a[--i] - '0'",
+            "int.Parse(a[i--])"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "sum / 10",
+            "'0' + sum % 10",
+            "(char)(sum % 10)",
+            "sum % 10"
+          ],
+          "answer": 3
+        },
+        {
+          "options": [
+            "cs.ToString()",
+            "new string(cs)",
+            "string.Join(\",\", cs)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`a[i--] - '0'` converts the digit character to its value and then steps left; without `- '0'` you add the character code 48..57, `a[--i]` moves before reading and so skips the last digit, and `int.Parse` has no overload for a `char`. `sb.Append(sum % 10)` appends the `int` as decimal text, which is exactly the one digit wanted. `'0' + sum % 10` is also an `int`, but a two-digit one such as 55, and `(char)(sum % 10)` is a control character. Digits were produced lowest first, so the array is reversed and turned back into text with `new string(cs)`; `cs.ToString()` returns the type name `System.Char[]`.",
+      "after": 4
+    },
+    {
+      "id": "csharp-strings-sorting-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Arrange the non-negative ints in `nums` (non-empty) so that concatenating them gives the largest possible number, returned as a string. `[3, 30, 34, 5, 9]` gives `9534330`. Complete the code.",
+      "code": "var strs = new string[nums.Length];\nfor (int i = 0; i < nums.Length; i++) {\n    strs[i] = [[1]];\n}\nArray.Sort(strs, (a, b) =>\n    string.CompareOrdinal([[2]]));\nif (strs[0] == \"0\") return \"0\";\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "nums[i].ToString()",
+            "(string)nums[i]",
+            "nums[i] + '0'"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "a + b, b + a",
+            "b, a",
+            "b + a, a + b"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "strs.ToString()",
+            "string.Join(\"\", strs)",
+            "new string(strs)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`ToString()` is how an `int` becomes a string; a cast to `string` does not compile and `nums[i] + '0'` is an `int`. For two pieces the better order is whichever concatenation is larger, so `a` goes first when `a + b` beats `b + a`. A comparison must return a negative number in that case, hence `CompareOrdinal(b + a, a + b)`; the arguments the other way round build the smallest number. Sorting the pieces in plain descending order fails for 3 and 30: it gives 303, but 330 is larger. `string.Join` with an empty separator concatenates the array, whereas `strs.ToString()` returns the type name and `string` has no constructor taking a `string[]`.",
+      "after": 6
+    },
+    {
+      "id": "csharp-strings-sorting-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Return the largest integer whose square is at most `x`, for any `x` from 0 to `int.MaxValue`. Complete the binary search so that nothing overflows.",
+      "code": "int l = 1, r = x, ans = 0;\nwhile (l <= r) {\n    int m = [[1]];\n    if ([[2]] <= x) {\n        ans = m;\n        l = m + 1;\n    } else {\n        r = m - 1;\n    }\n}\nreturn ans;",
+      "blanks": [
+        {
+          "options": [
+            "(l + r) / 2",
+            "l + (r - l) / 2",
+            "(r - l) / 2"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "m * m",
+            "(long)(m * m)",
+            "(long)m * m"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`l + r` can exceed `int.MaxValue` when `x` is large and wraps to a negative midpoint; `l + (r - l) / 2` never leaves the range, and `(r - l) / 2` is an offset rather than a position. The square of any midpoint above 46340 does not fit in an `int` either, and the first midpoint is about `x / 2`. `(long)m * m` widens `m` first, so the multiplication is done in 64 bits. `(long)(m * m)` is the classic slip: the product has already overflowed as an `int` before the cast sees it.",
+      "after": 8
+    },
+    {
+      "id": "csharp-strings-sorting-q18",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p3",
+        "prompt": "Build the dictionary of anagram groups. Trace where \"eat\" and \"tea\" go."
+      },
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the body of `foreach (string w in words) { ... }` so that each word is filed under its sorted-letters key in `Dictionary<string, List<string>> map`.",
+      "lines": [
+        "char[] cs = w.ToCharArray();",
+        "Array.Sort(cs);",
+        "string key = new string(cs);",
+        "if (!map.TryGetValue(key, out var g)) {",
+        "    map[key] = g = new List<string>();",
+        "}",
+        "g.Add(w);"
+      ],
+      "explanation": "The key is built in three dependent steps: copy the characters, sort the copy in place, then wrap it in a new string. Creating the string before `Array.Sort` would capture the unsorted letters, so anagrams would get different keys. `TryGetValue` then either finds the group or leaves `g` null, in which case a new list is created and stored. `g.Add(w)` comes after the `if` so that it runs for new and existing groups alike.",
+      "after": 16
+    },
+    {
+      "id": "csharp-strings-sorting-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Arrange the lines to convert `n >= 1` into a spreadsheet column title: 1 is `A`, 26 is `Z`, 27 is `AA`, 28 is `AB`.",
+      "lines": [
+        "var sb = new StringBuilder();",
+        "while (n > 0) {",
+        "    n--;",
+        "    sb.Insert(0, (char)('A' + n % 26));",
+        "    n /= 26;",
+        "}",
+        "return sb.ToString();"
+      ],
+      "explanation": "Column titles are base 26 with digits 1..26 and no zero, so each round first shifts to 0..25 with `n--`; then `n % 26` picks the last letter and `n /= 26` moves on to the rest. Without the decrement coming first, 26 would give `'A' + 0` plus a carry instead of `Z`. Letters are found last one first, which is why each is inserted at position 0. The `(char)` cast is needed because `'A' + n % 26` is an `int`.",
+      "after": 3
+    },
+    {
+      "id": "csharp-strings-sorting-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines to reverse `char[] cs` in place between indices `l` and `r` inclusive.",
+      "lines": [
+        "while (l < r) {",
+        "    char tmp = cs[l];",
+        "    cs[l++] = cs[r];",
+        "    cs[r--] = tmp;",
+        "}"
+      ],
+      "explanation": "The left character is saved first, because the next line overwrites it. `cs[l++] = cs[r]` copies the right character into the left slot and then advances `l`; `cs[r--] = tmp` completes the swap and then retreats `r`. Exchanging those two lines breaks it: `r` would be decremented before `cs[r]` is read, so the wrong character is copied. `l < r` stops at the middle and leaves a lone middle character alone.",
+      "after": 4
+    },
+    {
+      "id": "csharp-strings-sorting-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`s` contains a `(` and, somewhere after it, a `)`. This should return the text strictly between the first `(` and the next `)`. Tap the buggy line.",
+      "code": "string Inside(string s) {\n    int open = s.IndexOf('(');\n    int close = s.IndexOf(')', open);\n    int start = open + 1;\n    string res = s.Substring(start, close);\n    return res;\n}",
+      "bugLine": 5,
+      "fix": "string res = s.Substring(start, close - start);",
+      "explanation": "`Substring(start, length)` takes a **length** as its second argument, but `close` is an index. The text between the brackets has `close - start` characters. For `f(ab)` the buggy call is `Substring(2, 4)`, which runs past the end and throws `ArgumentOutOfRangeException`; on a longer string it silently returns too much. `IndexOf(')', open)` correctly searches from the opening bracket onwards, and `open + 1` correctly skips the bracket itself.",
+      "after": 4
+    },
+    {
+      "id": "csharp-strings-sorting-q22",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Write the Array.Sort lambda that compares the start values of two interval rows."
+      },
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return a copy of `a` sorted in ascending order. The values may lie anywhere in the `int` range. Tap the buggy line.",
+      "code": "int[] SortedCopy(int[] a) {\n    int[] res = new int[a.Length];\n    Array.Copy(a, res, a.Length);\n    Array.Sort(res, (x, y) => x - y);\n    return res;\n}",
+      "bugLine": 4,
+      "fix": "Array.Sort(res, (x, y) => x.CompareTo(y));",
+      "explanation": "`x - y` overflows when the operands are far apart: with `x = int.MaxValue` and `y = -1` the true difference does not fit in an `int`, wraps to a negative number, and the comparison claims `x` is the smaller one. The sort then produces a wrong order. `x.CompareTo(y)` only reports the sign and cannot overflow. The copy is fine: `Array.Copy(a, res, a.Length)` copies every element, so the input is left untouched.",
+      "after": 6
+    },
+    {
+      "id": "csharp-strings-sorting-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the average of a non-empty `int` array, truncated toward zero. The values can be as large as `int.MaxValue`, so their sum may not fit in an `int`. Tap the buggy line.",
+      "code": "int Average(int[] a) {\n    long sum = 0;\n    foreach (int x in a) {\n        sum += x;\n    }\n    return (int)sum / a.Length;\n}",
+      "bugLine": 6,
+      "fix": "return (int)(sum / a.Length);",
+      "explanation": "A cast binds tighter than division, so `(int)sum / a.Length` first squeezes the 64-bit sum into an `int`, discarding its high bits, and only then divides. The parentheses must cover the division so that it is done in `long`; the quotient is an average of `int` values, so it is safe to cast afterwards. Declaring `sum` as `long` and adding each `int` into it are both correct, because `x` is widened automatically.",
+      "after": 8
+    },
+    {
+      "id": "csharp-strings-sorting-q24",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Extend the interval comparison to sort by start, then by end on ties. Test [1, 4] alongside [1, 2]."
+      },
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Select the snippet that leaves `string[] words` sorted by length ascending, with words of equal length in ordinal alphabetical order.",
+      "optionsAreCode": true,
+      "options": [
+        "words.OrderBy(w => w.Length)\n    .ThenBy(w => w, StringComparer.Ordinal);",
+        "Array.Sort(words, StringComparer.Ordinal);\nArray.Sort(words,\n    (a, b) => a.Length.CompareTo(b.Length));",
+        "words = words.OrderBy(w => w.Length)\n    .OrderBy(w => w, StringComparer.Ordinal)\n    .ToArray();",
+        "words = words.OrderBy(w => w.Length)\n    .ThenBy(w => w, StringComparer.Ordinal)\n    .ToArray();"
+      ],
+      "answer": 3,
+      "explanation": "`OrderBy(...).ThenBy(...)` sorts by the first key and uses the second only to break ties, and `ToArray()` plus the assignment makes the result stick. Without the assignment the query is never run and `words` is unchanged. A second `OrderBy` does not refine the first: it sorts everything again by the alphabetical key, which becomes the primary key. Two `Array.Sort` passes would need the second to preserve the order of ties, but `Array.Sort` is unstable.",
+      "after": 12
+    },
+    {
+      "id": "csharp-strings-sorting-q25",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p3",
+        "prompt": "Build the dictionary of anagram groups. Trace where \"eat\" and \"tea\" go."
+      },
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Words are lowercase and up to 100 letters long. Select the snippet that builds a `key` which is equal for two words exactly when they are anagrams.",
+      "optionsAreCode": true,
+      "options": [
+        "int[] cnt = new int[26];\nforeach (char ch in w) cnt[ch - 'a']++;\nstring key = string.Join(\"\", cnt);",
+        "int[] cnt = new int[26];\nforeach (char ch in w) cnt[ch - 'a']++;\nstring key = string.Join(\",\", cnt);",
+        "int[] cnt = new int[26];\nforeach (char ch in w) cnt[ch - 'a']++;\nstring key = cnt.ToString();",
+        "char[] cs = w.ToCharArray();\nArray.Sort(cs);\nstring key = cs.ToString();"
+      ],
+      "answer": 1,
+      "explanation": "Joining the 26 counts with a separator gives an unambiguous key. With an empty separator the digits run together, so different count vectors can collide: one `a` and eleven `b` gives `1` then `11`, eleven `a` and one `b` gives `11` then `1`, and both keys read `111` followed by the same zeros. `ToString()` on an array returns its type name (`System.Int32[]` or `System.Char[]`), so every word would get the same key; the sorted-letters version needs `new string(cs)` instead.",
+      "after": 16
+    },
+    {
+      "id": "csharp-strings-sorting-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Select the snippet that returns the string `s` reversed.",
+      "optionsAreCode": true,
+      "options": [
+        "var sb = new StringBuilder();\nfor (int i = s.Length - 1; i >= 0; i--) {\n    sb.Append(s[i]);\n}\nreturn sb.ToString();",
+        "var sb = new StringBuilder();\nfor (int i = s.Length; i > 0; i--) {\n    sb.Append(s[i]);\n}\nreturn sb.ToString();",
+        "for (int i = 0; i < s.Length / 2; i++) {\n    char t = s[i];\n    s[i] = s[s.Length - 1 - i];\n    s[s.Length - 1 - i] = t;\n}\nreturn s;",
+        "var sb = new StringBuilder(s);\nfor (int i = 0; i < s.Length; i++) {\n    sb[i] = sb[s.Length - 1 - i];\n}\nreturn sb.ToString();"
+      ],
+      "answer": 0,
+      "explanation": "Appending `s[i]` for `i` from `s.Length - 1` down to 0 visits every character once, last to first. Starting at `s.Length` and stopping before 0 is off by one at both ends: `s[s.Length]` throws `IndexOutOfRangeException`. Assigning to `s[i]` does not compile, because strings are immutable and their indexer is read-only. Copying `sb[n - 1 - i]` into `sb[i]` in one forward pass overwrites the first half before it has been read, so `abc` becomes `cbc`.",
+      "after": 2
+    },
+    {
+      "id": "csharp-strings-sorting-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `q` and `r` after this code runs?",
+      "code": "int q = -7 / 2;\nint r = -7 % 2;",
+      "options": [
+        "`q = -4`, `r = 1`",
+        "`q = -3`, `r = -1`",
+        "`q = -3`, `r = 1`",
+        "`q = -4`, `r = -1`"
+      ],
+      "answer": 1,
+      "explanation": "C# integer division truncates **toward zero**, so -7 / 2 is -3, not the floor -4. The remainder takes the sign of the left operand and always satisfies `a == (a / b) * b + a % b`: -7 = -3 * 2 + (-1), so `r` is -1. The pair -4 and 1 is what floor division gives in Python. When a remainder is used as an index, normalise it with `((x % m) + m) % m`.",
+      "after": 8
+    },
+    {
+      "id": "csharp-strings-sorting-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What is `res` after this code runs?",
+      "code": "string s = \"a,b,,c\";\nstring[] p = s.Split(',');\nstring t = string.Join(\"-\", p[1..^1]);\nint res = p.Length * 10 + t.Length;",
+      "options": [
+        "31",
+        "33",
+        "42",
+        "44"
+      ],
+      "answer": 2,
+      "explanation": "`Split(',')` keeps empty entries, so `p` is `a`, `b`, an empty string and `c`: length 4. The range `1..^1` runs from index 1 up to but **not including** the last element, giving `b` and the empty string. Joining those two with `-` produces `b-`, of length 2, so `res` is 4 * 10 + 2 = 42. 31 and 33 assume the empty entry is dropped (that needs `StringSplitOptions.RemoveEmptyEntries`), and 44 treats `^1` as inclusive.",
+      "after": 13
+    },
+    {
+      "id": "csharp-strings-sorting-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about sorting in .NET are true? Select all that apply.",
+      "options": [
+        "`Array.Sort` and `List<T>.Sort` may reorder elements that compare as equal",
+        "`OrderBy` keeps elements with equal keys in their original relative order",
+        "`list.OrderBy(x => x);` written as a statement leaves `list` sorted",
+        "`a.OrderBy(f).OrderBy(g)` orders by `f` first and uses `g` to break ties",
+        "A comparison lambda returns an `int`: negative, zero or positive"
+      ],
+      "answers": [
+        0,
+        1,
+        4
+      ],
+      "explanation": "`Array.Sort` and `List<T>.Sort` use an in-place introsort that is not stable, while LINQ `OrderBy` is stable. `OrderBy` never changes its source and does no work until it is enumerated, so calling it as a bare statement has no effect; assign the result and call `ToList()` or `ToArray()`. A second `OrderBy` sorts again with `g` as the primary key; breaking ties is what `ThenBy` is for. A `Comparison<T>` returns an `int` whose sign gives the order, so a `bool` lambda such as `(a, b) => a < b` does not compile.",
+      "after": 7
+    },
+    {
+      "id": "csharp-strings-sorting-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "With `int a = int.MaxValue;` and `int b = 2;` as ordinary local variables in default (unchecked) code, which statements are true? Select all that apply.",
+      "options": [
+        "`a + 1` evaluates to `int.MinValue` and nothing is thrown",
+        "`long p = a * b;` stores 4294967294",
+        "`long p = (long)a * b;` stores 4294967294",
+        "`Math.Abs(int.MinValue)` returns `int.MaxValue`",
+        "`(a + b) / 2` is a negative number"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "`int` arithmetic wraps silently unless you opt into `checked`, so `a + 1` becomes `int.MinValue` and `a + b` wraps to a large negative number, which is exactly how `(l + r) / 2` breaks a binary search (the halving search over a sorted range that the {{binary-search}} lesson teaches). In `long p = a * b` the multiplication is done in `int` (giving -2) and only that wrapped result is widened; casting one operand first, `(long)a * b`, makes it a 64-bit multiply. `Math.Abs(int.MinValue)` is the exception to silent wrapping: it throws `OverflowException`, because +2147483648 has no `int` representation.",
+      "after": 8
+    },
+    {
+      "id": "csharp-strings-sorting-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`sb` is an empty `StringBuilder`. What does `sb.Append('a' + 2)` append to it?",
+      "options": [
+        "The letter `c`",
+        "The two characters `a2`",
+        "A number, because `'a' + 2` is an `int`",
+        "Nothing: the call does not compile"
+      ],
+      "answer": 2,
+      "explanation": "Arithmetic on a `char` produces an `int`, so `'a' + 2` is a number and `Append` writes its digits, not a letter. Getting the letter needs the cast: `sb.Append((char)('a' + 2))` appends `c`. The text `a2` would need string concatenation, and the call compiles because `Append` also accepts an `int`."
+    },
+    {
+      "id": "csharp-strings-sorting-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `s` and `t` after this code runs?",
+      "code": "string s = \"abc\";\ns.Replace(\"a\", \"x\");\nstring t = s.ToUpper();",
+      "options": [
+        "`s` is `xbc`, `t` is `XBC`",
+        "`s` is `abc`, `t` is `ABC`",
+        "`s` is `ABC`, `t` is `ABC`",
+        "`s` is `XBC`, `t` is `XBC`"
+      ],
+      "answer": 1,
+      "explanation": "A string never changes: `Replace` and `ToUpper` each build and return a new string. The result of `Replace` is thrown away because nothing stores it, so `s` is still `abc`, and `t` receives the upper-case copy `ABC` while `s` stays as it was. The answers with `xbc` or an upper-case `s` assume that these calls edit the string in place."
+    },
+    {
+      "id": "csharp-strings-sorting-c03",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What is `res` after this code runs?",
+      "code": "int[] a = { 4, 1, 3 };\nArray.Sort(a);\nArray.Reverse(a);\nvar list = new List<int> { 2, 9, 5 };\nlist.Sort();\nint res = a[0] * 10 + list[2];",
+      "options": [
+        "45",
+        "19",
+        "15",
+        "49"
+      ],
+      "answer": 3,
+      "explanation": "`Array.Sort(a)` reorders `a` itself to 1, 3, 4 and `Array.Reverse(a)` turns that into 4, 3, 1, so `a[0]` is 4. `list.Sort()` also works in place, giving 2, 5, 9, so `list[2]` is 9 and `res` is 49. 45 assumes that `list.Sort()` returned a sorted copy and left the list alone, and 19 forgets the reverse."
+    },
+    {
+      "id": "csharp-strings-sorting-c04",
+      "after": 5,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An array of people is sorted with `Array.Sort` using age as the only key. Ann and Cy are both 30, and Ann came before Cy in the input. What can you rely on afterwards?",
+      "options": [
+        "Ann is still somewhere before Cy",
+        "Ann and Cy may be in either order",
+        "Cy is now before Ann: ties get reversed",
+        "The sort throws, as two keys are equal"
+      ],
+      "answer": 1,
+      "explanation": "`Array.Sort` is not stable: items that compare as equal may come out in either order, so nothing is promised about Ann and Cy except that both sit among the 30-year-olds. Keeping the input order of ties is what a stable sort guarantees, and this one does not. Unstable does not mean reversed either, and equal keys are perfectly legal."
+    },
+    {
+      "id": "csharp-strings-sorting-c05",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What is `res` after this code runs?",
+      "code": "int[] a = new int[3];\nArray.Fill(a, 2);\nint[] b = a;\nint[] c = (int[])a.Clone();\nb[0] = 5;\nc[1] = 9;\nint res = a[0] * 10 + a[1];",
+      "options": [
+        "52",
+        "59",
+        "22",
+        "29"
+      ],
+      "answer": 0,
+      "explanation": "`b = a` gives a second name for the same array, so `b[0] = 5` changes `a[0]`. `Clone` builds a new array, so `c[1] = 9` never reaches `a`, and `a[1]` keeps the 2 that `Array.Fill` wrote: 5 * 10 + 2 = 52. 59 treats the clone as an alias too, and 22 treats the plain assignment as a copy."
+    },
+    {
+      "id": "csharp-strings-sorting-c06",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "These lines follow the template. What are `next` and `mid` for this value of `t`?",
+      "code": "string t = \"dog\";\nint idx = t[0] - 'a';\nchar next = (char)('a' + idx + 1);\nstring mid = t.Substring(1, 2);",
+      "options": [
+        "`next` is `e`, `mid` is `o`",
+        "`next` is `d`, `mid` is `og`",
+        "`next` is `e`, `mid` is `og`",
+        "`next` is `d`, `mid` is `o`"
+      ],
+      "answer": 2,
+      "explanation": "`t[0] - 'a'` is `'d' - 'a'` = 3, so `'a' + idx + 1` is the code of the letter four places after `a`, and the cast turns it into the char `e`. `Substring(1, 2)` starts at index 1 and takes 2 characters: `og`. Answering `o` reads the 2 as an end index, and `d` forgets the `+ 1`."
+    },
+    {
+      "id": "csharp-strings-sorting-c07",
+      "after": 13,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You need an `int[]` of `n` values in sorted order. Which statement about the extra memory used is right?",
+      "options": [
+        "`Array.Sort` and `OrderBy` both sort in place",
+        "`Array.Sort` and `OrderBy` both need O(n) extra",
+        "`Array.Sort` needs O(n) extra; `OrderBy` is in place",
+        "`Array.Sort` is in place; `OrderBy` needs O(n) extra"
+      ],
+      "answer": 3,
+      "explanation": "`Array.Sort` rearranges the array it is given and needs no second copy. `OrderBy` never touches its source: it buffers the items and produces a new sorted sequence, which costs O(n) extra space. Both make O(n log n) comparisons, so memory, stability and whether the source changes are what separate them."
+    },
+    {
+      "id": "csharp-strings-sorting-c08",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `IsPalindrome` return for the string `Ab,a`?",
+      "code": "bool IsPalindrome(string s) {\n    int l = 0, r = s.Length - 1;\n    while (l < r) {\n        if (!char.IsLetterOrDigit(s[l])) {\n            l++;\n        } else if (!char.IsLetterOrDigit(s[r])) {\n            r--;\n        } else {\n            if (char.ToLower(s[l])\n                != char.ToLower(s[r])) {\n                return false;\n            }\n            l++;\n            r--;\n        }\n    }\n    return true;\n}",
+      "options": [
+        "false: `A` and `a` are different characters",
+        "false: `b` is compared with the comma",
+        "true: the comma is skipped and `A` matches `a`",
+        "It throws: `r` moves left past `l` on the comma"
+      ],
+      "answer": 2,
+      "explanation": "`A` and `a` are compared through `char.ToLower` and match, so both indices move inward: `l` rests on `b` and `r` on the comma. The comma fails `char.IsLetterOrDigit`, so `r` steps left without any comparison and now equals `l`, which ends the loop: true. Nothing is ever compared with the comma, and `l < r` stops the indices before they can cross."
+    },
+    {
+      "id": "csharp-strings-sorting-c09",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `Compress` return for the string `abbb`?",
+      "code": "string Compress(string s) {\n    var sb = new StringBuilder();\n    int i = 0;\n    while (i < s.Length) {\n        int j = i;\n        while (j < s.Length && s[j] == s[i]) j++;\n        sb.Append(s[i]);\n        sb.Append(j - i);\n        i = j;\n    }\n    return sb.ToString();\n}",
+      "options": [
+        "`ab3`",
+        "`a1b3`",
+        "`1a3b`",
+        "`a1b2`"
+      ],
+      "answer": 1,
+      "explanation": "Every run is written as its character followed by its length, and a run of one is no exception: `a1`. Then `j` scans the three `b` characters, `j - i` is 3, and `Append` writes that `int` as the text `3`: `a1b3`. `ab3` leaves out the count of a single character, which the method never does, and `a1b2` is an off-by-one in the run length."
+    },
+    {
+      "id": "csharp-strings-sorting-c10",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `Merge` return for the intervals `[1,10]`, `[2,3]` and `[10,12]`?",
+      "code": "int[][] Merge(int[][] iv) {\n    if (iv.Length == 0) return iv;\n    Array.Sort(iv,\n        (x, y) => x[0].CompareTo(y[0]));\n    var res = new List<int[]> { iv[0] };\n    for (int i = 1; i < iv.Length; i++) {\n        int[] last = res[^1], c = iv[i];\n        if (c[0] <= last[1]) {\n            last[1] = Math.Max(last[1], c[1]);\n        } else {\n            res.Add(c);\n        }\n    }\n    return res.ToArray();\n}",
+      "options": [
+        "`[1,10]` and `[10,12]`",
+        "`[1,3]` and `[10,12]`",
+        "`[1,12]`",
+        "`[1,10]`, `[2,3]` and `[10,12]`"
+      ],
+      "answer": 2,
+      "explanation": "`[2,3]` starts inside `[1,10]`, and `Math.Max(10, 3)` keeps the end at 10. `[10,12]` starts at 10, and `10 <= 10` is true, so it merges as well and the end becomes 12: one interval, `[1,12]`. Stopping at `[1,10]` and `[10,12]` is what a `<` test would give, and `[1,3]` is what assigning `c[1]` without `Math.Max` would give."
+    }
+  ]
+}

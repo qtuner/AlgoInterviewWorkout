@@ -1,0 +1,1103 @@
+{
+  "id": "design-patterns",
+  "title": "Design Patterns That Come Up",
+  "tagline": "Ten patterns as need, minimal C# and cost, so you can name the right one and say when not to use it.",
+  "lesson": {
+    "headings": {
+      "when": "Which pattern for which need",
+      "notWhen": "Look-alikes",
+      "template": "Observer with events",
+      "complexity": "What it costs"
+    },
+    "idea": "A design pattern is a named, reusable arrangement of a few classes that solves a design problem which keeps coming back. Knowing the names lets you state a whole design in a few words (\"wrap it in a decorator\", \"make the fee rule a strategy\") and lets you recognise the shape when an interviewer describes a need.\n\nAbout ten cover what comes up in a coding round or a low-level design round (design a small system as classes, see {{ood-round}}): Strategy, Factory, Singleton, Observer, Decorator, Adapter, Builder, Iterator, State and Command. Nearly all share one trick: find the part that varies, put it behind an interface (a list of methods that a class promises to supply), and let the rest of the code depend only on that interface. New cases then arrive as new classes, and existing code is not edited.\n\nWhat is being tested is matching a need to a pattern, and knowing when not to use one. Every pattern costs extra types and a level of indirection (one more jump from a call to the code that actually runs). Say the need first, then the name, then the cost.\n\nThe code to know by heart here is Observer written with C# events, because its syntax is the hardest to produce from memory: a publisher raises an event, and every subscriber attached with `+=` is called. The Strategy shape (an interface, its implementations, and a class that is handed one) is the template of {{oop-solid}}, the lesson that teaches interfaces, and is built up step by step below.",
+    "deepDive": [
+      {
+        "title": "What a pattern is, and is not",
+        "blocks": [
+          {
+            "text": "A **design pattern** is a named arrangement of a few classes that solves a design problem which keeps coming back. The name is the useful part: \"put a decorator around it\" tells a colleague in five words what would take a paragraph to describe.\n\nA pattern is not a library you install, not an algorithm, and not a goal. Code is not better for containing more of them. Each one adds types and indirection (one more jump from a call to the code that actually runs), and earns that cost only when the problem it solves is really present."
+          },
+          {
+            "figure": "Strategy   swap one rule for another\nFactory    hide which class gets created\nSingleton  exactly one shared instance\nObserver   tell everyone who subscribed\nDecorator  add behaviour by wrapping\nAdapter    make a foreign class fit\nBuilder    assemble an object in steps\nIterator   walk items one at a time\nState      behaviour follows the stage\nCommand    an action stored as an object"
+          },
+          {
+            "text": "For each pattern below ask the same three questions: what **varies**, who **decides**, and what **stays untouched** when a new case arrives. Nearly all of them work by putting the part that varies behind an interface, a list of methods that any class can promise to supply ({{oop-solid}} teaches interfaces, inheritance and abstract classes, which this lesson uses throughout)."
+          }
+        ]
+      },
+      {
+        "title": "Strategy: swap the algorithm",
+        "blocks": [
+          {
+            "text": "The need: one job can be done by several interchangeable rules, the rule is picked while the program runs, and more rules are coming. Without the pattern you get an `if`/`else` chain that grows forever. With it, each rule is a class behind one interface, and the code that uses the rule (the **context**) holds whichever one it was given."
+          },
+          {
+            "code": "public interface IFeePolicy {\n    int Fee(int minutes);\n}\npublic class HourlyFee : IFeePolicy {\n    public int Fee(int minutes) =>\n        3 * ((minutes + 59) / 60);\n}\npublic class FlatFee : IFeePolicy {\n    public int Fee(int minutes) => 10;\n}\npublic class Gate {\n    private IFeePolicy _policy;\n    public Gate(IFeePolicy policy) {\n        _policy = policy;\n    }\n    public void Use(IFeePolicy policy) {\n        _policy = policy;\n    }\n    public int Charge(int minutes) =>\n        _policy.Fee(minutes);\n}"
+          },
+          {
+            "figure": "var gate = new Gate(new HourlyFee());\ngate.Charge(60)   3   one started hour\ngate.Charge(61)   6   two started hours\ngate.Use(new FlatFee());\ngate.Charge(61)   10"
+          },
+          {
+            "text": "`Gate` never asks which policy it holds. A weekend rate is one new class; `Gate` and the existing policies are not edited.\n\nWhen a strategy is a single method, C# lets a **delegate** (a variable that holds a method) do the job without an interface: `Func<int, int> fee = m => 10;`. .NET uses Strategy this way all the time: the comparison passed to `list.Sort(...)`, an `IComparer<T>`, the `IEqualityComparer<T>` given to a `Dictionary`.\n\nWhen not to use it: one rule, or two fixed rules that will never grow. An `if` is clearer."
+          }
+        ]
+      },
+      {
+        "title": "Factory: hide which class is created",
+        "blocks": [
+          {
+            "text": "The need: callers want \"the right object for this input\" without naming concrete classes, so that `new HourlyFee()` is not scattered through the code base. A **simple factory** is one method that owns that decision:"
+          },
+          {
+            "code": "public static class FeePolicies {\n    public static IFeePolicy Create(string kind) {\n        switch (kind) {\n            case \"hourly\": return new HourlyFee();\n            case \"flat\": return new FlatFee();\n            default:\n                throw new ArgumentException(kind);\n        }\n    }\n}"
+          },
+          {
+            "text": "The `switch` still exists, but in exactly one place, and callers depend only on `IFeePolicy`.\n\nThe **factory method** pattern is the inheritance version: a base class does the work and calls an abstract method to obtain the object it needs, and each subclass decides which class that is."
+          },
+          {
+            "code": "public abstract class Garage {\n    protected abstract IFeePolicy MakePolicy();\n    public int Bill(int minutes) {\n        IFeePolicy p = MakePolicy();\n        return p.Fee(minutes);\n    }\n}\npublic class AirportGarage : Garage {\n    protected override IFeePolicy MakePolicy() =>\n        new FlatFee();\n}\n// new AirportGarage().Bill(61) returns 10"
+          },
+          {
+            "text": "In .NET: `ILoggerFactory.CreateLogger(...)` and `IHttpClientFactory.CreateClient()` are factories, and `GetEnumerator()` is a factory method, since every collection creates its own kind of cursor.\n\nWhen not to use it: there is one concrete class and nothing to hide. Plain `new` is fine."
+          }
+        ]
+      },
+      {
+        "title": "Singleton: exactly one instance",
+        "blocks": [
+          {
+            "text": "The need: one shared object for the whole program (settings, a cache, a pool of open database connections that are reused), created once. The class hides its constructor and hands out the single instance through a static property. The version most people write first is broken when two threads, two paths of execution running at the same time (see {{concurrency}}), ask for the instance together:"
+          },
+          {
+            "code": "public sealed class Settings {\n    private static Settings _inst;\n    private Settings() { }\n    public static Settings Instance {\n        get {\n            if (_inst == null) {\n                _inst = new Settings();\n            }\n            return _inst;\n        }\n    }\n}"
+          },
+          {
+            "figure": "thread A: _inst == null?  yes\nthread B: _inst == null?  yes\nthread A: _inst = new Settings()   (1st)\nthread B: _inst = new Settings()   (2nd)\ntwo objects exist; A may hold the 1st"
+          },
+          {
+            "text": "The check and the assignment are two steps, and another thread can run between them. The standard C# answer is `Lazy<T>`, a wrapper that runs a creation function the first time `.Value` is read and returns the same object ever after. By default it is thread-safe: one thread creates, the others wait."
+          },
+          {
+            "code": "public sealed class Settings {\n    private static readonly Lazy<Settings> _inst =\n        new Lazy<Settings>(() => new Settings());\n\n    public static Settings Instance =>\n        _inst.Value;\n\n    private Settings() { }\n}"
+          },
+          {
+            "text": "The `private` constructor stops anyone else writing `new Settings()`. `sealed` stops a subclass from getting round that."
+          },
+          {
+            "bullets": [
+              "It is a global variable: any class can reach it, and nothing in that class's constructor shows the dependency.",
+              "A unit test cannot replace it with a fake (a stand-in object written for the test), and state left in it leaks from one test to the next.",
+              "Its mutable state is shared by every thread and needs its own locking."
+            ]
+          },
+          {
+            "text": "The usual senior answer: \"If I need one instance, I create one at startup and pass it in through constructors, or register it with the dependency injection container as a singleton, so the container hands everyone the same instance. I get the single instance without the hidden global.\" A dependency injection container is a library that creates objects and passes them into constructors; {{oop-solid}} explains it. In .NET: `Comparer<T>.Default` and `ArrayPool<T>.Shared` are singletons."
+          }
+        ]
+      },
+      {
+        "title": "Observer: tell everyone who subscribed",
+        "blocks": [
+          {
+            "text": "The need: when something happens in one object (the **publisher**), any number of others (the **subscribers**) must react, and the publisher must not know who they are. C# has this built in.\n\nA **delegate** type describes a method shape: `Action<string>` is \"a method that takes a string and returns nothing\". A delegate variable can hold several methods at once and calls them in the order they were added. An **event** is a delegate field that outside code can only add to (`+=`) or remove from (`-=`); only the owning class can raise it."
+          },
+          {
+            "code": "public class Doorbell {\n    public event Action<string> Rang;\n    public void Press(string who) {\n        Rang?.Invoke(who);\n    }\n}"
+          },
+          {
+            "code": "var bell = new Doorbell();\nAction<string> light =\n    w => Console.Write(\"L:\" + w + \" \");\nAction<string> chime =\n    w => Console.Write(\"C:\" + w + \" \");\nbell.Rang += light;\nbell.Rang += chime;\nbell.Press(\"ana\");    // L:ana C:ana\nbell.Rang -= light;\nbell.Press(\"raj\");    // C:raj"
+          },
+          {
+            "text": "An event with no subscribers is `null`, so raising it as `Rang(who)` would throw. `Rang?.Invoke(who)` does nothing when it is null. Subscribing the same handler twice means it is called twice, and one `-=` then removes one of the two: the one added last, so the handlers that remain keep their order.\n\nTwo traps. `-=` must be given the same handler that `+=` was given: a lambda (an inline method such as `w => Console.Write(w)`) written again is a different object, so nothing is removed. And the publisher holds a reference to every subscriber, so a long-lived publisher keeps short-lived subscribers alive until they unsubscribe. That is a memory leak: the garbage collector, described in {{memory-model}}, cannot free an object that something still references.\n\n.NET's standard event shape is `event EventHandler<TArgs>` with handlers of the form `(object sender, TArgs e)`; the lesson's template uses it. Button clicks and `INotifyPropertyChanged` are observers. When not to use it: one known listener. Call it directly; a chain of events is hard to follow in a debugger."
+          }
+        ]
+      },
+      {
+        "title": "Decorator: add behaviour by wrapping",
+        "blocks": [
+          {
+            "text": "The need: add logging, caching, retry or compression to an object without editing its class, and without a subclass for every combination. A **decorator** implements the same interface as the object it wraps, keeps that object in a field, and forwards each call to it, doing something extra before or after."
+          },
+          {
+            "code": "public interface IPrices {\n    int Get(string item);\n}\npublic class DbPrices : IPrices {\n    public int Get(string item) {\n        Console.Write(\"D \");\n        return item.Length * 10;\n    }\n}\npublic class LogPrices : IPrices {\n    private readonly IPrices _inner;\n    public LogPrices(IPrices inner) {\n        _inner = inner;\n    }\n    public int Get(string item) {\n        Console.Write(\"L \");\n        return _inner.Get(item);\n    }\n}"
+          },
+          {
+            "code": "public class CachePrices : IPrices {\n    private readonly IPrices _inner;\n    private readonly Dictionary<string, int> _seen\n        = new();\n    public CachePrices(IPrices inner) {\n        _inner = inner;\n    }\n    public int Get(string item) {\n        if (!_seen.TryGetValue(item, out int p)) {\n            p = _inner.Get(item);\n            _seen[item] = p;\n        }\n        return p;\n    }\n}"
+          },
+          {
+            "text": "Because a decorator **is** an `IPrices`, decorators stack, and the order of wrapping changes the behaviour. Calls travel from the outermost wrapper inwards."
+          },
+          {
+            "figure": "db = new DbPrices()\ncalls: Get(\"tea\") Get(\"tea\") Get(\"milk\")\n\nnew LogPrices(new CachePrices(db))\nprints: L D L L D\nevery call is logged; 2nd tea is cached\n\nnew CachePrices(new LogPrices(db))\nprints: L D L D\ncache answers 2nd tea; log never sees it"
+          },
+          {
+            "text": "In .NET: streams. `new GZipStream(new FileStream(...), ...)` adds compression to any `Stream`, and `BufferedStream` adds buffering the same way.\n\nWhen not to use it: the behaviour belongs in the class itself, or there is only one combination. A decorator that forgets to forward the call silently switches the real work off."
+          }
+        ]
+      },
+      {
+        "title": "Adapter: make a foreign class fit",
+        "blocks": [
+          {
+            "text": "The need: your code expects one interface, and a class you cannot change (a vendor SDK, legacy code) offers something else. An **adapter** implements **your** interface, holds **their** object, and translates each call."
+          },
+          {
+            "code": "// Theirs: cannot be edited\npublic class WeatherSdk {\n    public double TempF(string zip) => 68.0;\n}\n// Ours\npublic interface IWeather {\n    double Celsius(string zip);\n}\npublic class WeatherAdapter : IWeather {\n    private readonly WeatherSdk _sdk;\n    public WeatherAdapter(WeatherSdk sdk) {\n        _sdk = sdk;\n    }\n    public double Celsius(string zip) =>\n        (_sdk.TempF(zip) - 32) * 5 / 9;\n}\n// new WeatherAdapter(new WeatherSdk())\n//     .Celsius(\"98052\") returns 20"
+          },
+          {
+            "text": "The rest of the program sees only `IWeather`. If the vendor changes, one adapter class changes.\n\nThree patterns wrap an object and forward calls. What separates them is the interface they show and why they exist. A **proxy** is a stand-in with the same interface that controls access to the real object: it may create it late, check permissions, or pass the call over a network."
+          },
+          {
+            "figure": "           interface    purpose\nAdapter    different    make it fit\nDecorator  the same     add behaviour\nProxy      the same     control access"
+          },
+          {
+            "text": "In .NET: `StreamReader` adapts a `Stream` of bytes to a reader of text. When not to use it: you own both sides. Change one of them instead of adding a translation layer."
+          }
+        ]
+      },
+      {
+        "title": "Builder: assemble in steps",
+        "blocks": [
+          {
+            "text": "The need: an object with many optional parts. A constructor with eight parameters is unreadable at the call site, and you want the finished object checked once and then unchangeable. A **builder** collects the settings through small chained calls and produces the object in `Build()`."
+          },
+          {
+            "code": "public class Email {\n    public string To { get; }\n    public string Subject { get; }\n    public Email(string to, string subject) {\n        To = to;\n        Subject = subject;\n    }\n}\npublic class EmailBuilder {\n    private string _to;\n    private string _subject = \"(none)\";\n    public EmailBuilder To(string v) {\n        _to = v;\n        return this;\n    }\n    public EmailBuilder Subject(string v) {\n        _subject = v;\n        return this;\n    }\n    public Email Build() {\n        if (_to == null) {\n            throw new InvalidOperationException();\n        }\n        return new Email(_to, _subject);\n    }\n}"
+          },
+          {
+            "code": "Email mail = new EmailBuilder()\n    .To(\"ana@example.com\")\n    .Subject(\"Hello\")\n    .Build();"
+          },
+          {
+            "text": "`return this` is what makes the calls chain: each method hands back the same builder. `Build()` is the one place where the whole set of choices is validated.\n\nIn .NET: `StringBuilder` (`Append` returns the builder, `ToString` produces the result) and `WebApplication.CreateBuilder(args)` followed by `builder.Build()`.\n\nWhen not to use it: two or three required values. Use a constructor, or C# named arguments (`new Email(to: \"a\", subject: \"b\")`) and object initialisers (`new Options { Size = 3 }`). Factory versus builder: a factory decides **which class** to create, in one call. A builder assembles **one complicated object** over several calls."
+          }
+        ]
+      },
+      {
+        "title": "Iterator: one item at a time",
+        "blocks": [
+          {
+            "text": "The need: let callers loop over a collection, or a sequence that is computed on the fly, without knowing how it is stored and without building all of it first. In .NET this is `IEnumerable<T>` (something `foreach` can walk) and `IEnumerator<T>` (the cursor: `MoveNext()` advances, `Current` is the item).\n\nYou rarely write the cursor by hand. A method that contains `yield return` is turned into one by the compiler:"
+          },
+          {
+            "code": "static IEnumerable<int> Countdown(int from) {\n    Console.Write(\"start \");\n    for (int i = from; i >= 1; i--) {\n        yield return i;\n        Console.Write(\"back \");\n    }\n}"
+          },
+          {
+            "code": "var seq = Countdown(2);\nConsole.Write(\"made \");\nforeach (int x in seq) {\n    Console.Write(x + \" \");\n}\n// prints: made start 2 back 1 back"
+          },
+          {
+            "text": "Calling `Countdown(2)` runs **none** of its body. It only creates the cursor. The body runs when `foreach` asks for the next item, pauses at each `yield return`, and continues from there on the next request. This is called **deferred execution**."
+          },
+          {
+            "bullets": [
+              "Looping over `seq` a second time runs the body again from the top.",
+              "If the loop stops early with `break`, the rest of the body never runs.",
+              "`yield break;` ends the sequence from inside the method.",
+              "To run it once and keep the results, call `.ToList()`."
+            ]
+          },
+          {
+            "text": "In .NET: every collection, and all of LINQ, the library of query methods that work on any sequence (`Where` and `Select` are iterators, which is why a query does nothing until you loop over it). When not to use it: the caller needs a count, an index, or several passes. Return a `List<T>`."
+          }
+        ]
+      },
+      {
+        "title": "State: behaviour depends on the stage",
+        "blocks": [
+          {
+            "text": "The need: an object behaves differently depending on the stage it is in, and its methods have filled up with `switch (stage)`. In the **State** pattern each stage is a class that knows what every action does in that stage and which stage comes next. The main object (the **context**) keeps the current state object and forwards to it."
+          },
+          {
+            "code": "public interface IDocState {\n    IDocState Approve();\n    IDocState Reject();\n}\npublic class Draft : IDocState {\n    public IDocState Approve() => new InReview();\n    public IDocState Reject() => this;\n}\npublic class InReview : IDocState {\n    public IDocState Approve() => new Published();\n    public IDocState Reject() => new Draft();\n}\npublic class Published : IDocState {\n    public IDocState Approve() => this;\n    public IDocState Reject() => this;\n}"
+          },
+          {
+            "code": "public class Document {\n    private IDocState _s = new Draft();\n    public void Approve() => _s = _s.Approve();\n    public void Reject() => _s = _s.Reject();\n    public string Stage => _s.GetType().Name;\n}"
+          },
+          {
+            "figure": "action    Stage afterwards\n(new)     Draft\nApprove   InReview\nReject    Draft\nApprove   InReview\nApprove   Published\nReject    Published"
+          },
+          {
+            "text": "It has the same shape as Strategy: an interface field that calls are forwarded to. The difference is who changes the field. A strategy is chosen from outside and usually stays. States replace **each other** as things happen, and each one knows its successors.\n\nWhen not to use it: two or three stages with a couple of transitions. An `enum` and one `switch` is easier to read. The pattern pays off when the same `switch` has spread across many methods."
+          }
+        ]
+      },
+      {
+        "title": "Command: an action as an object",
+        "blocks": [
+          {
+            "text": "The need: treat \"do this\" as a thing you can store, queue, log, retry or undo. A **command** object wraps one action together with whatever it needs to reverse itself."
+          },
+          {
+            "code": "public interface ICommand {\n    void Execute();\n    void Undo();\n}\npublic class Thermostat {\n    public int Temp = 20;\n}\npublic class SetTemp : ICommand {\n    private readonly Thermostat _t;\n    private readonly int _target;\n    private int _before;\n    public SetTemp(Thermostat t, int target) {\n        _t = t;\n        _target = target;\n    }\n    public void Execute() {\n        _before = _t.Temp;\n        _t.Temp = _target;\n    }\n    public void Undo() { _t.Temp = _before; }\n}"
+          },
+          {
+            "code": "var t = new Thermostat();\nvar done = new Stack<ICommand>();\nvoid Run(ICommand c) {\n    c.Execute();\n    done.Push(c);\n}\nRun(new SetTemp(t, 22));   // Temp 22\nRun(new SetTemp(t, 25));   // Temp 25\ndone.Pop().Undo();         // Temp 22\ndone.Pop().Undo();         // Temp 20"
+          },
+          {
+            "text": "Each command remembers the value it replaced, and the stack hands the commands back newest first, which is exactly the order in which they must be undone.\n\nWhen there is nothing to undo, a C# delegate is already a command: a `Queue<Action>` is a job queue. In .NET: the `ICommand` interface that buttons bind to in WPF and MAUI, Microsoft's frameworks for desktop and mobile user interfaces. When not to use it: you only need to call a method now. Call it."
+          }
+        ]
+      },
+      {
+        "title": "Confusions, SOLID and the interview",
+        "blocks": [
+          {
+            "bullets": [
+              "**Strategy or State?** Same shape. Strategy: the caller picks one rule. State: the object moves itself from stage to stage.",
+              "**Decorator, Adapter or Proxy?** All wrap. Adapter changes the interface. Decorator keeps it and adds behaviour. Proxy keeps it and controls access.",
+              "**Factory or Builder?** Factory picks which class, in one call. Builder assembles one complex object, in many calls.",
+              "**Observer or Command?** Observer announces that something **happened** to whoever listens. Command asks for something **to be done**, and can be stored or undone."
+            ]
+          },
+          {
+            "text": "Patterns are mostly SOLID, the five class-design principles taught in {{oop-solid}}, applied to a recurring situation. The letters below are those principles:"
+          },
+          {
+            "figure": "Strategy   O, D  new rule = new class\nFactory    S, D  creation in one place\nObserver   O     new listener, no edits\nDecorator  O, S  add without editing\nAdapter    D     code to your interface\nState      O, S  one class per stage\nCommand    S     one action, one class\nSingleton  fights D: a hidden global"
+          },
+          {
+            "text": "In an interview, state the need first and the pattern second: \"The fee rule differs by vehicle type and more types are coming, so I will put the rule behind an interface. That is the Strategy pattern.\" The need earns the pattern. A list of pattern names up front sounds memorised, and you will be asked to justify each one.\n\nThen say what it costs and when you would not bother: \"With only two fixed rules I would keep an `if`.\" If you are asked which patterns you have used, pick one real case and explain what problem it removed."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "A rule or algorithm with interchangeable variants, picked at run time: **Strategy**.",
+      "Callers should get the right object without naming its class: **Factory**.",
+      "Exactly one shared instance, created once and safely across threads: **Singleton** with `Lazy<T>`, or better, one instance passed in.",
+      "Several objects must react when something happens, and the source must not know them: **Observer** (C# events).",
+      "Add logging, caching or retry around an object without editing it, in any combination: **Decorator**.",
+      "A class you cannot change has the wrong interface for your code: **Adapter**.",
+      "An object with many optional parts, assembled readably and checked once: **Builder**.",
+      "Loop over items without exposing how they are stored, or produce them lazily: **Iterator** (`IEnumerable<T>`, `yield return`).",
+      "Behaviour depends on the current stage, and the object moves between stages: **State**.",
+      "Actions must be stored, queued, logged or undone: **Command**."
+    ],
+    "notWhen": [
+      "If the object changes its own behaviour as it moves through stages, use State, not Strategy, because a strategy is chosen from outside and does not replace itself.",
+      "If the wrapper must show a different interface from the thing it wraps, use Adapter, not Decorator, because a decorator keeps the interface and only adds behaviour (a Proxy also keeps it, to control access).",
+      "If one complex object is put together over several calls, use Builder, not Factory, because a factory chooses which class to create in a single call.",
+      "If there are two fixed cases in one place, use a plain `if` because a pattern adds types that pay off only when cases keep arriving."
+    ],
+    "template": "public class PriceArgs : EventArgs {\n    public decimal Price { get; }\n    public PriceArgs(decimal p) { Price = p; }\n}\n\npublic class Stock {\n    private decimal _price;\n    public event EventHandler<PriceArgs> Changed;\n\n    public void SetPrice(decimal price) {\n        if (price == _price) return;\n        _price = price;\n        Changed?.Invoke(this,\n            new PriceArgs(price));\n    }\n}\n\npublic class Display {\n    public void Show(object sender, PriceArgs e) {\n        Console.WriteLine($\"Price: {e.Price}\");\n    }\n}\n\npublic static class Demo {\n    public static void Run() {\n        var stock = new Stock();\n        var display = new Display();\n        stock.Changed += display.Show;\n        stock.SetPrice(410m);\n        stock.Changed -= display.Show;\n        stock.SetPrice(415m);\n    }\n}",
+    "templateNotes": [
+      "`PriceArgs : EventArgs` carries the data of one notification. Subscribers receive it as the second argument.",
+      "`public event EventHandler<PriceArgs> Changed;` declares the list of subscribers. The `event` keyword means outside code can only use `+=` and `-=`; only `Stock` can raise it.",
+      "`Changed?.Invoke(this, ...)` calls every subscriber in the order they subscribed. With no subscribers the event is `null`, and `?.` turns the call into nothing instead of a crash.",
+      "`if (price == _price) return;` Raise only on a real change, and update the state **before** raising, so that a handler which reads it sees the new value.",
+      "A handler must match the delegate: `void Show(object sender, PriceArgs e)`. `sender` is the publisher, here the `Stock`.",
+      "`+=` subscribes and `-=` unsubscribes, and `-=` must name the same method. A subscriber that never unsubscribes is kept alive by the publisher."
+    ],
+    "walkthrough": "`Demo.Run()` line by line.\n\n`var stock = new Stock();`\n`_price` starts at 0 and `Changed` is `null`: nobody is listening.\n\n`stock.Changed += display.Show;`\nThe event now holds one handler.\n\n`stock.SetPrice(410m);`\n410 differs from 0, so `_price` becomes 410 and the event is raised. `Show` runs with `e.Price` equal to 410.\nOutput: `Price: 410`\n\n`stock.Changed -= display.Show;`\nThe handler is removed and the event is `null` again.\n\n`stock.SetPrice(415m);`\n`_price` becomes 415. `Changed?.Invoke` finds `null` and does nothing. No output.\n\n`Stock` never learned what class `display` is or how many subscribers exist. A second subscriber is one more `+=` line, and `Stock` is not edited. Had `SetPrice(410m)` been called twice in a row, the second call would have returned at the `if` and raised nothing.",
+    "time": "O(k) per raise",
+    "space": "O(k)",
+    "complexityWhy": "k is the number of subscribers. Raising the event calls each handler once, in order, on the caller's thread, so one slow handler delays the rest and an exception thrown by one stops the ones after it. The event stores one reference per subscriber.\n\nFor patterns in general the running cost is almost always one extra call through an interface, which rarely matters. The cost that matters is in the code: more types, and one more hop to find out what really runs. A pattern is worth that when the variation it isolates is real, and not before.",
+    "pitfalls": [
+      "Raising with `Changed(this, e)`: with no subscribers the event is `null` and this throws `NullReferenceException`. Use `?.Invoke`.",
+      "Unsubscribing with a fresh lambda: `x.Changed -= (s, e) => Show(s, e);` removes nothing, because it is not the object that was added. Use the same method name or a stored delegate for both.",
+      "Never unsubscribing from a long-lived publisher: it holds a reference to the subscriber, which then cannot be garbage collected.",
+      "A singleton written as `if (_inst == null) _inst = new X();` Two threads can both pass the check. Use `Lazy<T>`.",
+      "A decorator that forgets to call `_inner`, or calls its own method by mistake: the real work stops happening, or the call recurses until the stack overflows.",
+      "Assuming an iterator method ran when it was called. Nothing runs until the first item is requested, and looping twice runs the body twice.",
+      "Opening with a list of pattern names before the need is clear. Need first, then the pattern, then the cost."
+    ],
+    "csharpTips": [
+      "`Action<T>` is a delegate type for a method that returns nothing, `Func<T, TResult>` for one that returns a value. For a one-method strategy, or a command with no undo, a delegate can replace the interface.",
+      "`EventHandler<TArgs>` is the built-in delegate for events. A handler looks like `void Handler(object sender, TArgs e)`.",
+      "`new Lazy<Settings>(() => new Settings())` is thread-safe by default: `.Value` creates the object on first use and returns the same one afterwards.",
+      "A method that contains `yield return` must return `IEnumerable<T>` or `IEnumerator<T>`; the compiler writes the cursor class for you.",
+      "`return this;` at the end of each setting method is all a chained (fluent) builder needs."
+    ]
+  },
+  "problems": [
+    {
+      "id": "design-patterns-p1",
+      "title": "Pricing rules that keep growing",
+      "difficulty": "Easy",
+      "prompt": "A cinema prices each ticket from a list price. Today there are three rules: regular (the list price), student (20% off) and matinee (3 off, never below zero). The rule is chosen per sale while the program runs, and marketing adds a new rule every month. Design it so that adding a rule does not touch the selling code. Example with a list price of 10: two student seats cost 16, one matinee seat costs 7.",
+      "insight": "**Key insight:** The price rule is the thing that varies, so make it an object: each rule is a tiny class behind `IPricing`, and `TicketDesk.Sell` is handed whichever rule applies and never branches on customer type. That is the Strategy pattern, interchangeable algorithms behind one interface, so a new rule is a new class and the selling code is never reopened.\n\nState the need first: the price rule **varies**, is picked at run time, and the set keeps growing. That is the Strategy pattern. Each rule is a small class behind `IPricing`, and `TicketDesk.Sell` works with whichever rule it is handed, so it contains no `if` on the kind of customer.\n\nA senior discount next month is one new class. `TicketDesk` and the three existing rules are not opened (the open/closed principle from {{oop-solid}}: add behaviour by adding code, not by editing code that works), and each rule can be tested alone with one line.\n\nWorth saying: because every rule is a single method, C# could use a `Func<decimal, decimal>` here with no interface at all. The interface is the better choice once rules need names, configuration or more than one method.",
+      "code": "public interface IPricing {\n    decimal Price(decimal list);\n}\npublic class RegularPrice : IPricing {\n    public decimal Price(decimal list) => list;\n}\npublic class StudentPrice : IPricing {\n    public decimal Price(decimal list) =>\n        list * 0.8m;\n}\npublic class MatineePrice : IPricing {\n    public decimal Price(decimal list) =>\n        Math.Max(0m, list - 3m);\n}\npublic class TicketDesk {\n    private readonly decimal _list;\n\n    public TicketDesk(decimal listPrice) {\n        _list = listPrice;\n    }\n\n    public decimal Sell(IPricing rule,\n                        int seats) =>\n        rule.Price(_list) * seats;\n}",
+      "time": "O(1) per sale",
+      "space": "O(1)",
+      "complexityWhy": "Each sale is one call through the interface and one multiplication, whatever the number of rules. The `if` chain it replaces would test the rules one after another, but speed is not the reason for the pattern; the reason is that a new rule no longer edits `Sell`."
+    },
+    {
+      "id": "design-patterns-p2",
+      "title": "Wrap a vendor SDK you cannot change",
+      "difficulty": "Medium",
+      "prompt": "Your application sends text messages through its own interface, `ITextSender.Send(phone, text)`, and expects an exception if sending fails. The only vendor class available is `AcmeSms`, whose method `int Push(string number, string body)` wants the number without dashes and returns 0 for success or an error code. You cannot edit `AcmeSms`, and you do not want vendor details spread through your code. Connect the two.",
+      "insight": "**Key insight:** Put a translator between the two interfaces: `AcmeSmsAdapter` implements **your** `ITextSender`, holds **their** `AcmeSms`, and converts in both directions, stripping dashes on the way in and turning a non-zero `code` into an exception on the way out. That is the Adapter pattern, and it confines every vendor detail to one class the rest of the code never sees.\n\nThe need: a class with the wrong interface that cannot be changed. That is an Adapter. It implements **your** interface, holds **their** object, and translates in both directions: the phone format on the way in, the status code into an exception on the way out.\n\nEverything that knows about ACME now lives in one class. The rest of the code depends on `ITextSender`, can be tested with a fake sender, and does not change if the vendor is replaced; a second vendor is a second adapter.\n\nIt is not a Decorator, because the wrapped object does not implement `ITextSender`: the interface changes. A decorator would wrap another `ITextSender` to add something such as logging.",
+      "code": "// Vendor class: cannot be edited\npublic class AcmeSms {\n    public int Push(string number, string body) {\n        Console.WriteLine(\"ACME \" + number);\n        return 0;\n    }\n}\npublic interface ITextSender {\n    void Send(string phone, string text);\n}\npublic class AcmeSmsAdapter : ITextSender {\n    private readonly AcmeSms _acme;\n\n    public AcmeSmsAdapter(AcmeSms acme) {\n        _acme = acme;\n    }\n\n    public void Send(string phone, string text) {\n        string number = phone.Replace(\"-\", \"\");\n        int code = _acme.Push(number, text);\n        if (code != 0) {\n            throw new InvalidOperationException(\n                $\"ACME error {code}\");\n        }\n    }\n}",
+      "time": "n/a",
+      "space": "n/a",
+      "complexityWhy": "Cost is not the point: the adapter adds one call and a string replacement. What it buys is that the vendor's method names, number format and error codes appear in exactly one class."
+    },
+    {
+      "id": "design-patterns-p3",
+      "title": "Undo and redo for a text editor",
+      "difficulty": "Medium",
+      "prompt": "An editor keeps its document in a `StringBuilder`. Users append text, and must be able to undo the most recent action, redo what they just undid, and keep going in either direction. Performing a new action after an undo discards everything that could have been redone. Design the undo system so that new kinds of action can be added later.",
+      "insight": "**Key insight:** Make each action an object that knows how to do and undo itself, `ICommand`, the Command pattern, so `History` can store actions without knowing what they are. Two stacks hold the state: `Undo` pops `_done`, reverses the command and pushes it on `_undone`; `Redo` moves it back; `Run` clears `_undone`, because a new action after an undo invalidates the redo chain.\n\nThe need: actions that must be **stored** and **reversed**. That is the Command pattern. Each action is an object that knows how to do itself and how to undo itself; `AppendText` undoes by cutting its own length off the end.\n\n`History` keeps two stacks. `Run` executes a command and pushes it on `_done`. `Undo` pops the newest command, reverses it and moves it to `_undone`. `Redo` moves it back. Stacks are the right structure because actions must be reversed newest first. `Run` clears `_undone`, since redoing an old action on top of a new one would corrupt the text.\n\n`History` knows only `ICommand`, so a delete or replace command is a new class and nothing here changes. The trace shows the document and the size of each stack.",
+      "trace": "action    document  done  undone\nRun ab    ab        1     0\nRun cd    abcd      2     0\nUndo      ab        1     1\nRedo      abcd      2     0\nUndo      ab        1     1\nRun x     abx       2     0\nRedo      abx       2     0",
+      "code": "public interface ICommand {\n    void Execute();\n    void Undo();\n}\npublic class AppendText : ICommand {\n    private readonly StringBuilder _doc;\n    private readonly string _text;\n    public AppendText(StringBuilder doc,\n                      string text) {\n        _doc = doc;\n        _text = text;\n    }\n    public void Execute() { _doc.Append(_text); }\n    public void Undo() {\n        _doc.Length -= _text.Length;\n    }\n}\npublic class History {\n    private readonly Stack<ICommand> _done\n        = new();\n    private readonly Stack<ICommand> _undone\n        = new();\n    public void Run(ICommand c) {\n        c.Execute();\n        _done.Push(c);\n        _undone.Clear();\n    }\n    public void Undo() {\n        if (_done.Count == 0) return;\n        var c = _done.Pop();\n        c.Undo();\n        _undone.Push(c);\n    }\n    public void Redo() {\n        if (_undone.Count == 0) return;\n        var c = _undone.Pop();\n        c.Execute();\n        _done.Push(c);\n    }\n}",
+      "time": "O(1) per undo",
+      "space": "O(h)",
+      "complexityWhy": "h is the number of commands kept in the history. `Undo` and `Redo` are one pop, one push and one command call. For `AppendText` the command itself costs O(t) to append t characters and O(1) to cut them off again by shortening `Length`. Each command stores only its own text, so the history uses space in proportion to what was typed."
+    },
+    {
+      "id": "design-patterns-p4",
+      "title": "Notifications with retry and logging",
+      "difficulty": "Hard",
+      "prompt": "Notifications go out through `INotifier.Send(to, msg)`, implemented by email, SMS and push classes that you may not edit. Some customers need failed sends retried up to three times, some need every send logged, some need both and some neither. Design it so that any channel can get any combination, with no subclass per combination.",
+      "insight": "**Key insight:** Each extra is itself an `INotifier` that holds another `INotifier` and forwards to `_inner`, adding its behaviour around the call. A wrapper has the same interface as what it wraps, so wrappers nest in any combination at run time: three channels and two extras are five classes, not twelve subclasses. That is the Decorator pattern; wrapping order decides whether retries are logged once or per try.\n\nThe need: add behaviour around an existing object without editing it, in combinations. That is the Decorator pattern. Each extra is a class that implements `INotifier`, holds another `INotifier` and forwards to it. Since a decorator is itself an `INotifier`, they nest: `new LoggingNotifier(new RetryNotifier(new EmailNotifier(), 3))`.\n\nThree channels and two extras would need twelve classes by inheritance. Here it is three plus two, and a third extra is one more class.\n\nThe order of wrapping matters, which is the follow-up question to expect. With logging outside, one send is logged once however many tries it takes. With retry outside, every attempt goes through the logger. The trace shows both for a channel that fails twice and then succeeds. `throw;` on the last try passes the failure on to the caller.",
+      "trace": "Flaky: fails twice, then succeeds\n\nLogging(Retry(Flaky, 3)):\n  sending to ana\n  (try 1 fails, try 2 fails, try 3 ok)\n  sent\n\nRetry(Logging(Flaky), 3):\n  sending to ana    (try 1 fails)\n  sending to ana    (try 2 fails)\n  sending to ana    (try 3 ok)\n  sent",
+      "code": "public class LoggingNotifier : INotifier {\n    private readonly INotifier _inner;\n\n    public LoggingNotifier(INotifier inner) {\n        _inner = inner;\n    }\n    public void Send(string to, string msg) {\n        Console.WriteLine($\"sending to {to}\");\n        _inner.Send(to, msg);\n        Console.WriteLine(\"sent\");\n    }\n}\npublic class RetryNotifier : INotifier {\n    private readonly INotifier _inner;\n    private readonly int _tries;\n\n    public RetryNotifier(INotifier inner,\n                         int tries) {\n        _inner = inner;\n        _tries = tries;\n    }\n    public void Send(string to, string msg) {\n        for (int i = 1; i <= _tries; i++) {\n            try {\n                _inner.Send(to, msg);\n                return;\n            } catch (Exception) {\n                if (i == _tries) throw;\n            }\n        }\n    }\n}",
+      "time": "O(tries) sends",
+      "space": "O(1)",
+      "complexityWhy": "Each decorator adds one forwarded call per send, so a stack of d decorators costs O(d) calls, with d small. `RetryNotifier` may call its inner notifier up to `tries` times, and that multiplies everything wrapped **inside** it: with retry outermost, a logger underneath runs once per attempt. No decorator stores anything per message."
+    }
+  ],
+  "questions": [
+    {
+      "id": "design-patterns-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A delivery app computes a fee per order. The formula differs by city (flat, by distance, by distance plus a peak-hour surcharge), the city is known only at run time, and new cities arrive every month. Which pattern fits the fee calculation?",
+      "options": [
+        "Singleton",
+        "Strategy",
+        "Adapter",
+        "Observer"
+      ],
+      "answer": 1,
+      "explanation": "One job, several interchangeable formulas, chosen while the program runs, with more on the way: that is **Strategy**. Each formula is a class behind one interface, and the order code calls whichever one it was given. Singleton is about having one instance, Adapter about fitting a foreign interface, and Observer about notifying listeners; none of them addresses an algorithm that varies.",
+      "after": 2
+    },
+    {
+      "id": "design-patterns-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "When a stock level changes, the dashboard, the reorder service and the audit log must each react. More listeners will be added, and the `Inventory` class must not know any of their types. Which pattern fits?",
+      "options": [
+        "Decorator",
+        "Command",
+        "Builder",
+        "Observer"
+      ],
+      "answer": 3,
+      "explanation": "One source, many listeners that come and go, and a source that must not know them: **Observer**. In C# `Inventory` exposes an event, and each listener subscribes with `+=`. Decorator wraps a single object to add behaviour to its own calls. Command turns a request into an object for queueing or undo. Builder assembles one complex object.",
+      "after": 5
+    },
+    {
+      "id": "design-patterns-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Your code calls `IGeocoder.Find(address)` and expects a `Point` back. The only vendor library available offers `MapSdk.Lookup(string query, out double lat, out double lon)` and cannot be edited. Which pattern connects the two?",
+      "options": [
+        "Proxy",
+        "Decorator",
+        "Adapter",
+        "Strategy"
+      ],
+      "answer": 2,
+      "explanation": "The two interfaces differ and neither side can change, so a class that implements `IGeocoder` and translates to `MapSdk.Lookup` is needed: an **Adapter**. Decorator and Proxy are the tempting neighbours because they also wrap an object, but both show the **same** interface as the object they wrap; a decorator adds behaviour and a proxy controls access. Here the whole point is changing the interface.",
+      "after": 7
+    },
+    {
+      "id": "design-patterns-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Any `IMessageSender` (email, SMS or push) must optionally get rate limiting, optionally get audit logging, or both, decided per customer at startup. The sender classes may not be edited, and a subclass per combination is not acceptable. Which pattern fits?",
+      "options": [
+        "Decorator",
+        "Adapter",
+        "Factory method",
+        "State"
+      ],
+      "answer": 0,
+      "explanation": "Optional behaviour added around an existing object, in any combination, without editing it: **Decorator**. Each extra is a class that implements `IMessageSender`, wraps another one and forwards the call, so the extras stack. Adapter would be right if the interface had to change, and it does not. A factory method decides which class to create, not how to layer behaviour. State is for an object that changes stage.",
+      "after": 7
+    },
+    {
+      "id": "design-patterns-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A method adds VAT to a price. There are exactly two rates, standard and reduced, fixed by law for years; each is a one-line multiplication, used in this one method. A teammate proposes a strategy interface, two classes and a factory. What is the best design?",
+      "options": [
+        "A strategy per rate, created by a simple factory",
+        "A state object per rate, held by the price",
+        "A decorator per rate around a base price",
+        "A plain conditional inside the one method"
+      ],
+      "answer": 3,
+      "explanation": "Nothing here varies in a way a pattern would help with: two fixed cases, one line each, in a single place. An `if` is shorter, clearer and just as testable. A strategy with a factory would add four types to remove one condition. The moment to introduce the pattern is when a third rate arrives or the same condition starts appearing in other methods. Knowing when **not** to use a pattern is part of what is being assessed.",
+      "after": 3
+    },
+    {
+      "id": "design-patterns-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A vending machine accepts `InsertCoin`, `SelectItem` and `Cancel`. What each call does depends on whether the machine is idle, holding money or dispensing, and a call may move the machine to another of those stages. Every method has become a `switch (stage)`. Which pattern fits best?",
+      "options": [
+        "Strategy",
+        "Command",
+        "State",
+        "Observer"
+      ],
+      "answer": 2,
+      "explanation": "Behaviour depends on the current stage, and the object moves **itself** between stages as calls arrive: **State**. Each stage becomes a class that handles the three calls and returns the next stage. Strategy is the trap because the class diagram is identical, but a strategy is picked by the caller and does not replace itself. Command would wrap each request as an object, which helps with queues and undo, not with stage-dependent behaviour.",
+      "after": 10
+    },
+    {
+      "id": "design-patterns-q07",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "An `HttpRequest` has a required URL and nine optional settings (headers, timeout, retries, body and so on). It should be put together readably, one setting at a time, checked once at the end, and be immutable afterwards. Which pattern fits?",
+      "options": [
+        "Simple factory",
+        "Builder",
+        "Factory method",
+        "Singleton"
+      ],
+      "answer": 1,
+      "explanation": "One complicated object assembled over several calls and validated at the end: **Builder**. Chained methods collect the settings and `Build()` checks them and creates the immutable request (one that can no longer be changed). The factories are the trap: a factory decides **which class** to create and does it in one call, so nine optional settings would still mean a huge parameter list. Singleton is unrelated; there are many requests.",
+      "after": 8
+    },
+    {
+      "id": "design-patterns-q08",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Which pattern does `CreateWriter` implement here?",
+      "code": "abstract class Exporter {\n    public void Run(int[] data) {\n        IWriter w = CreateWriter();\n        foreach (int x in data) w.Write(x);\n    }\n    protected abstract IWriter CreateWriter();\n}\nclass CsvExporter : Exporter {\n    protected override IWriter CreateWriter() =>\n        new CsvWriter();\n}",
+      "options": [
+        "Builder",
+        "Strategy",
+        "Singleton",
+        "Factory method"
+      ],
+      "answer": 3,
+      "explanation": "The base class needs an object but leaves the choice of class to an overridable method that each subclass implements: that is the **factory method** pattern. Strategy is the close neighbour, because `w` is used through an interface, but with Strategy the `IWriter` would be handed in from outside; here a subclass creates it. A builder would assemble one object in several steps, and nothing limits the number of writers, so it is not a singleton.",
+      "after": 3
+    },
+    {
+      "id": "design-patterns-q09",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In a design round you are asked to model parking fees that differ for cars, motorbikes and trucks. Which way of bringing in a pattern lands best?",
+      "options": [
+        "Start by listing the patterns you will use: Strategy, Factory, Singleton, Observer",
+        "Name the need first (the fee rule varies and will grow), then say it is Strategy",
+        "Never name a pattern, since interviewers treat pattern names as memorised jargon",
+        "Choose the pattern you know best, then shape the requirements until it fits"
+      ],
+      "answer": 1,
+      "explanation": "A pattern is justified by a need, so say the need first: the fee rule varies by vehicle type and more types are coming, therefore the rule goes behind an interface, and that is Strategy. A list of names up front sounds memorised and invites a challenge on each one. Avoiding names altogether throws away useful shared vocabulary. Bending the requirements to fit a favourite pattern is designing backwards.",
+      "after": 0
+    },
+    {
+      "id": "design-patterns-q10",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which are real drawbacks of the classic Singleton: one shared object that any code reaches through a static `Instance` property? Select all that apply.",
+      "options": [
+        "Classes that use it hide the dependency: it does not appear in their constructors",
+        "A singleton class cannot implement an interface",
+        "Unit tests cannot easily replace it with a fake",
+        "`Lazy<T>` builds a new instance each time `Value` is read",
+        "Any mutable state it holds is shared by every thread and needs synchronising"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A static `Instance` is a global variable: any class can reach it, nothing in that class's constructor reveals the dependency, and a test cannot pass in a substitute. Because there is one object for the whole process, every thread shares its state, and state also leaks from one test to the next. The other two statements are false: a singleton class can implement interfaces like any class, and `Lazy<T>` runs its factory once and returns the same object afterwards. The usual alternative is to create one instance and pass it in.",
+      "after": 4
+    },
+    {
+      "id": "design-patterns-q11",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Strategy and State have the same shape: an object holds an interface-typed field and forwards calls to it. What is the difference that matters?",
+      "options": [
+        "A strategy interface has one method, while a state interface needs at least two",
+        "State objects must be created by a factory, while strategies must be singletons",
+        "A strategy is picked from outside and stays; states replace each other as the stage changes",
+        "Strategy must be built on an abstract class, while State must be built on an interface"
+      ],
+      "answer": 2,
+      "explanation": "The difference is who changes the field and why. With Strategy the caller chooses one rule and the object keeps using it; the strategies do not know about each other. With State the object's own stage changes as things happen, and each state decides which state comes next. The number of methods, how the objects are created, and interface versus abstract class are implementation details that either pattern can do either way.",
+      "after": 10
+    },
+    {
+      "id": "design-patterns-q12",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Three wrapper classes each hold another object and forward calls to it. Wrapper 1 shows a different interface from the object it holds. Wrapper 2 shows the same interface and adds compression. Wrapper 3 shows the same interface and checks the caller's permission before forwarding. In that order, they are:",
+      "options": [
+        "Decorator, Adapter, Proxy",
+        "Adapter, Proxy, Decorator",
+        "Proxy, Decorator, Adapter",
+        "Adapter, Decorator, Proxy"
+      ],
+      "answer": 3,
+      "explanation": "An **Adapter** changes the interface so that a class fits where it otherwise would not. A **Decorator** keeps the interface and adds behaviour, such as compression, to the calls it forwards. A **Proxy** keeps the interface and controls access to the real object: permission checks, creating it late, or reaching it over a network. All three wrap and forward, so ask two questions: is the interface the same, and is the wrapper adding behaviour or guarding access?",
+      "after": 7
+    },
+    {
+      "id": "design-patterns-q13",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "`IEnumerable<int> Read(string path)` is written with `yield return`. Which statements are true? Select all that apply.",
+      "options": [
+        "Calling `Read(path)` runs none of the method body",
+        "The whole sequence is built in memory before the first item is returned",
+        "Looping over the result twice runs the method body twice",
+        "An argument check at the top of `Read` throws as soon as `Read` is called",
+        "If a `foreach` breaks after the first item, a `Console.Write` after the first `yield return` does not run in that loop"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A method with `yield return` is compiled into a cursor object. Calling it only creates that object; the body starts when the first item is requested and pauses at every `yield return` (deferred execution). Each new loop gets a fresh cursor, so the body runs again from the top, and a loop that stops early simply never resumes it. Nothing is collected up front. For the same reason a check at the top of the method does not run at the call: it runs on the first request for an item, which is a well-known surprise.",
+      "after": 9
+    },
+    {
+      "id": "design-patterns-q14",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "`Db`, `Log` and `Cache` all implement `IPrices`. `Db.Get` writes `D`. `Log.Get` writes `L` and then forwards to the object it wraps. `Cache.Get` forwards only the first time it sees a key and afterwards answers from its own dictionary, writing nothing. What does this print?",
+      "code": "IPrices p = new Log(new Cache(new Db()));\np.Get(\"tea\");\np.Get(\"tea\");\np.Get(\"milk\");\nConsole.Write(\"|\");\nIPrices q = new Cache(new Log(new Db()));\nq.Get(\"tea\");\nq.Get(\"tea\");\nq.Get(\"milk\");",
+      "options": [
+        "LDLD|LDLLD",
+        "LDLLD|LDLD",
+        "LDLDLD|LDLDLD",
+        "LDLLD|LDLLD"
+      ],
+      "answer": 1,
+      "explanation": "A call enters the outermost wrapper first. In `p` the log is outside, so all three calls write `L`; the cache below it reaches the database only for the first `tea` and for `milk`: `LDLLD`. In `q` the cache is outside, so the second `tea` is answered before the log is reached, and each of the other two calls writes `L` then `D`: `LDLD`. The same decorators in a different order give different behaviour. `LDLDLD` on both sides would mean the cache never hit.",
+      "after": 6
+    },
+    {
+      "id": "design-patterns-q15",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "class Bell {\n    public event Action<string> Rang;\n    public void Ring(string s) => Rang?.Invoke(s);\n}\nvar bell = new Bell();\nAction<string> x = s => Console.Write(\"x\" + s);\nAction<string> y = s => Console.Write(\"y\" + s);\nbell.Rang += x;\nbell.Rang += y;\nbell.Rang += x;\nbell.Ring(\"1\");\nbell.Rang -= x;\nbell.Ring(\"2\");",
+      "options": [
+        "x1y1x1y2",
+        "x1y1y2",
+        "x1y1x1x2y2",
+        "x1y1x1y2x2"
+      ],
+      "answer": 2,
+      "explanation": "An event keeps an ordered list of handlers and does not remove duplicates, so after three `+=` the list is x, y, x and the first ring prints `x1y1x1`. One `-=` removes one entry, the **last** matching one, leaving x, y: the second ring prints `x2y2`. `x1y1y2` assumes a second subscription is ignored, `x1y1x1y2` that `-=` removes every copy, and `x1y1x1y2x2` that it removes the first. Subscribing twice by accident is a real bug: the handler runs twice per event.",
+      "after": 5
+    },
+    {
+      "id": "design-patterns-q16",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code": "sealed class Config {\n    private static readonly Lazy<Config> _inst =\n        new Lazy<Config>(() => new Config());\n    public static Config Instance => _inst.Value;\n    public int Hits;\n    private Config() { Console.Write(\"made \"); }\n}\nConsole.Write(\"start \");\nConfig.Instance.Hits++;\nConfig.Instance.Hits++;\nConsole.Write(Config.Instance.Hits);",
+      "options": [
+        "made start 2",
+        "start made made made 0",
+        "start made 2",
+        "start made 1"
+      ],
+      "answer": 2,
+      "explanation": "`Lazy<T>` runs its factory the first time `Value` is read and never again. Creating the `Lazy` object itself runs nothing, so `start` is printed first; the first `Instance` then builds the one `Config` and prints `made`. Every later `Instance` returns that same object, so both increments land on one `Hits` field: 2. `made start 2` assumes the instance is created eagerly, and the other two assume that each `Instance` gives a fresh object.",
+      "after": 4
+    },
+    {
+      "id": "design-patterns-q17",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "static IEnumerable<int> Gen() {\n    Console.Write(\"a \");\n    yield return 1;\n    Console.Write(\"b \");\n    yield return 2;\n    Console.Write(\"c \");\n}\nvar seq = Gen();\nConsole.Write(\"s \");\nforeach (int x in seq) {\n    Console.Write(x + \" \");\n    break;\n}\nforeach (int x in seq) Console.Write(x + \" \");",
+      "options": [
+        "a b c s 1 1 2",
+        "s a 1 b 2 c",
+        "s a 1 b c a 1 b 2 c",
+        "s a 1 a 1 b 2 c"
+      ],
+      "answer": 3,
+      "explanation": "`Gen()` runs nothing, so `s` is printed first. The first loop starts the body: `a`, then the item 1, then `break` abandons that cursor, so `b` and `c` are never reached. The second loop gets a **new** cursor that starts from the top: `a 1 b 2 c`. `a b c s 1 1 2` assumes the method ran when it was called. `s a 1 b 2 c` assumes the second loop continues where the first stopped. `s a 1 b c a 1 b 2 c` assumes `break` lets the body run to its end.",
+      "after": 9
+    },
+    {
+      "id": "design-patterns-q18",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Each action is stored together with its inverse: the Command idea written with delegates. What does this print?",
+      "code": "int v = 1;\nvar undo = new Stack<Action>();\nvoid Run(Action act, Action inverse) {\n    act();\n    undo.Push(inverse);\n}\nRun(() => v += 4, () => v -= 4);\nRun(() => v *= 3, () => v /= 3);\nRun(() => v -= 5, () => v += 5);\nundo.Pop()();\nundo.Pop()();\nConsole.WriteLine(v);",
+      "options": [
+        "5",
+        "2",
+        "15",
+        "10"
+      ],
+      "answer": 0,
+      "explanation": "The three actions take `v` from 1 to 5, to 15, to 10. A stack returns the newest entry first, so the first undo adds 5 back (15) and the second divides by 3 (5). Undo has to run newest first, which is why a stack is used. Undoing the two **oldest** actions instead would give 10 - 4 = 6, then 6 / 3 = 2. `15` is one undo, and `10` is none.",
+      "after": 11
+    },
+    {
+      "id": "design-patterns-q19",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `Cart` so that the shipping rule can be any `IShipping` and can be swapped while the program runs. `Total` is the goods plus shipping for the given weight.",
+      "code": "interface IShipping {\n    decimal Cost(decimal kg);\n}\nclass FlatRate : IShipping {\n    public decimal Cost(decimal kg) => 5m;\n}\nclass Cart {\n    private [[1]] _shipping;\n    public Cart(IShipping s) { _shipping = s; }\n    public void Use(IShipping s) { [[2]]; }\n    public decimal Total(decimal goods,\n                         decimal kg) =>\n        goods + [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "FlatRate",
+            "IShipping",
+            "Cart"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "s = _shipping",
+            "_shipping = this",
+            "_shipping = s"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "_shipping.Cost(kg)",
+            "_shipping.Cost(goods)",
+            "FlatRate.Cost(kg)"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The field is typed as the interface so that any rule fits; typed as `FlatRate` it could not be assigned from an `IShipping`. `Use` replaces the current rule with the one passed in: `_shipping = s`. The reverse assignment changes only the parameter, and a `Cart` is not an `IShipping`. `Total` asks whichever rule is held for the cost of the **weight**; passing `goods` would price shipping by the value of the order, and `Cost` is not a static method of `FlatRate`.",
+      "after": 2
+    },
+    {
+      "id": "design-patterns-q20",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the code so that `Hall` is told whenever the door opens, opening a door nobody listens to does not crash, and outside code can subscribe but cannot raise the event.",
+      "code": "class Door {\n    public [[1]] Action<string> Opened;\n    public void Open(string who) {\n        Opened[[2]](who);\n    }\n}\nclass Hall {\n    public Hall(Door door) {\n        door.Opened [[3]] Greet;\n    }\n    private void Greet(string who) {\n        Console.WriteLine(\"Welcome \" + who);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "delegate",
+            "event",
+            "virtual"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "?.Invoke",
+            ".Invoke?",
+            "?.Raise"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "=",
+            "==",
+            "+="
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`event` in front of a delegate-typed field restricts outside code to `+=` and `-=`; only `Door` can raise it. `delegate` declares a new delegate type and `virtual` cannot be applied to a field. With no subscribers `Opened` is null, so it is raised with `?.Invoke`, which does nothing in that case. Subscribing is `+=`. A plain `=` is not allowed on an event from outside its class, and that is deliberate: it would throw away every other subscriber.",
+      "after": 5
+    },
+    {
+      "id": "design-patterns-q21",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the builder so that `q` ends up as `users?age=30&active=1`.",
+      "code": "class QueryBuilder {\n    private string _table = \"\";\n    private readonly List<string> _conds = new();\n    public QueryBuilder From(string table) {\n        _table = table;\n        return [[1]];\n    }\n    public QueryBuilder Where(string cond) {\n        [[2]];\n        return this;\n    }\n    public string Build() =>\n        _table + \"?\" + string.Join(\"&\", _conds);\n}\nstring q = new QueryBuilder().From(\"users\")\n    .Where(\"age=30\").Where(\"active=1\").[[3]]();",
+      "blanks": [
+        {
+          "options": [
+            "new QueryBuilder()",
+            "_table",
+            "this"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "_conds.Add(cond)",
+            "_table = cond",
+            "_conds = cond"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "ToString",
+            "Build",
+            "From"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Each setting method returns `this`, the same builder, so that the next call in the chain continues with everything collected so far. Returning `new QueryBuilder()` compiles but forgets the table, giving `?age=30&active=1`. `Where` must add to the list of conditions; assigning to `_table` would overwrite the table name. The chain ends with `Build()`, which produces the string. `ToString()` also compiles but returns the type name, because the class does not override it.",
+      "after": 8
+    },
+    {
+      "id": "design-patterns-q22",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the iterator. It yields the even numbers of `src` in order and ends the whole sequence at the first negative number. Example: `[2, 3, 4, -1, 6]` gives 2, 4.",
+      "code": "static IEnumerable<int> Evens(\n        IEnumerable<int> src) {\n    foreach (int x in src) {\n        if (x < 0) [[1]];\n        if (x % 2 != 0) [[2]];\n        [[3]] x;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "continue",
+            "yield break",
+            "return"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "yield break",
+            "break",
+            "continue"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "return",
+            "yield return",
+            "yield"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`yield break` ends the sequence from inside an iterator, which is what a negative number must do. A plain `return` is not allowed in an iterator method, and `continue` would merely skip the negative number and carry on to 6. An odd number is skipped with `continue`; `break` or `yield break` there would stop at 3 and lose the 4. Each surviving value is handed to the caller with `yield return x`, after which the method pauses until the next item is requested.",
+      "after": 9
+    },
+    {
+      "id": "design-patterns-q23",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`CachedRates` is a decorator: it must ask the wrapped `IRates` at most once per currency code and answer from its dictionary after that. Complete it.",
+      "code": "interface IRates {\n    decimal Get(string code);\n}\nclass CachedRates : IRates {\n    private readonly IRates _inner;\n    private readonly Dictionary<string, decimal>\n        _seen = new();\n    public CachedRates(IRates inner) {\n        _inner = inner;\n    }\n    public decimal Get(string code) {\n        if (!_seen.TryGetValue(code, out var r)) {\n            r = [[1]];\n            [[2]];\n        }\n        return r;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "Get(code)",
+            "_inner.Get(code)",
+            "_seen[code]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "_seen[r] = code",
+            "_inner.Get(code)",
+            "_seen[code] = r"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "On a miss the decorator forwards to the object it wraps, `_inner.Get(code)`, and then remembers the answer with `_seen[code] = r`. Calling `Get(code)` without `_inner` calls this same method again and recurses until the stack overflows. Reading `_seen[code]` on a miss throws, because the key is not there. If the second blank forwards again instead of storing, nothing is ever cached and the wrapped object is asked twice on every call.",
+      "after": 6
+    },
+    {
+      "id": "design-patterns-q24",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Stock` and `Display` are the classes from the lesson's template: `SetPrice` raises `Changed` when the price changes, and `Show` prints the new price. `display` already exists. Arrange the lines so that exactly one line is printed, for the price 410, and the stock ends at 415.",
+      "lines": [
+        "var stock = new Stock();",
+        "stock.Changed += display.Show;",
+        "stock.SetPrice(410m);",
+        "stock.Changed -= display.Show;",
+        "stock.SetPrice(415m);"
+      ],
+      "explanation": "A subscriber hears only what is raised while it is subscribed. So subscribe, set 410 (one line printed), unsubscribe, then set 415 in silence. Setting 415 before unsubscribing would print twice. Setting 410 before subscribing would print nothing for it. Putting 415 first would leave the stock at 410. Unsubscribing before subscribing is allowed and does nothing, but the display would then still be attached for both price changes.",
+      "after": 14
+    },
+    {
+      "id": "design-patterns-q25",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines into an iterator that yields the items of `src` up to, but not including, the first zero.",
+      "lines": [
+        "static IEnumerable<int> BeforeZero(int[] src) {",
+        "    foreach (int x in src) {",
+        "        if (x == 0) yield break;",
+        "        yield return x;",
+        "    }",
+        "}"
+      ],
+      "explanation": "Inside the loop the test must come before the `yield return`: `yield break` ends the sequence as soon as a zero is seen, so the zero itself is never handed out. With the two lines swapped the zero would be yielded first and the sequence would end one item too late. Neither line can sit outside the loop, because `x` exists only inside it.",
+      "after": 9
+    },
+    {
+      "id": "design-patterns-q26",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`LoggingNotifier` should write a line and then pass the message on to the notifier it wraps. Tap the buggy line.",
+      "code": "class LoggingNotifier : INotifier {\n    private readonly INotifier _inner;\n    public LoggingNotifier(INotifier inner) {\n        _inner = inner;\n    }\n    public void Send(string to, string msg) {\n        Console.WriteLine(\"sending to \" + to);\n        Send(to, msg);\n    }\n}",
+      "bugLine": 8,
+      "fix": "        _inner.Send(to, msg);",
+      "explanation": "A decorator must forward to the object it wraps. `Send(to, msg)` with no receiver calls this same method again, which logs and calls itself without end until the stack overflows; the wrapped notifier is never reached. `_inner.Send(to, msg)` delegates the real work. The class correctly implements `INotifier` and stores the inner notifier in its constructor.",
+      "after": 19
+    },
+    {
+      "id": "design-patterns-q27",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Get()` is called from many threads at once. It must create the `Settings` object on the first call, not earlier, and must never create more than one. Tap the buggy line.",
+      "code": "sealed class Settings {\n    private static Settings _inst;\n    static readonly object _gate = new object();\n    private Settings() { }\n    public static Settings Get() {\n        if (_inst == null) _inst = new Settings();\n        return _inst;\n    }\n}",
+      "bugLine": 6,
+      "fix": "        lock (_gate) { _inst ??= new Settings(); }",
+      "explanation": "Checking for null and then assigning is two steps. Two threads can both see `null` before either assigns, and each then creates its own `Settings`, so different callers end up with different instances. Doing the check and the creation inside `lock (_gate)` lets one thread at a time through (the `lock` statement is taught in {{concurrency}}). The idiomatic C# answer is a `static readonly Lazy<Settings>` and returning its `Value`. The private constructor and `sealed` are correct: they stop anyone else creating instances.",
+      "after": 4
+    },
+    {
+      "id": "design-patterns-q28",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "After `Dispose()` a `Dashboard` must stop reacting to price changes, so that the long-lived `Stock` no longer keeps it alive. Tap the buggy line.",
+      "code": "class Dashboard : IDisposable {\n    private readonly Stock _feed;\n    public Dashboard(Stock feed) {\n        _feed = feed;\n        _feed.Changed += OnTick;\n    }\n    private void OnTick(object s, PriceArgs e) {\n        Console.WriteLine(e.Price);\n    }\n    public void Dispose() {\n        _feed.Changed -= (s, e) => OnTick(s, e);\n    }\n}",
+      "bugLine": 11,
+      "fix": "        _feed.Changed -= OnTick;",
+      "explanation": "`-=` removes a handler that is equal to the one it is given. The lambda is a brand-new delegate that merely calls `OnTick`; it is not the handler that was added, so nothing is removed and no error is reported. The dashboard keeps printing, and the stock's event still references it, so it can never be garbage collected (its memory is never reclaimed, see {{memory-model}}). Unsubscribing with the same method, `_feed.Changed -= OnTick;`, removes it. The subscription in the constructor is correct.",
+      "after": 14
+    },
+    {
+      "id": "design-patterns-q29",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Your code depends on `ILogger`, which declares `void Log(string m)`. The vendor class `VendorLog` has `void Write(int level, string text)` and cannot be edited. Which class is a correct adapter?",
+      "optionsAreCode": true,
+      "options": [
+        "class LogAdapter : VendorLog {\n    public void Log(string m) => Write(1, m);\n}",
+        "class LogAdapter : ILogger {\n    private readonly ILogger _v;\n    public LogAdapter(ILogger v) { _v = v; }\n    public void Log(string m) => _v.Log(m);\n}",
+        "class LogAdapter : ILogger {\n    private readonly VendorLog _v;\n    public LogAdapter(VendorLog v) { _v = v; }\n    public void Log(string m) => _v.Write(1, m);\n}",
+        "class LogAdapter : ILogger {\n    private readonly VendorLog _v;\n    public LogAdapter(VendorLog v) { _v = v; }\n    public void Write(int level, string text) =>\n        _v.Write(level, text);\n}"
+      ],
+      "answer": 2,
+      "explanation": "An adapter implements the interface **your** code expects and holds the foreign object, translating `Log(m)` into `Write(1, m)`. The version that inherits from `VendorLog` has a `Log` method but does not implement `ILogger`, so it cannot be passed where an `ILogger` is required. The version that wraps another `ILogger` adapts nothing; it only forwards, and the vendor class is still unusable. The last version declares `ILogger` but never supplies `Log`, so it does not compile.",
+      "after": 7
+    },
+    {
+      "id": "design-patterns-q30",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Changed` is declared as `event EventHandler<PriceArgs> Changed;`. Which `Raise` is safe both when nobody has subscribed and when another thread removes the last subscriber while `Raise` is running?",
+      "optionsAreCode": true,
+      "options": [
+        "void Raise(PriceArgs e) {\n    Changed?.Invoke(this, e);\n}",
+        "void Raise(PriceArgs e) {\n    if (Changed != null) Changed(this, e);\n}",
+        "void Raise(PriceArgs e) {\n    var h = Changed;\n    h(this, e);\n}",
+        "void Raise(PriceArgs e) {\n    Changed.Invoke(this, e);\n}"
+      ],
+      "answer": 0,
+      "explanation": "`Changed?.Invoke(...)` reads the event once, and then either calls what it read or does nothing if that was null, so no other thread can slip in between the test and the call. The explicit `if (Changed != null) Changed(...)` reads the event twice: the last subscriber can be removed after the test and before the call, and the call then throws. Copying to a local is the right first step, but calling it with no null test throws whenever there are no subscribers, as does calling `Changed.Invoke` directly.",
+      "after": 15
+    },
+    {
+      "id": "design-patterns-c01",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A 40-line class works, and nothing in it varies or is expected to. A teammate wants to rewrite it with a Factory, a Strategy and an Observer, \"so that it follows best practice\". What is the sound reply?",
+      "options": [
+        "Do it: the more patterns a class contains, the easier it is to extend",
+        "Leave it: a pattern earns its extra types only when its problem is present",
+        "Do the Factory only: every class should be created through a factory",
+        "Leave it: patterns are libraries, and three new dependencies are a risk"
+      ],
+      "answer": 1,
+      "explanation": "A pattern is a named arrangement of classes that solves a problem which keeps coming back; it is not a goal. Each one adds types and one more jump from a call to the code that runs, and that cost buys something only when the problem is really there. Here nothing varies, so there is nothing to put behind an interface. Patterns are not libraries either: nothing is installed, they are ways of arranging your own classes."
+    },
+    {
+      "id": "design-patterns-c02",
+      "after": 11,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A command sets a thermostat to `_target`, and `Undo` is meant to reverse that. Trace its two methods exactly as they are written here. `Temp` is 20 and `_target` is 25. What is `Temp` after `Execute()` followed by `Undo()`?",
+      "code": "public void Execute() {\n    _t.Temp = _target;\n    _before = _t.Temp;\n}\npublic void Undo() {\n    _t.Temp = _before;\n}",
+      "options": [
+        "20",
+        "0",
+        "25",
+        "45"
+      ],
+      "answer": 2,
+      "explanation": "`Execute` overwrites `Temp` with 25 first and only then copies `Temp` into `_before`, so the value it remembers is 25, the new one. `Undo` puts 25 back, and nothing is undone. A command has to save the value it replaces **before** replacing it: with the two lines of `Execute` the other way round, `_before` is 20 and `Undo` restores 20. `_before` is not left at 0, because `Execute` did assign it."
+    },
+    {
+      "id": "design-patterns-c03",
+      "after": 12,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Two needs. (1) When an order is placed, the checkout announces it, and billing, stock and email each react. (2) \"Refund order 17\" is kept in a queue and carried out tonight. Which pattern is each?",
+      "options": [
+        "(1) is Command, (2) is Observer",
+        "(1) is Observer, (2) is Observer",
+        "(1) is Command, (2) is Command",
+        "(1) is Observer, (2) is Command"
+      ],
+      "answer": 3,
+      "explanation": "Observer announces that something **happened** to whoever is listening, and the source does not know the listeners: that is the order-placed notice. Command is a request for something **to be done**, wrapped as an object so that it can be stored, queued or undone: that is the refund waiting in its queue. The refund is not an announcement, since it is an instruction with one job. The notice is not a stored action, since nobody queues or undoes it."
+    },
+    {
+      "id": "design-patterns-c04",
+      "after": 13,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A 50 GB log file must be offered to callers one line at a time in a `foreach`, without loading all of it into memory and without showing how it is read. Which pattern fits?",
+      "options": [
+        "Iterator",
+        "Builder",
+        "Decorator",
+        "Factory"
+      ],
+      "answer": 0,
+      "explanation": "Handing out items one at a time, produced only when asked for, while hiding the storage, is **Iterator**: in C#, a method that returns `IEnumerable<string>` and uses `yield return`. Builder assembles one complicated object over several calls; it does not walk a sequence. Decorator wraps an object to add behaviour to its calls, and Factory decides which class to create."
+    },
+    {
+      "id": "design-patterns-c05",
+      "after": 13,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "The whole program must share one `PriceCache`, and the classes that use it must be testable with a fake cache. Which arrangement gives both?",
+      "options": [
+        "A static `PriceCache.Instance` property backed by `Lazy<T>`",
+        "Each class that needs the cache creates its own with `new`",
+        "One instance made at startup, passed to constructors as `IPriceCache`",
+        "A static class `PriceCache` in which every field is static"
+      ],
+      "answer": 2,
+      "explanation": "One instance created at startup and handed to every constructor is still a single shared object, and a test can hand in a fake instead. A static `Instance` built with `Lazy<T>` is safely created once, but it is a hidden global: classes reach it directly and a test cannot swap it. Creating one per class gives many caches, not one. A static class has the same hidden-global problem."
+    },
+    {
+      "id": "design-patterns-c06",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Three handlers are subscribed to an event in this order: `Log`, `Mail`, `Audit`. When the event is raised, `Mail` throws an exception that no handler catches. Which handlers run?",
+      "options": [
+        "All three run; the exception is reported afterwards",
+        "`Log` and `Audit` run; the failing `Mail` is skipped",
+        "`Log` runs, `Mail` starts and throws; `Audit` is never called",
+        "None: an event with a failing handler cannot be raised"
+      ],
+      "answer": 2,
+      "explanation": "Raising an event calls the handlers one after another, in subscription order, on the caller's thread. `Log` runs, `Mail` starts and throws, and the exception travels straight back to the code that raised the event, so `Audit` is never called. Nothing collects exceptions and carries on, and nothing knows in advance that `Mail` will fail. This is why one faulty or slow subscriber can spoil an event for the ones behind it."
+    },
+    {
+      "id": "design-patterns-c07",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`var desk = new TicketDesk(12m);` What does `desk.Sell(new MatineePrice(), 2)` return?",
+      "code": "public class MatineePrice : IPricing {\n    public decimal Price(decimal list) =>\n        Math.Max(0m, list - 3m);\n}\npublic class TicketDesk {\n    private readonly decimal _list;\n    public TicketDesk(decimal listPrice) {\n        _list = listPrice;\n    }\n    public decimal Sell(IPricing rule,\n                        int seats) =>\n        rule.Price(_list) * seats;\n}",
+      "options": [
+        "24",
+        "21",
+        "9",
+        "18"
+      ],
+      "answer": 3,
+      "explanation": "`Sell` asks the rule it was handed for the price of one seat and multiplies by the number of seats: (12 - 3) * 2 = 18. 21 takes the 3 off once for the whole sale, but the rule prices a single seat. 24 ignores the rule, and 9 forgets the seats. `Sell` has no `if` on the kind of customer; a different rule object gives a different total with the same code."
+    },
+    {
+      "id": "design-patterns-c08",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "This is an adapter's `Send`; `_acme` is the vendor object. The application calls `Send(\"555-01-42\", \"hi\")`, and the vendor's `Push` returns 7. What reaches the vendor, and what does the application see?",
+      "code": "public void Send(string phone, string text) {\n    string number = phone.Replace(\"-\", \"\");\n    int code = _acme.Push(number, text);\n    if (code != 0) {\n        throw new InvalidOperationException(\n            $\"ACME error {code}\");\n    }\n}",
+      "options": [
+        "`Push` gets `555-01-42`; the application gets an exception",
+        "`Push` gets `5550142`; the application gets an exception",
+        "`Push` gets `5550142`; the application gets the value 7",
+        "`Push` gets `5550142`; the application sees nothing wrong"
+      ],
+      "answer": 1,
+      "explanation": "The adapter translates in both directions. On the way in it strips the dashes, so the vendor receives `5550142`. On the way out it turns the vendor's error code into what the application expects, an exception. `Send` returns `void`, so the 7 cannot be handed back, and ignoring it would hide a failed send. The vendor's number format and error codes stay inside this one class."
+    },
+    {
+      "id": "design-patterns-c09",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An undo history keeps two stacks. `Run` executes a command, pushes it on the done stack and clears the undone stack. `Undo` reverses the newest done command and moves it to the undone stack. `Redo` re-executes the newest undone command and moves it back. Each command appends its text to the document. After `Run a`, `Run b`, `Undo`, `Run c`, `Redo`, what is the document?",
+      "options": [
+        "`acb`",
+        "`ac`",
+        "`abc`",
+        "`ab`"
+      ],
+      "answer": 1,
+      "explanation": "The document goes `a`, `ab`, back to `a` after the undo, then `ac`. `Run c` cleared the undone stack, so the final `Redo` finds nothing to do and the document stays `ac`. `acb` is what you get if the stack is not cleared: the old `b` is replayed on top of text it was never written for. That is why a new action after an undo discards everything that could have been redone."
+    },
+    {
+      "id": "design-patterns-c10",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`LoggingNotifier.Send` prints `sending to ...`, forwards to the notifier it wraps, then prints `sent`. `RetryNotifier.Send` calls the notifier it wraps again whenever it throws, up to 3 tries. `flaky` throws on its first call and works after that. How many `sending to` lines does one `Send` on `new RetryNotifier(new LoggingNotifier(flaky), 3)` print?",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ],
+      "answer": 2,
+      "explanation": "Retry is the outer wrapper, so every attempt passes through the logger underneath it. Attempt 1 prints `sending to` and then `flaky` throws; attempt 2 prints it again and succeeds: 2 lines, and one `sent`. With the wrappers the other way round, `new LoggingNotifier(new RetryNotifier(flaky, 3))`, the logger is entered once and both attempts happen inside it, giving 1 line. 3 would need two failures."
+    }
+  ]
+}

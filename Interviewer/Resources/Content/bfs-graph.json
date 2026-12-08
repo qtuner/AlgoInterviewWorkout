@@ -1,0 +1,1139 @@
+{
+  "id": "bfs-graph",
+  "title": "BFS on Graphs",
+  "tagline": "Explore a graph in rings of increasing distance with a queue: the first time you reach a node is by a shortest path, in O(V + E).",
+  "lesson": {
+    "idea": "**Breadth-first search (BFS)** explores a graph (nodes joined by edges) in rings: first the start node, then everything one edge away, then everything two edges away. A **queue** (first in, first out) gives that order for free, because nodes are taken out in the order they were put in.\n\nThe invariant (the fact that stays true after every step): nodes leave the queue in non-decreasing distance from the start, where distance is the number of edges. So the first time a node is reached, it has been reached by a path with the fewest possible edges. That is the one thing BFS gives you that depth-first search ({{dfs-graph}}) does not. Every node and every edge is handled once, so the cost is O(V + E) for V nodes and E edges.\n\nMark a node visited **when you enqueue it**, not when you dequeue it. Between those two moments the node sits in the queue, and if it is still unmarked every other neighbour processed meanwhile will enqueue it again. Duplicates waste time and memory and corrupt anything you count per level.\n\nTo know the distance, either process the queue one level at a time (snapshot `q.Count`, loop that many times, then add one to the distance) or store a distance per node. The graph does not have to exist in memory: in puzzles such as turning one word into another by changing one letter per step (Word Ladder, the last worked problem of this lesson), or opening a combination lock one wheel turn at a time, a node is a string and its neighbours are generated on the fly.",
+    "deepDive": [
+      {
+        "title": "What a graph is, and what BFS finds",
+        "blocks": [
+          {
+            "text": "A **graph** is a set of **nodes** (also called vertices) joined by **edges**. Rooms and doors, people and friendships, web pages and links are all graphs. Two nodes that share an edge are **neighbours**. A **path** is a chain of edges from one node to another, and its length is the number of edges on it."
+          },
+          {
+            "figure": "0 --- 1 --- 2\n|           |\n3 --- 4 --- 5"
+          },
+          {
+            "text": "From 0 to 5 there are two paths: 0, 1, 2, 5 and 0, 3, 4, 5, both of length 3. The **distance** between two nodes is the length of the shortest path between them.\n\n**Breadth-first search (BFS)** walks the graph outward from a start node and reaches every node by a shortest path. That is the reason to choose it: any question that says fewest steps, minimum moves or nearest, where every step costs the same, is a BFS. A graph where every edge counts as 1 is called **unweighted**."
+          }
+        ]
+      },
+      {
+        "title": "From edge list to adjacency list",
+        "blocks": [
+          {
+            "text": "The input is usually a node count `n` and an **edge list**, an array of pairs. Walking needs the opposite view, \"who are the neighbours of node u?\", so the first step is to build an **adjacency list**: one list of neighbours per node."
+          },
+          {
+            "code": "int n = 6;\nint[][] edges = {\n    new[] {0, 1}, new[] {1, 2}, new[] {0, 3},\n    new[] {3, 4}, new[] {4, 5}, new[] {2, 5} };\n\nvar g = new List<int>[n];\nfor (int i = 0; i < n; i++) {\n    g[i] = new List<int>();\n}\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}"
+          },
+          {
+            "figure": "g[0]: 1, 3      g[3]: 0, 4\ng[1]: 0, 2      g[4]: 3, 5\ng[2]: 1, 5      g[5]: 4, 2"
+          },
+          {
+            "text": "These edges are **undirected** (usable both ways), so each one is added to both ends' lists. For one-way (**directed**) edges keep only the first `Add`. The first loop matters: `new List<int>[n]` is an array of nulls until you fill it."
+          }
+        ]
+      },
+      {
+        "title": "Rings and a queue",
+        "blocks": [
+          {
+            "text": "Picture the start node dropped into water. BFS handles the start, then every node one edge away, then every node two edges away, like rings spreading out:"
+          },
+          {
+            "figure": "distance 0:   0\ndistance 1:   1  3\ndistance 2:   2  4\ndistance 3:   5"
+          },
+          {
+            "text": "A **queue** produces that order with no extra effort. It is first in, first out: the node that has waited longest is handled next. So the neighbours found first are also expanded first, and nothing from ring 2 can jump ahead of ring 1."
+          },
+          {
+            "code": "var q = new Queue<int>();\nq.Enqueue(7);\nq.Enqueue(9);\nint front = q.Peek();     // 7, still queued\nint a = q.Dequeue();      // 7\nint b = q.Dequeue();      // 9\nint left = q.Count;       // 0"
+          },
+          {
+            "text": "`Enqueue` adds at the back, `Dequeue` removes from the front, `Peek` looks at the front. `Dequeue` and `Peek` throw on an empty queue, so every BFS loops on `q.Count > 0`."
+          }
+        ]
+      },
+      {
+        "title": "BFS step by step",
+        "blocks": [
+          {
+            "code": "var seen = new bool[n];\nvar q = new Queue<int>();\nq.Enqueue(0);\nseen[0] = true;\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true;\n        q.Enqueue(v);\n    }\n}"
+          },
+          {
+            "text": "`seen` is the **visited set**: one flag per node saying \"already in the queue or already handled\". Here is every step on the graph above. The front of the queue is on the left."
+          },
+          {
+            "figure": "                     queue   seen\nstart                [0]     {0}\ntake 0, add 1 3      [1, 3]  {0,1,3}\ntake 1, add 2        [3, 2]  {0,1,2,3}\ntake 3, add 4        [2, 4]  {0,1,2,3,4}\ntake 2, add 5        [4, 5]  all six\ntake 4, add nothing  [5]     all six\ntake 5, add nothing  []      all six"
+          },
+          {
+            "text": "Nodes left the queue in the order 0, 1, 3, 2, 4, 5: ring by ring. When 1 was taken, its neighbour 0 was skipped because it was already seen. Without `seen` the walk would bounce between 0 and 1 forever.\n\nA tree ({{bfs-tree}}) needs no visited set, because you only move from parent to child and each node has one parent, so there is one way in. A graph edge can be walked back, and a loop like the ring above gives two ways in to node 5."
+          }
+        ]
+      },
+      {
+        "title": "Why the first arrival is the shortest",
+        "blocks": [
+          {
+            "text": "Everything at distance 1 enters the queue while the start is being handled. Nodes at distance 2 can only be added while a distance 1 node is being handled, so they all sit behind the distance 1 nodes. The same holds for every later ring. So nodes leave the queue **in order of distance**.\n\nNow take a node at true distance d. One of its neighbours is at distance d - 1, and that neighbour is handled before anything farther out, so the node is added then, by a path of d edges. It cannot be added earlier: a node handled earlier is closer than d - 1 and cannot be its neighbour, or its distance would be less than d.\n\nDepth-first search (DFS, the other standard walk, taught in {{dfs-graph}}) has no such guarantee. It follows the first neighbour as far as it goes. From 0 on this graph it walks 0, 1, 2, 5, 4, 3 and reaches node 3 after five edges, although 3 is next door. DFS answers \"is there a path\". BFS answers \"what is the shortest path\"."
+          }
+        ]
+      },
+      {
+        "title": "Mark when you enqueue, not later",
+        "blocks": [
+          {
+            "text": "In the code, `seen[v] = true` sits next to `q.Enqueue(v)`. A common mistake is to mark a node only when it is dequeued. Between those two moments the node is waiting in the queue, still unmarked, and every other neighbour that is handled meanwhile adds it again:"
+          },
+          {
+            "figure": "marking at dequeue (wrong)\ntake 2, add 5        [4, 5]\ntake 4, add 5 again  [5, 5]\ntake 5               [5]\ntake 5 again         []"
+          },
+          {
+            "text": "Node 5 has two neighbours in the previous ring, so it is queued twice. In general a node is queued again by every neighbour that is handled while it waits. Each copy is then handled in its turn and queues **its** unmarked neighbours again, so the copies multiply from ring to ring. On an open 10 by 10 grid this loop makes 184,755 enqueues for 100 cells: one for every shortest path to each cell. The queue no longer fits in O(V), and anything you count per ring is wrong.\n\nAdding `if (seen[u]) continue;` right after the dequeue stops the multiplying, but a node can still be queued once per neighbour. The queue then holds up to E entries, and `q.Count` is no longer the size of a ring.\n\nMarking at enqueue gives the rule that makes BFS linear: **each node enters the queue at most once**. Mark the start node the same way."
+          }
+        ]
+      },
+      {
+        "title": "Measuring the distance",
+        "blocks": [
+          {
+            "text": "The loop above visits in the right order but does not say how far each node is. There are two standard ways to find out.\n\n**Level by level.** At the top of the `while`, the queue holds exactly one ring. Save `int size = q.Count`, dequeue exactly `size` nodes, then add 1 to a counter. Use the saved `size`, not `q.Count`, because the queue grows while you work through the ring. This is the lesson's template. Searching for node 5:"
+          },
+          {
+            "figure": "dist 0   size 1   ring [0]\ndist 1   size 2   ring [1, 3]\ndist 2   size 2   ring [2, 4]\ndist 3   size 1   ring [5]   found: 3"
+          },
+          {
+            "text": "**A distance per node.** Keep `int[] dist` filled with -1 and set `dist[v] = dist[u] + 1` when `v` is enqueued. The array doubles as the visited set, since -1 means not seen yet:"
+          },
+          {
+            "figure": "node      0   1   2   3   4   5\nstart     0  -1  -1  -1  -1  -1\ntake 0    0   1  -1   1  -1  -1\ntake 1    0   1   2   1  -1  -1\ntake 3    0   1   2   1   2  -1\ntake 2    0   1   2   1   2   3"
+          },
+          {
+            "text": "A node that still holds -1 at the end cannot be reached from the start."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: recovering the route",
+        "blocks": [
+          {
+            "text": "To return the path itself and not just its length, remember who discovered each node. When `v` is enqueued from `u`, store `parent[v] = u`. On our graph, with 0 as its own parent:"
+          },
+          {
+            "figure": "node     0  1  2  3  4  5\nparent   0  0  1  0  3  2\n\nwalk back from 5:  5, 2, 1, 0\nreversed:          0, 1, 2, 5"
+          },
+          {
+            "text": "Start at the target, follow parents until you reach the start, then reverse the list. Each node gets its parent once, at enqueue time, and that parent lies on a shortest path, so the route is a shortest one. Storing a whole path inside every queue entry also works, but it copies up to V nodes per entry."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: states instead of nodes",
+        "blocks": [
+          {
+            "text": "Often there is no graph in the input at all. A **state** (a number, a string, a lock combination) plays the node, and a legal move plays the edge. You generate neighbours when you need them. Example: start at 1, a move either adds 1 or doubles. What is the fewest moves to reach `target` (from 1 to 1,000,000)?"
+          },
+          {
+            "code": "int MinMoves(int target) {\n    var seen = new HashSet<int> { 1 };\n    var q = new Queue<int>();\n    q.Enqueue(1);\n    int steps = 0;\n    while (q.Count > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            int x = q.Dequeue();\n            if (x == target) return steps;\n            foreach (int nx in\n                     new[] { x + 1, x * 2 }) {\n                if (nx > target) continue;\n                if (seen.Add(nx)) q.Enqueue(nx);\n            }\n        }\n        steps++;\n    }\n    return -1;\n}"
+          },
+          {
+            "figure": "target = 10\nsteps 0   ring [1]\nsteps 1   ring [2]\nsteps 2   ring [3, 4]\nsteps 3   ring [6, 5, 8]\nsteps 4   ring [7, 10, 9]   found: 4"
+          },
+          {
+            "text": "The states are not `0..n-1`, so the visited set is a `HashSet<int>`. `seen.Add` returns `false` when the value is already there, which tests and marks in one call. It matters at once: from 1, both moves give 2, and the second is dropped. Skipping values above `target` keeps the search finite, since no move goes down. The answer 4 is the route 1, 2, 4, 5, 10."
+          }
+        ]
+      },
+      {
+        "title": "When edges have weights: Dijkstra",
+        "blocks": [
+          {
+            "text": "So far every edge counted as 1. In a **weighted graph** each edge carries a number, its **weight**: the minutes on a road, the price of a flight, the delay on a network link. The length of a path is now the **sum of its weights**, and the shortest path is the one with the smallest sum, however many edges it has."
+          },
+          {
+            "figure": "(0)--7--(1)--6--(4)\n |      /|      /\n 2    3  1    2\n |  /    |  /\n(2)--8--(3)\n\nnode numbers in brackets,\nweights on the edges"
+          },
+          {
+            "text": "Plain BFS gets this graph wrong. It reaches node 1 over the single edge from 0, at cost 7, but the route 0, 2, 1 costs 2 + 3 = 5. Node 4 is worse: the fewest edges is 0, 1, 4 at cost 13, while the cheapest route, 0, 2, 1, 3, 4, uses four edges and costs 8. The proof that the first arrival is the shortest needed every step to cost the same.\n\n**Dijkstra's algorithm** (named after its inventor, pronounced \"dike-stra\") fixes the order of the walk. Keep `dist[v]`, the cheapest total found so far from the start to each node: 0 for the start, infinity for the rest. Then repeat: take the node with the **smallest** `dist` that has not been handled yet, and handle it. Taking it **settles** it: its distance is final. \"Smallest next\" is the job of a min-heap (the {{heap}} lesson), which replaces the queue.\n\nHandling a node `u` means looking at every edge from `u` to a neighbour `v` with weight `w` and asking whether going through `u` beats what `v` has now. If `dist[u] + w < dist[v]`, lower `dist[v]` to that sum. This test-and-lower step is called **relaxing** the edge.\n\nThe adjacency list now holds pairs: `g[u]` is a list of `(to, w)` tuples. An undirected edge between `a` and `b` with weight `w` is stored twice, as `g[a].Add((b, w))` and `g[b].Add((a, w))`."
+          },
+          {
+            "code": "int[] Dijkstra(List<(int to, int w)>[] g,\n               int src) {\n    int n = g.Length;\n    var dist = new int[n];\n    Array.Fill(dist, int.MaxValue);\n    dist[src] = 0;\n    var pq = new PriorityQueue<int, int>();\n    pq.Enqueue(src, 0);\n    while (pq.TryDequeue(out int u, out int d)) {\n        if (d > dist[u]) continue;\n        foreach (var (v, w) in g[u]) {\n            if (d + w < dist[v]) {\n                dist[v] = d + w;\n                pq.Enqueue(v, dist[v]);\n            }\n        }\n    }\n    return dist;\n}"
+          },
+          {
+            "text": "Each heap entry is a node (the element) with a distance (the priority). `TryDequeue` returns `false` when the heap is empty; otherwise it hands back the node `u` with the smallest priority and that priority `d`. `int.MaxValue` plays infinity: a node that still holds it at the end cannot be reached.\n\nWhen `dist[v]` drops, the entry for `v` that is already in the heap ought to move up. Textbooks call that **decrease-key**, and `PriorityQueue` has no such call: it cannot change the priority of an entry it already holds. So the code uses **lazy deletion**. It enqueues a second entry for `v` with the better distance and leaves the old one in.\n\nThe old one surfaces later with a `d` larger than `dist[u]`: it is **stale**, and the first line of the loop skips it. The test must be `>`: a fresh entry has `d == dist[u]`, and `>=` would skip those too.\n\nHere is every pass of the loop on the graph above, starting from node 0. Entries are written (node, distance), and \"-\" means infinity."
+          },
+          {
+            "figure": "pop     relaxed           dist 0..4\nstart                     0  -  -  -  -\n(0,0)   1 to 7, 2 to 2    0  7  2  -  -\n(2,2)   1 to 5, 3 to 10   0  5  2 10  -\n(1,5)   3 to 6, 4 to 11   0  5  2  6 11\n(3,6)   4 to 8            0  5  2  6  8\n(1,7)   stale: 7 > 5      0  5  2  6  8\n(4,8)   nothing better    0  5  2  6  8\n(3,10)  stale: 10 > 6     0  5  2  6  8\n(4,11)  stale: 11 > 8     0  5  2  6  8"
+          },
+          {
+            "text": "Node 1 was first priced at 7 over the direct edge, then lowered to 5 when node 2 was handled. From then on the heap held two entries for node 1. Its contents after each pop, smallest first:"
+          },
+          {
+            "figure": "start    (0,0)\n(0,0)    (2,2) (1,7)\n(2,2)    (1,5) (1,7) (3,10)\n(1,5)    (3,6) (1,7) (3,10) (4,11)\n(3,6)    (1,7) (4,8) (3,10) (4,11)\n(1,7)    (4,8) (3,10) (4,11)\n(4,8)    (3,10) (4,11)\n(3,10)   (4,11)\n(4,11)   empty"
+          },
+          {
+            "text": "(1,5) came out first and did the work. (1,7) came out two passes later, failed `7 > 5` and was dropped. Eight entries were enqueued for five nodes, and three of them were stale. Each node was handled exactly once, in order of distance: 0, 2, 1, 3, 4. The result is `dist` = 0, 5, 2, 6, 8."
+          }
+        ]
+      },
+      {
+        "title": "Dijkstra: why it works, cost, limits",
+        "blocks": [
+          {
+            "text": "Why is the node that comes out of the heap final? Every other entry in the heap is at least as far from the start, and no weight is negative. Any other route to this node would have to leave the settled nodes through one of those entries and then add more edges, so it cannot be shorter. This is the BFS argument again, with \"ring\" replaced by \"smallest total so far\".\n\nThe cost is **O((V + E) log V)**. Each node is handled once, because every later entry for it is stale. Handling a node scans its edge list once, so each edge is relaxed at most once per direction, and a relaxation enqueues at most one entry. The heap therefore sees at most 2E + 1 entries for an undirected graph, and each enqueue or dequeue costs O(log E). E is at most V^2, so log E is at most 2 log V, which is why the bound is written with log V. Many people say O(E log V). Memory is O(V + E).\n\nTo return the route as well, set `parent[v] = u` at every successful relaxation and walk back from the target, as in the route pattern above.\n\n**Negative weights break it.** The argument needs every extra edge to add zero or more. Take one-way edges 0 to 1 costing 2, 0 to 2 costing 5, and 2 to 1 costing -4. Node 1 leaves the heap first, at distance 2, and counts as settled. But 0, 2, 1 costs 5 - 4 = 1. A version that marks nodes as finished returns 2, which is wrong.\n\nThe lazy code above does lower `dist[1]` to 1 and then handles node 1 a second time, along with everything reached through it. So \"each node once\" no longer holds, the time bound is gone, and a cycle whose weights add up to less than zero keeps it looping forever. Ask whether weights can be negative before you choose.\n\nTwo relatives, so the names are not a surprise. **Bellman-Ford** is the shortest-path algorithm for graphs that do have negative weights: it relaxes every edge, V - 1 times over, with no heap, in O(V * E). **0-1 BFS** is for graphs where every weight is 0 or 1: a queue that accepts items at both ends replaces the heap, a neighbour reached over a 0 edge goes in at the front and one reached over a 1 edge at the back, and the cost stays O(V + E).\n\n**When the answer is still plain BFS.** Dijkstra is needed only when edges cost different amounts. If every edge costs the same (one hop, one move, a fixed fee per edge), the first arrival is already the cheapest: use the queue, and multiply the edge count by the fee if you must. Dijkstra would return the same numbers with more code and an extra log factor. Read what is being minimised: \"fewest stops\" is BFS even on a map that also lists distances."
+          }
+        ]
+      },
+      {
+        "title": "When to use it, and what it costs",
+        "blocks": [
+          {
+            "bullets": [
+              "Fewest steps, minimum moves, shortest transformation, every move costing the same: BFS.",
+              "Distance to the nearest of several starts: enqueue all of them first, each at distance 0.",
+              "Any path will do, every path is wanted, or you need to find a cycle in a directed graph: DFS ({{dfs-graph}}) is simpler.",
+              "Edges with different costs, none negative: Dijkstra's algorithm, from the two sections above. BFS counts edges, not total cost.",
+              "A grid of cells: the same idea with cells as nodes, taught in {{bfs-matrix}}."
+            ]
+          },
+          {
+            "figure": "Enqueue, Dequeue, Peek  O(1)\nbuild adjacency list    O(V + E)\nBFS time                O(V + E)\nseen plus queue         O(V)\nDijkstra time           O((V + E) log V)"
+          },
+          {
+            "text": "V is the number of nodes and E the number of edges. Each node is enqueued once, so there are at most V dequeues, and each dequeue scans that node's list once. All the lists together hold 2E entries for an undirected graph. For a state graph, replace V by the number of reachable states and E by states times moves per state."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "'Fewest moves', 'minimum number of steps', 'shortest transformation', where every move costs the same.",
+      "Nearest something: the distance from every node to the closest of several sources (seed them all at distance 0).",
+      "States and moves instead of nodes and edges: lock combinations, words differing by one letter, gene strings.",
+      "Anything asked level by level: who is within k hops, how many rounds until everything is reached.",
+      "Can the nodes be split into two groups with every edge crossing between them (bipartite check by 2-colouring).",
+      "You need the actual shortest route, not just its length: record each node's parent when it is enqueued."
+    ],
+    "notWhen": [
+      "If edges have different costs (called weights; none negative), use Dijkstra's algorithm: the same loop with a `PriorityQueue` ({{heap}}) in place of the queue, so that the node taken out next is the one with the smallest total cost so far. BFS minimises the number of edges, not the total weight.",
+      "If any path will do, or you must explore exhaustively (all paths, cycle detection in a directed graph), use DFS ({{dfs-graph}}): it is simpler and tracks the current path.",
+      "If the graph is a grid of cells, the idea is the same but use the grid BFS template of {{bfs-matrix}}, with a directions array and bounds checks.",
+      "If the search space is huge and both the start and the target are known, bidirectional BFS helps: run one BFS from each end, always advance the smaller ring, and stop when the two meet. Two rings of half the radius hold far fewer states than one full ring."
+    ],
+    "template": "int Shortest(List<int>[] g, int src, int dst) {\n    var seen = new bool[g.Length];\n    var q = new Queue<int>();\n    q.Enqueue(src);\n    seen[src] = true;\n    int dist = 0;\n    while (q.Count > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            int u = q.Dequeue();\n            if (u == dst) return dist;\n            foreach (int v in g[u]) {\n                if (seen[v]) continue;\n                seen[v] = true;\n                q.Enqueue(v);\n            }\n        }\n        dist++;\n    }\n    return -1;\n}",
+    "templateNotes": [
+      "`seen[src] = true` goes with the first `Enqueue`, and `seen[v] = true` with every later one: a node is marked the moment it enters the queue.",
+      "`int size = q.Count` is a snapshot of the current level. The inner `for` must use `size`, not `q.Count`, because the queue grows while the level is processed.",
+      "`dist++` runs once per finished level, so inside the `for` loop `dist` is the distance of the node being dequeued.",
+      "Checking `u == dst` at dequeue handles `src == dst` with no special case: it returns 0.",
+      "Falling out of the `while` means the queue emptied without meeting `dst`: it is unreachable, so return -1.",
+      "For implicit graphs (states and moves that are generated when needed, not stored) replace `g[u]` with code that generates neighbours, and `bool[] seen` with a `HashSet<string>`."
+    ],
+    "walkthrough": "Use `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0, 3]`, `g[3] = [1, 2, 4]`, `g[4] = [3]`, with `src = 0` and `dst = 4`.\n\nLevel 0: the queue is `[0]`, so `size = 1`. Dequeue 0; it is not 4; enqueue and mark 1 and 2. `dist` becomes 1.\n\nLevel 1: the queue is `[1, 2]`, so `size = 2`. Dequeue 1 and enqueue 3. Dequeue 2: its neighbour 3 is already marked, so it is **not** enqueued again. `dist` becomes 2.\n\nLevel 2: the queue is `[3]`. Dequeue 3 and enqueue 4. `dist` becomes 3.\n\nLevel 3: dequeue 4, which equals `dst`, so return 3.",
+    "time": "O(V + E)",
+    "space": "O(V)",
+    "complexityWhy": "Marking at enqueue means each node enters the queue at most once, so there are at most V dequeues, and each dequeue scans one adjacency list: every list is read once, O(V + E) in total. `seen` and the queue each hold at most V entries. For an implicit graph, replace E with (number of states) times (cost of generating one state's neighbours); with string states that cost includes building and hashing each candidate string.",
+    "pitfalls": [
+      "Marking at dequeue instead of enqueue: a node waiting in the queue is enqueued again by every neighbour handled meanwhile, and each copy is expanded again, so duplicates multiply ring after ring. Level sizes and counts become wrong.",
+      "Writing `i < q.Count` in the level loop: the count changes as children are enqueued, so levels blur together and distances come out too small.",
+      "Forgetting to mark the start node, so a neighbour enqueues it again.",
+      "Using BFS on weighted edges (edges with different costs): the path with the fewest edges is not necessarily the cheapest.",
+      "Returning the level counter off by one: decide whether you count nodes on the path (as the Word Ladder worked problem asks) or edges (hops) and trace a two-node example.",
+      "In the bipartite check, starting from node 0 only: the graph can be disconnected, so every uncoloured node must start its own BFS."
+    ],
+    "csharpTips": [
+      "`Queue<T>` uses `Enqueue`, `Dequeue`, `Peek` and `Count`. `Dequeue` and `Peek` on an empty queue throw `InvalidOperationException`.",
+      "A queue of tuples carries state with each node: `new Queue<(int node, int dist)>()`, `q.Enqueue((v, d + 1))`, `var (u, d) = q.Dequeue();`.",
+      "`HashSet<string>.Add` returns `false` if the string was already present, so `if (seen.Add(next)) q.Enqueue(next);` marks at enqueue in one line.",
+      "Strings are immutable: to generate neighbours, edit a `char[]` from `ToCharArray()` and build each candidate with `new string(arr)`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "bfs-graph-p1",
+      "title": "Hops from one node to every node",
+      "difficulty": "Easy",
+      "prompt": "Given an undirected graph as adjacency lists and a start node `src`, return an array where entry `i` is the fewest edges on any path from `src` to `i`, or `-1` if `i` cannot be reached.\n\nExample: `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0]`, `g[3] = [1]`, `g[4] = []`, `src = 0` gives `[0, 1, 1, 2, -1]`.",
+      "insight": "**Key insight:** BFS reaches nodes in order of distance, so the first time a node `v` is discovered its distance is final: `dist[u] + 1`, one more than the node that found it. Writing `dist[v]` at enqueue time also serves as the visited mark, with `-1` meaning not yet seen, so no separate visited array and no level loop are needed.\n\nBFS reaches nodes in order of distance, so the first time a node is seen its distance is final: one more than the node that discovered it. The distance array doubles as the visited set, with `-1` meaning not yet enqueued, and writing `dist[v]` at enqueue time is the mark. No level loop is needed because each node carries its own distance.",
+      "code": "int[] Distances(List<int>[] g, int src) {\n    var dist = new int[g.Length];\n    Array.Fill(dist, -1);\n    var q = new Queue<int>();\n    q.Enqueue(src);\n    dist[src] = 0;\n    while (q.Count > 0) {\n        int u = q.Dequeue();\n        foreach (int v in g[u]) {\n            if (dist[v] != -1) continue;\n            dist[v] = dist[u] + 1;\n            q.Enqueue(v);\n        }\n    }\n    return dist;\n}",
+      "time": "O(V + E)",
+      "space": "O(V)",
+      "complexityWhy": "V nodes, E edges. Each node is enqueued at most once because `dist[v]` is set before it enters the queue, and each adjacency list is scanned once, when its node is dequeued. The `dist` array and the queue hold at most V entries each."
+    },
+    {
+      "id": "bfs-graph-p2",
+      "title": "Is Graph Bipartite?",
+      "difficulty": "Medium",
+      "prompt": "`graph[i]` lists the neighbours of node `i` in an undirected graph that may be disconnected. Return `true` if the nodes can be split into two groups so that every edge joins nodes from different groups.\n\nExample: the square `[[1,3],[0,2],[1,3],[0,2]]` gives `true` (groups {0, 2} and {1, 3}). The triangle `[[1,2],[0,2],[0,1]]` gives `false`.",
+      "insight": "**Key insight:** Colour the first node of each component 1 and give every newly discovered neighbour the opposite colour, `-c[u]`; after the first choice BFS forces every other, so if an edge ever joins two nodes of the same colour no split exists (the graph has a cycle with an odd number of nodes). The colour array doubles as the visited set, and the outer loop restarts in every uncoloured component.\n\nColour the start of each component (each separate piece of the graph) 1 and give every newly discovered neighbour the opposite colour, `-c[u]` (1 and -1 flip into each other). BFS forces every choice after the first, so if an edge ever joins two nodes of the same colour no valid split exists (the graph has a cycle with an odd number of nodes, like the triangle). The colour array is also the visited set, with 0 meaning uncoloured, and the outer loop restarts the BFS in every component.\n\nThe same-colour test comes first. It cannot fire by accident on an uncoloured neighbour, because `c[u]` is never 0 once `u` has been dequeued.",
+      "code": "bool IsBipartite(int[][] graph) {\n    int n = graph.Length;\n    var c = new int[n];\n    var q = new Queue<int>();\n    for (int s = 0; s < n; s++) {\n        if (c[s] != 0) continue;\n        c[s] = 1;\n        q.Enqueue(s);\n        while (q.Count > 0) {\n            int u = q.Dequeue();\n            foreach (int v in graph[u]) {\n                if (c[v] == c[u]) return false;\n                if (c[v] != 0) continue;\n                c[v] = -c[u];\n                q.Enqueue(v);\n            }\n        }\n    }\n    return true;\n}",
+      "time": "O(V + E)",
+      "space": "O(V)",
+      "complexityWhy": "V is `graph.Length` and E the number of edges. The outer loop does not multiply the cost: a node is coloured once, enqueued once, and its list is scanned once, across all components together. The colour array and the queue take O(V)."
+    },
+    {
+      "id": "bfs-graph-p3",
+      "title": "Shortest route, listing its nodes",
+      "difficulty": "Medium",
+      "prompt": "Given adjacency lists `g` and two nodes, return the nodes along a shortest path from `src` to `dst`, including both ends, or an empty list if `dst` is unreachable.\n\nExample: `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0, 3]`, `g[3] = [1, 2, 4]`, `g[4] = [3]`, `src = 0`, `dst = 4` gives `[0, 1, 3, 4]`.",
+      "insight": "**Key insight:** BFS already discovers every node along a shortest path, so it is enough to remember **who discovered it**: `parent[v] = u` written at enqueue time. The parent array doubles as the visited set (`-1` means undiscovered, and `src` is its own parent). Afterwards walk `parent` back from `dst` to `src` and reverse, which costs O(V) once instead of copying a whole path into the queue at every enqueue.\n\nBFS already discovers each node through a shortest path, so it is enough to remember **who discovered it**: one parent per node, written at enqueue time. The parent array doubles as the visited set (`-1` means undiscovered; the source is its own parent). Afterwards walk the parents back from `dst` to `src` and reverse. Storing whole paths in the queue also works but copies O(V) nodes per enqueue.",
+      "code": "List<int> Route(List<int>[] g, int src, int dst) {\n    var parent = new int[g.Length];\n    Array.Fill(parent, -1);\n    var q = new Queue<int>();\n    q.Enqueue(src);\n    parent[src] = src;\n    while (q.Count > 0) {\n        int u = q.Dequeue();\n        if (u == dst) break;\n        foreach (int v in g[u]) {\n            if (parent[v] != -1) continue;\n            parent[v] = u;\n            q.Enqueue(v);\n        }\n    }\n    var path = new List<int>();\n    if (parent[dst] == -1) return path;\n    for (int x = dst; x != src; x = parent[x]) {\n        path.Add(x);\n    }\n    path.Add(src);\n    path.Reverse();\n    return path;\n}",
+      "time": "O(V + E)",
+      "space": "O(V)",
+      "complexityWhy": "The search is an ordinary BFS: each node is enqueued once and each list scanned once. Walking the parents back and reversing touch at most V nodes. The parent array, the queue and the returned path are each O(V)."
+    },
+    {
+      "id": "bfs-graph-p4",
+      "title": "Word Ladder",
+      "difficulty": "Hard",
+      "prompt": "Given `begin`, `end` and a word list (all the same length, lowercase), a step changes exactly one letter and must produce a word from the list. Return the number of **words** in the shortest sequence from `begin` to `end`, counting both, or 0 if there is none.\n\nExample: `hit` to `cog` with `[hot, dot, dog, lot, log, cog]` gives 5: hit, hot, dot, dog, cog.",
+      "insight": "**Key insight:** Words are nodes and two words are adjacent when they differ in one letter, so the shortest sequence is a BFS, but the graph is never built: from the current word generate its `26 * L` one-letter variants and keep only those in `pool`. `pool.Remove(nx)` is both the membership test and the visited mark, so each word is enqueued at most once, and `d` starts at 1 so it already counts words.\n\nEach word is a node and two words are joined when they differ in one letter, so the shortest sequence is a BFS. The graph is implicit: instead of comparing every pair of words, generate the `26 * L` one-letter variants of the current word and keep those found in a `HashSet`.\n\n`pool.Remove(nx)` returns `true` only if the word was in the set, so one call tests and marks at enqueue time. It also rejects the variant that equals the current word, which was removed when it was enqueued. `a[p] = keep` puts the original letter back before the next position is tried.\n\nThe tuple carries the count of words so far, starting at 1 for `begin`, so the value returned needs no adjustment.",
+      "code": "int LadderLength(string begin, string end,\n                 IList<string> words) {\n    var pool = new HashSet<string>(words);\n    if (!pool.Contains(end)) return 0;\n    var q = new Queue<(string w, int d)>();\n    q.Enqueue((begin, 1));\n    pool.Remove(begin);\n    while (q.Count > 0) {\n        var (w, d) = q.Dequeue();\n        if (w == end) return d;\n        char[] a = w.ToCharArray();\n        for (int p = 0; p < a.Length; p++) {\n            char keep = a[p];\n            for (char c = 'a'; c <= 'z'; c++) {\n                a[p] = c;\n                string nx = new string(a);\n                if (!pool.Remove(nx)) continue;\n                q.Enqueue((nx, d + 1));\n            }\n            a[p] = keep;\n        }\n    }\n    return 0;\n}",
+      "time": "O(N * 26 * L^2)",
+      "space": "O(N * L)",
+      "complexityWhy": "N is the number of words and L their length. Each word is dequeued at most once and produces 26 * L candidates; building and hashing each candidate string costs O(L), so the total is O(N * 26 * L^2). Comparing all pairs of words instead would cost O(N^2 * L). The set and the queue hold up to N strings of length L."
+    }
+  ],
+  "questions": [
+    {
+      "id": "bfs-graph-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An airline map lists direct flights between airports, each usable in both directions. You must find the **fewest flights** needed to get from airport `a` to airport `b`. Which approach fits?",
+      "options": [
+        "DFS from `a`, returning the depth at which `b` appears",
+        "Topological sort, then relax edges in that order",
+        "BFS from `a`, counting levels until `b` is dequeued",
+        "Union find, then compare the roots of `a` and `b`"
+      ],
+      "answer": 2,
+      "explanation": "Every flight counts the same, so this is the fewest-edges problem that BFS solves: nodes come out of the queue in order of distance, so the level at which `b` appears is the answer. {{dfs-graph|DFS}} may reach `b` by a long detour first, so its depth is not minimal. {{topological-sort|Topological sort}} needs a directed acyclic graph (one-way edges and no cycle), and {{union-find|union find}} only says whether a route exists.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A road map gives the travel time in minutes for each road, and the times differ from road to road. You must find the **fastest** route from `a` to `b`. Which approach fits?",
+      "options": [
+        "Dijkstra's algorithm with a priority queue",
+        "BFS from `a`, counting levels until `b` is dequeued",
+        "BFS that marks nodes at dequeue instead of enqueue",
+        "DFS with a visited set, returning the first route found"
+      ],
+      "answer": 0,
+      "explanation": "BFS minimises the **number of roads**, which is the fastest route only when every road costs the same. With differing non-negative weights (costs), three short roads can beat one long one, and Dijkstra's algorithm, which replaces the queue with a priority queue ({{heap}}), is what expands nodes in order of total time. Changing where BFS marks nodes does not make it weight-aware, and DFS returns an arbitrary route.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A graph of 10^5 towns has several towns with a hospital. For **every** town you need the number of roads to its nearest hospital, in time linear in the size of the graph. Which approach fits?",
+      "options": [
+        "A BFS from each hospital, keeping the minimum per town",
+        "A BFS from each town, stopping at the first hospital",
+        "A DFS from each hospital, keeping the minimum depth",
+        "One BFS with every hospital enqueued at distance 0"
+      ],
+      "answer": 3,
+      "explanation": "Seeding the queue with all hospitals at distance 0 makes the rings grow from all of them at once, so each town is first reached from its nearest hospital, and the whole thing is a single O(V + E) pass. One BFS per hospital or per town gives right answers but multiplies the cost by the number of starts, which is not linear. DFS depth is not a shortest distance at all.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A lock has 4 wheels showing `0000`. One move turns one wheel one notch up or down (9 wraps to 0). Some combinations are forbidden and must never be shown. You need the **minimum number of moves** to reach a target combination. Which approach fits?",
+      "options": [
+        "Greedy: turn each wheel the short way round to its digit",
+        "BFS over combinations, generating 8 neighbours per state",
+        "DFS with memoisation of the best move count per state",
+        "Dynamic programming over the wheels from left to right"
+      ],
+      "answer": 1,
+      "explanation": "Each combination is a node and each single-notch turn is an edge of equal cost, so the fewest moves is a BFS over an implicit graph of at most 10,000 states, with the forbidden states pre-marked as visited. The greedy count (each wheel turned the short way round) is only right when nothing is forbidden; a blocked state can force a detour. Memoised DFS (a recursion that stores each state's answer, as taught in {{dp-1d}}) needs subproblems that do not depend on each other, but this state graph is full of cycles, and once states are forbidden the wheels are no longer independent, which defeats wheel-by-wheel dynamic programming.",
+      "after": 13
+    },
+    {
+      "id": "bfs-graph-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A directed graph has 10^5 nodes and you must decide whether it contains a cycle. A colleague suggests: 'run BFS from every unvisited node and report a cycle whenever an edge leads to an already visited node'. Which statement is right?",
+      "options": [
+        "Correct as stated: a visited node reached again closes a cycle",
+        "Wrong: use DFS with three colours and look for an edge to an on-path node",
+        "Correct only if nodes are marked when enqueued, not when dequeued",
+        "Wrong: use one multi-source BFS from all nodes with level counting"
+      ],
+      "answer": 1,
+      "explanation": "In a directed graph, meeting a visited node only shows that two routes lead to it, as in the diamond `0 -> 1 -> 3`, `0 -> 2 -> 3`, which has no cycle. A cycle needs an edge back into the **current path**, which is exactly what the on-stack state (colour 1) of the three-state DFS in {{dfs-graph}} tracks; BFS has no notion of a current path. Where the mark happens does not change this, and neither does level counting. Kahn's algorithm (repeatedly remove a node that has no incoming edge left; see {{topological-sort}}) is the queue-based alternative, but that is a topological sort, not a plain BFS.",
+      "after": 13,
+      "uses": "dfs-graph"
+    },
+    {
+      "id": "bfs-graph-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You are given `n` people and a list of pairs who refuse to work together. Decide whether everyone can be assigned to one of **two** teams so that no such pair shares a team. Which approach fits?",
+      "options": [
+        "Union find, merging the two people in every pair",
+        "Sort people by number of conflicts and assign greedily",
+        "BFS 2-colouring of each component, failing on a same-colour edge",
+        "Topological sort of the conflict graph, alternating teams"
+      ],
+      "answer": 2,
+      "explanation": "People are nodes and conflicts are edges, and the question is whether the graph is bipartite. BFS from any uncoloured person, giving each newly reached neighbour the opposite colour; every choice is forced, so an edge joining two equal colours proves it is impossible. Merging each conflicting pair with {{union-find|union find}} does the opposite of what is needed, putting enemies in the same set. Greedy by conflict count has no forced-choice argument behind it, and {{topological-sort|topological sort}} needs directed edges.",
+      "after": 13
+    },
+    {
+      "id": "bfs-graph-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "BFS runs on a graph with `V` nodes and `E` edges stored as adjacency lists, marking each node when it is enqueued. What is the tightest bound on the running time?",
+      "options": [
+        "O(V + E)",
+        "O(V * E)",
+        "O(V log V + E)",
+        "O(V^2)"
+      ],
+      "answer": 0,
+      "explanation": "Marking at enqueue means each node enters and leaves the queue at most once, and its adjacency list is scanned once when it leaves: V dequeues plus E list entries (2E if undirected). `Queue<T>` operations are O(1), so there is no log factor; that belongs to priority-queue algorithms such as Dijkstra's shortest paths for edges with different costs. O(V^2) is the cost with an adjacency matrix (a V by V table of 0s and 1s, where finding one node's neighbours scans a whole row).",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Word Ladder with `N` dictionary words of length `L`: BFS generates every one-letter variant of each dequeued word and looks it up in a `HashSet<string>`. What is the worst-case time?",
+      "options": [
+        "O(N * 26 * L)",
+        "O(26^L)",
+        "O(N * 26 * L^2)",
+        "O(N^2 * L)"
+      ],
+      "answer": 2,
+      "explanation": "Each of the N words is dequeued at most once and has 26 * L variants. Each variant is a **new string**: building it and hashing it for the lookup both cost O(L), giving O(N * 26 * L^2). O(N * 26 * L) forgets that hidden per-string cost. O(N^2 * L) is the cost of the other approach, comparing every pair of words, and 26^L counts all possible strings, far more than the N words that can ever be enqueued.",
+      "after": 19
+    },
+    {
+      "id": "bfs-graph-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Open the Lock: 4 wheels with digits 0-9, and one move turns one wheel one notch either way. In the worst case, what bounds the work BFS does?",
+      "options": [
+        "10,000 states, each generating 8 neighbours",
+        "10,000 states, each generating 4 neighbours",
+        "6,561 states, each generating 8 neighbours",
+        "40 states, each generating 2 neighbours"
+      ],
+      "answer": 0,
+      "explanation": "A state is a full combination, so there are 10^4 = 10,000 of them, and each is enqueued at most once. From a state, each of the 4 wheels can turn up or down, giving 4 * 2 = 8 neighbours, so about 80,000 candidate strings are generated in total. 40 would be 4 wheels times 10 digits, treating the wheels as separate states; 9^4 = 6,561 forgets the digit 0; and 4 neighbours forgets that a wheel turns both ways.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A bipartite check loops over all `V` nodes and starts a BFS from every node that is still uncoloured, sharing one colour array. The graph has `E` edges, stored as adjacency lists, and may have many components. Total time?",
+      "options": [
+        "O(V * (V + E))",
+        "O(V + E)",
+        "O(V^2)",
+        "O(E log V)"
+      ],
+      "answer": 1,
+      "explanation": "The outer loop looks at each node once, but a BFS is only started from nodes that no earlier BFS has coloured, so across **all** the searches each node is enqueued once and each adjacency list is scanned once: O(V + E). O(V * (V + E)) would be right only if the colour array were reset for every start. O(V^2) is what an adjacency matrix (a V by V table of 0s and 1s, where finding one node's neighbours scans a whole row) would cost, not lists.",
+      "after": 17
+    },
+    {
+      "id": "bfs-graph-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "To return the shortest path itself, a BFS stores in each queue entry a **full copy** of the path so far, extended by the new node, instead of using a parent array. On a graph with `V` nodes, what does this cost in the worst case?",
+      "options": [
+        "Still O(V + E): each copy is amortised O(1)",
+        "O(V) extra: only one path is alive at a time",
+        "O(V^2) time and space for the copies alone",
+        "O(E log V): the paths are kept in sorted order"
+      ],
+      "answer": 2,
+      "explanation": "Every enqueue copies a path whose length is the node's distance, which can be close to V, and up to V nodes are enqueued, so the copies alone cost O(V^2) time, and many long paths can sit in the queue at once. A parent array stores one integer per node, O(V) in total, and the single path that is wanted is rebuilt at the end in O(V). The copies are not amortised (cheap on average, in the sense explained in {{big-o}}): copying a list is linear in its length every time.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "In an implicit graph every state has about `b` neighbours and the target is `d` moves from the start. One-directional BFS explores on the order of `b^d` states. Roughly how many does bidirectional BFS explore?",
+      "options": [
+        "About b^d / 2",
+        "About 2 * b^(d/2)",
+        "About b^(d-1)",
+        "About d * b"
+      ],
+      "answer": 1,
+      "explanation": "Two searches, one from each end, each only need to reach depth d/2 before their frontiers (outermost rings) meet, so each explores about b^(d/2) states. Because the exponent is halved, this is far better than halving the count: with b = 10 and d = 6 it is about 2,000 states instead of 1,000,000. It needs a known target and moves that can be generated in reverse.",
+      "after": 13
+    },
+    {
+      "id": "bfs-graph-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the BFS that visits every node reachable from `src` **exactly once**. `seen` starts all `false`.",
+      "code": "var q = new Queue<int>();\nq.Enqueue(src);\nseen[src] = true;\nwhile (q.Count > 0) {\n    int u = [[1]];\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        [[2]];\n        q.Enqueue(v);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "q.Peek()",
+            "q.Dequeue()",
+            "q.Count"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "seen[u] = true",
+            "seen[v] = false",
+            "seen[v] = true"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`Dequeue` removes and returns the oldest node; `Peek` only looks at it, so the queue would never shrink and the loop would never end. The neighbour `v` is marked in the same breath as it is enqueued, which is what stops a second neighbour from enqueuing it again. Marking `u` there is pointless, because `u` was already marked when it was enqueued, and it leaves `v` unprotected: the loop still ends, but nodes can be enqueued and visited more than once, which also corrupts any distances you track.",
+      "after": 4
+    },
+    {
+      "id": "bfs-graph-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the level-by-level BFS that returns the number of edges on a shortest path from `src` to `dst`. `q` already holds `src`, which is marked in `seen`.",
+      "code": "int dist = 0;\nwhile (q.Count > 0) {\n    int size = q.Count;\n    for (int i = 0; [[1]]; i++) {\n        int u = q.Dequeue();\n        if (u == dst) return dist;\n        foreach (int v in g[u]) {\n            if (seen[v]) continue;\n            seen[v] = true;\n            q.Enqueue(v);\n        }\n    }\n    [[2]];\n}\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "i < q.Count",
+            "i <= size",
+            "i < size"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dist += size",
+            "dist++",
+            "dist = size"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`size` is a snapshot of how many nodes are in the current level, and the loop must process exactly that many. `i < q.Count` re-reads a count that changes as nodes are dequeued and enqueued, so nodes from the next level can be handled early and reported with too small a distance; `i <= size` dequeues one node too many. Finishing a level moves one edge further from the source, so the distance grows by exactly one, whatever the size of the level.",
+      "after": 9
+    },
+    {
+      "id": "bfs-graph-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the multi-source BFS that fills `dist[i]` with the number of edges from node `i` to its nearest source (0 for the sources themselves, which are distinct).",
+      "code": "var dist = new int[g.Length];\nArray.Fill(dist, -1);\nvar q = new Queue<int>();\nforeach (int s in sources) {\n    [[1]];\n    q.Enqueue(s);\n}\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    foreach (int v in g[u]) {\n        if ([[2]]) continue;\n        dist[v] = [[3]];\n        q.Enqueue(v);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "dist[s] = 0",
+            "dist[s] = 1",
+            "dist[s] = -1"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "dist[v] == -1",
+            "dist[v] > dist[u]",
+            "dist[v] != -1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dist[v] + 1",
+            "dist[u] + 1",
+            "dist[u]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "All sources start at distance 0 and are enqueued before the loop, so the search spreads from all of them at once. `dist` doubles as the visited set: `-1` means not yet enqueued, so a neighbour with any other value is skipped. `dist[v] > dist[u]` looks tempting but lets an already finished neighbour with a smaller distance be overwritten and enqueued again. A newly reached node is one edge further than the node that found it: `dist[u] + 1`.",
+      "after": 12
+    },
+    {
+      "id": "bfs-graph-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "This BFS tests for `dst` **when a neighbour is discovered** instead of when it is dequeued. `q` holds `src`, `seen` (a `HashSet<int>`) contains `src`, and `src != dst`. Complete it so that it returns the number of edges on a shortest path.",
+      "code": "int steps = 0;\nwhile (q.Count > 0) {\n    steps++;\n    for (int n = q.Count; n > 0; n--) {\n        int u = q.Dequeue();\n        foreach (int v in g[u]) {\n            if (v == dst) return [[1]];\n            if ([[2]]) continue;\n            q.Enqueue(v);\n        }\n    }\n}\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "steps + 1",
+            "steps",
+            "steps - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "seen.Add(v)",
+            "seen.Contains(u)",
+            "!seen.Add(v)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`steps` is incremented **before** each level is processed, so while the nodes at distance k are being dequeued `steps` is already k + 1, which is exactly the distance of the neighbours they discover: return `steps`. Returning `steps + 1` would be right only if the increment came after the level. `seen.Add(v)` returns `false` for a node already present, so `!seen.Add(v)` skips repeats while marking new nodes at enqueue time; without the `!`, only already-seen nodes would be enqueued.",
+      "after": 14
+    },
+    {
+      "id": "bfs-graph-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Minimum Genetic Mutation: genes are strings over `A`, `C`, `G`, `T`, and `bank` is a `HashSet<string>` of valid genes **not yet enqueued**. Complete the code that enqueues every valid one-letter mutation of `w`, which was dequeued with distance `d`.",
+      "code": "char[] a = w.ToCharArray();\nfor (int p = 0; p < a.Length; p++) {\n    char keep = a[p];\n    foreach (char c in \"ACGT\") {\n        a[p] = c;\n        string nx = new string(a);\n        if ([[1]]) q.Enqueue((nx, d + 1));\n    }\n    [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "bank.Contains(nx)",
+            "bank.Remove(nx)",
+            "!bank.Remove(nx)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "keep = a[p]",
+            "a[p] = 'A'",
+            "a[p] = keep"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`HashSet.Remove` returns `true` only if the string was present, so `bank.Remove(nx)` checks validity and marks the gene as visited in one call, at enqueue time. `Contains` never marks anything, so two genes one mutation apart would enqueue each other forever. After trying all four letters at position `p`, the original letter must be put back (`a[p] = keep`), or every later candidate would differ from `w` in two positions.",
+      "after": 19
+    },
+    {
+      "id": "bfs-graph-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`dist` is filled with `-1` except `dist[src] = 0`, and `q` already holds `src`. Arrange the loop that fills `dist` with the fewest edges from `src` to each node.",
+      "lines": [
+        "while (q.Count > 0) {",
+        "    int u = q.Dequeue();",
+        "    foreach (int v in g[u]) {",
+        "        if (dist[v] != -1) continue;",
+        "        dist[v] = dist[u] + 1; q.Enqueue(v);",
+        "    }",
+        "}"
+      ],
+      "explanation": "Each round takes the oldest node from the queue and scans its neighbours. The `-1` test must come before the assignment: it is the visited check, and a node that already has a distance was reached earlier by a path at least as short. Setting `dist[v]` at the moment of enqueue is the mark-when-enqueued rule, with the distance array doing the job of the visited set.",
+      "after": 7
+    },
+    {
+      "id": "bfs-graph-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "After a BFS from `src`, `parent[x]` is the node that discovered `x`, and `dst` was reached. Arrange the lines that return the path from `src` to `dst` in forward order.",
+      "lines": [
+        "var path = new List<int>();",
+        "for (int x = dst; x != src; x = parent[x]) {",
+        "    path.Add(x);",
+        "}",
+        "path.Add(src);",
+        "path.Reverse();",
+        "return path;"
+      ],
+      "explanation": "The parent links only point backwards, so the walk starts at `dst` and follows `parent` until it arrives at `src`, collecting nodes in reverse. The loop stops before adding `src`, so it is appended afterwards, and only then is the list reversed. Reversing before `src` is added, or adding `src` first, leaves it at the wrong end.",
+      "after": 8
+    },
+    {
+      "id": "bfs-graph-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Bipartite check: `c[x]` is 0 for uncoloured, otherwise 1 or -1, and `u` has just been dequeued. Arrange the loop over its neighbours.",
+      "lines": [
+        "foreach (int v in graph[u]) {",
+        "    if (c[v] == c[u]) return false;",
+        "    if (c[v] != 0) continue;",
+        "    c[v] = -c[u]; q.Enqueue(v);",
+        "}"
+      ],
+      "explanation": "The conflict test comes first: an already coloured neighbour with the **same** colour as `u` means the two-team split is impossible. Next, a neighbour coloured the opposite way is simply skipped. If those two tests were swapped, every coloured neighbour would be skipped before it could be compared and the method could never return `false`. Only an uncoloured neighbour gets the opposite colour and joins the queue.",
+      "after": 17
+    },
+    {
+      "id": "bfs-graph-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should return the number of edges on a shortest path from `src` to `dst`, or -1 if there is none. `seen` starts all `false`. Tap the buggy line.",
+      "code": "var q = new Queue<(int u, int d)>();\nq.Enqueue((src, 0));\nseen[src] = true;\nwhile (q.Count > 0) {\n    var (u, d) = q.Dequeue();\n    if (u == dst) return d;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true;\n        q.Enqueue((v, d));\n    }\n}\nreturn -1;",
+      "bugLine": 10,
+      "fix": "        q.Enqueue((v, d + 1));",
+      "explanation": "The tuple carries each node's distance through the queue, and a neighbour is one edge further than the node that discovered it, so it must be enqueued with `d + 1`. With `d`, every node inherits the source's 0 and the method returns 0 for any reachable `dst`. Marking the source before the loop and marking `v` at enqueue are both correct.",
+      "after": 15
+    },
+    {
+      "id": "bfs-graph-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "Word Ladder step: this should enqueue every word in `pool` (a `HashSet<string>` of unvisited lowercase words) that differs from `w` in exactly one position, removing it from `pool`. Tap the buggy line.",
+      "code": "char[] a = w.ToCharArray();\nfor (int p = 0; p < a.Length; p++) {\n    char keep = a[p];\n    for (char c = 'a'; c < 'z'; c++) {\n        a[p] = c;\n        string nx = new string(a);\n        if (pool.Remove(nx)) q.Enqueue(nx);\n    }\n    a[p] = keep;\n}",
+      "bugLine": 4,
+      "fix": "    for (char c = 'a'; c <= 'z'; c++) {",
+      "explanation": "The inner loop must try all 26 letters, but `c < 'z'` stops at `y`, so any neighbour that needs a `z` (for example `fizz` from `fizy`) is never generated and a shortest ladder through it is missed. The rest is right: the original letter is saved and restored around the inner loop, and `pool.Remove` both tests membership and marks the word at enqueue time.",
+      "after": 19
+    },
+    {
+      "id": "bfs-graph-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return how many nodes are at distance **exactly** `k` (in edges) from `src` in an undirected graph, with `k >= 0`. Tap the buggy line.",
+      "code": "var seen = new HashSet<int> { src };\nvar q = new Queue<int>();\nq.Enqueue(src);\nfor (int d = 0; d < k; d++) {\n    for (int n = q.Count; n > 0; n--) {\n        int u = q.Dequeue();\n        foreach (int v in g[u]) {\n            if (!seen.Contains(v)) q.Enqueue(v);\n        }\n    }\n}\nreturn q.Count;",
+      "bugLine": 8,
+      "fix": "            if (seen.Add(v)) q.Enqueue(v);",
+      "explanation": "`Contains` checks but never marks, so only `src` is ever in `seen`. On the square `0-1`, `0-2`, `1-3`, `2-3` with `k = 2`, nodes 1 and 2 each enqueue node 3 and the method returns 2 instead of 1. `seen.Add(v)` returns `true` only the first time, marking the node as it is enqueued so that each node is in the queue once. The level loop itself is right: `q.Count` is read once, in the initialiser.",
+      "after": 9
+    },
+    {
+      "id": "bfs-graph-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`dist` is filled with `-1` except `dist[src] = 0`, `seen` is all `false` and `q` holds `src`. Which body for `while (q.Count > 0) { ... }` leaves `dist[i]` equal to the fewest edges from `src` to `i`?",
+      "optionsAreCode": true,
+      "options": [
+        "int u = q.Dequeue();\nseen[u] = true;\nforeach (int v in g[u]) {\n    if (seen[v]) continue;\n    dist[v] = dist[u] + 1;\n    q.Enqueue(v);\n}",
+        "int u = q.Dequeue();\nforeach (int v in g[u]) {\n    if (dist[v] != -1) continue;\n    dist[v] = dist[v] + 1;\n    q.Enqueue(v);\n}",
+        "int u = q.Dequeue();\nforeach (int v in g[u]) {\n    if (dist[v] == -1) q.Enqueue(v);\n    dist[v] = dist[u] + 1;\n}",
+        "int u = q.Dequeue();\nforeach (int v in g[u]) {\n    if (dist[v] != -1) continue;\n    dist[v] = dist[u] + 1;\n    q.Enqueue(v);\n}"
+      ],
+      "answer": 3,
+      "explanation": "The distance must be written once, at the moment a node is first discovered, and that write is also the visited mark. Marking with `seen` only at dequeue leaves a queued node unmarked: in a triangle `0-1-2`, node 1 finds node 2 still unmarked and overwrites its distance with 2. `dist[v] + 1` computes from the wrong node and gives 0 everywhere, and assigning `dist[v]` outside the `-1` test overwrites nodes that were already final, including the source.",
+      "after": 7
+    },
+    {
+      "id": "bfs-graph-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Open the Lock: `a` is a `char[]` of four digit characters. Which statement turns wheel `i` one notch **up**, with `'9'` wrapping to `'0'`?",
+      "optionsAreCode": true,
+      "options": [
+        "a[i] = (char)(a[i] + 1);",
+        "a[i] = (char)((a[i] + 1) % 10);",
+        "a[i] = (char)((a[i] - '0' + 1) % 10 + '0');",
+        "a[i] = (a[i] - '0' + 1) % 10 + '0';"
+      ],
+      "answer": 2,
+      "explanation": "A digit character must be converted to its numeric value (`a[i] - '0'`), incremented modulo 10, and converted back by adding `'0'`. Arithmetic on a `char` produces an `int`, so the result needs the `(char)` cast; without it the assignment does not compile. `(char)(a[i] + 1)` turns `'9'` into `':'` instead of wrapping, and taking `% 10` of the character code yields a control character between 0 and 9, not a digit.",
+      "after": 19
+    },
+    {
+      "id": "bfs-graph-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`edges[i] = [a, b]` is a directed edge `a -> b`, and `g` is an array of empty lists. `Bfs(g, s)` returns the array of hop counts **from** `s` along the lists in `g` (`-1` if unreachable). Which snippet returns, for every node, the fewest hops needed to travel from that node **to** `t`?",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (var e in edges) {\n    g[e[0]].Add(e[1]);\n}\nreturn Bfs(g, t);",
+        "foreach (var e in edges) {\n    g[e[1]].Add(e[0]);\n}\nreturn Bfs(g, t);",
+        "foreach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}\nreturn Bfs(g, t);",
+        "foreach (var e in edges) {\n    g[e[1]].Add(e[0]);\n}\nreturn Bfs(g, 0);"
+      ],
+      "answer": 1,
+      "explanation": "A path from `x` to `t` in the original graph is a path from `t` to `x` once every edge is reversed, so one BFS from `t` over the **reversed** lists gives all the answers in O(V + E). BFS from `t` over the forward lists measures distances from `t`, the wrong direction. Adding both directions ignores one-way edges and can report routes that do not exist. Starting at node 0 answers a question about node 0, not `t`.",
+      "after": 19
+    },
+    {
+      "id": "bfs-graph-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "BFS (marking at enqueue) starts at node 0 and appends each node to `order` as it is dequeued. The lists are `g[0] = [2, 1]`, `g[1] = [0, 3]`, `g[2] = [0, 4]`, `g[3] = [1]`, `g[4] = [2]`. What is `order`?",
+      "options": [
+        "[0, 2, 4, 1, 3]",
+        "[0, 1, 2, 3, 4]",
+        "[0, 2, 1, 3, 4]",
+        "[0, 2, 1, 4, 3]"
+      ],
+      "answer": 3,
+      "explanation": "Node 0 enqueues its neighbours in list order, 2 then 1, so they are dequeued in that order. Node 2 is processed first and enqueues 4; node 1 then enqueues 3; so 4 leaves the queue before 3. `[0, 2, 4, 1, 3]` is depth-first order, following 2 down to 4 before returning to 1. `[0, 2, 1, 3, 4]` gets the levels right but forgets that the queue keeps children in the order their parents were processed.",
+      "after": 4
+    },
+    {
+      "id": "bfs-graph-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "The level loop below uses `q.Count` directly. Initially `q` holds 0 and `seen` (a `HashSet<int>`) contains 0. With `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0, 4]`, `g[3] = [1]`, `g[4] = [2]` and `dst = 3`, what is returned?",
+      "code": "int dist = 0;\nwhile (q.Count > 0) {\n    for (int i = 0; i < q.Count; i++) {\n        int u = q.Dequeue();\n        if (u == dst) return dist;\n        foreach (int v in g[u]) {\n            if (seen.Add(v)) q.Enqueue(v);\n        }\n    }\n    dist++;\n}\nreturn -1;",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ],
+      "answer": 1,
+      "explanation": "`q.Count` is re-evaluated on every pass, and it changes as nodes are dequeued and enqueued. In the first round node 0 is dequeued and enqueues 1 and 2; now `i = 1 < 2`, so node 1 is also processed in the same round and enqueues 3. `dist` becomes 1, and the second round dequeues 2 and then 3, returning 1. The true distance is 2: the fix is to snapshot `int size = q.Count` before the loop.",
+      "after": 14
+    },
+    {
+      "id": "bfs-graph-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "BFS runs from one source on an unweighted graph, marking nodes when they are enqueued. Which statements are true? Select all that apply.",
+      "options": [
+        "The first time a node is reached, it is by a path with the fewest edges",
+        "At any moment the queue holds nodes from at most two consecutive levels",
+        "Marking at dequeue instead can put the same node in the queue several times",
+        "It also finds cheapest paths when edges have different positive weights",
+        "Replacing the queue with a stack still yields shortest distances"
+      ],
+      "answers": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Nodes leave the queue in non-decreasing distance, which is why the first arrival is a shortest one and why the queue only ever contains the rest of the current level followed by the start of the next. If marking waits until dequeue, a node already in the queue is still unmarked and each further neighbour adds it again. Different weights break the argument, because fewer edges no longer means cheaper (that needs Dijkstra), and a stack turns the traversal into DFS, which reaches nodes by arbitrary routes.",
+      "after": 14
+    },
+    {
+      "id": "bfs-graph-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Why is the first path by which BFS reaches a node guaranteed to use the fewest edges?",
+      "options": [
+        "A visited node is never updated, so its first distance is kept",
+        "Every node at distance d is dequeued before any node at distance d + 1",
+        "The queue always serves the neighbour with the smallest index first",
+        "Each edge is examined once, so only one route to a node exists"
+      ],
+      "answer": 1,
+      "explanation": "The queue is first in, first out, so everything at distance d is expanded before anything at distance d + 1; a node is therefore discovered from the closest possible ring. Never updating a visited node is true of DFS as well, and DFS does not give shortest paths, so that cannot be the reason. Neighbour index order only affects ties, and examining each edge once does not mean there is only one route.",
+      "after": 5
+    },
+    {
+      "id": "bfs-graph-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "BFS starts at node S. The shortest route from S to node A has 3 edges, and the shortest route from S to node B has 2 edges. A has the smaller node number and comes first in every neighbour list it appears in. Which of the two leaves the queue first?",
+      "options": [
+        "A, because it comes first in the neighbour lists",
+        "B, because nodes leave the queue in order of distance",
+        "Either one, depending on how the lists are ordered",
+        "A, because the longer route is followed to its end first"
+      ],
+      "answer": 1,
+      "explanation": "BFS works in rings: everything 2 edges from the start leaves the queue before anything 3 edges away, so B always comes out before A. The order of a neighbour list only decides the order **within** one ring. Following the longer route to its end first is what depth-first search does, not BFS."
+    },
+    {
+      "id": "bfs-graph-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An undirected graph has the edges 0-1, 1-2, 2-3, 0-4 and 4-3. What is the distance from node 0 to node 3?",
+      "options": [
+        "1",
+        "2",
+        "5",
+        "3"
+      ],
+      "answer": 1,
+      "explanation": "Two paths lead from 0 to 3: 0, 1, 2, 3 with three edges and 0, 4, 3 with two. The distance is the length of the **shortest** one, counted in edges, so it is 2. Answering 3 either picks the longer path or counts the three nodes on the short one; 5 is the number of edges in the whole graph."
+    },
+    {
+      "id": "bfs-graph-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An undirected graph has `n = 4` and the edge list {0, 1}, {1, 2}, {3, 1}. Each edge is added to both ends' lists, in the order given. What does `g[1]` hold?",
+      "options": [
+        "[2]",
+        "[1, 2, 3]",
+        "[0, 3]",
+        "[0, 2, 3]"
+      ],
+      "answer": 3,
+      "explanation": "`g[1]` lists every node one edge away from node 1. Node 1 appears in all three pairs, so each pair adds its **other** end: 0, then 2, then 3. [2] would be right for a directed graph, where only the pair that starts at 1 counts. A node is never added to its own list by these edges, so 1 itself is not in `g[1]`."
+    },
+    {
+      "id": "bfs-graph-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "Someone deletes the `for` loop from this code. What happens when it runs on a non-empty edge list?",
+      "code": "var g = new List<int>[n];\nfor (int i = 0; i < n; i++) {\n    g[i] = new List<int>();\n}\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}",
+      "options": [
+        "It does not compile, because `g` has no size",
+        "The first `Add` throws a `NullReferenceException`",
+        "It works: a list is created at the first `Add`",
+        "It runs, but every edge is silently dropped"
+      ],
+      "answer": 1,
+      "explanation": "`new List<int>[n]` creates an array with `n` slots, and every slot starts as `null`: no lists exist yet. `g[e[0]].Add(...)` then calls `Add` on `null`, which throws at run time; the code compiles without complaint. C# never creates the list for you, so the loop that fills each slot with `new List<int>()` has to stay."
+    },
+    {
+      "id": "bfs-graph-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An undirected graph has the edges 0-1, 0-2, 2-3, 3-4 and 1-4. BFS starts at node 0. Which nodes are in the ring at distance 2?",
+      "options": [
+        "2 and 3",
+        "3 only",
+        "4 only",
+        "3 and 4"
+      ],
+      "answer": 3,
+      "explanation": "Ring 1 is everything one edge from 0: nodes 1 and 2. Ring 2 is everything new that is one edge from ring 1: node 4 (from 1) and node 3 (from 2). The edge 3-4 joins two nodes of the same ring and does not push either of them further out. Node 2 is a direct neighbour of 0, so it belongs to ring 1."
+    },
+    {
+      "id": "bfs-graph-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "After this code runs, which value is at the front of the queue, and what is `q.Count`?",
+      "code": "var q = new Queue<int>();\nq.Enqueue(5);\nq.Enqueue(2);\nq.Dequeue();\nq.Enqueue(9);\nint x = q.Peek();",
+      "options": [
+        "5 is at the front and the count is 3",
+        "9 is at the front and the count is 2",
+        "2 is at the front and the count is 2",
+        "2 is at the front and the count is 1"
+      ],
+      "answer": 2,
+      "explanation": "5 and 2 join, `Dequeue` removes the oldest (5), and 9 joins at the back, so the queue is 2, 9. `Peek` only looks at the front, so `x` is 2 and nothing is removed: the count stays 2. A count of 1 assumes `Peek` removes the item, and 9 at the front treats the queue like a stack."
+    },
+    {
+      "id": "bfs-graph-c07",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Four nodes form a square: `g[0] = [1, 3]`, `g[1] = [0, 2]`, `g[2] = [1, 3]`, `g[3] = [2, 0]`. A depth-first walk from 0 always follows the first unvisited neighbour in the list. Along how many edges does it reach node 3, and what is the true distance from 0 to 3?",
+      "options": [
+        "It arrives after 1 edge; the distance is 1",
+        "It arrives after 3 edges; the distance is 1",
+        "It arrives after 2 edges; the distance is 1",
+        "It arrives after 3 edges; the distance is 3"
+      ],
+      "answer": 1,
+      "explanation": "DFS takes the first neighbour each time: 0, then 1, then 2, then 3, so it arrives at 3 after three edges. But 3 is a direct neighbour of 0, so the distance is 1. BFS would handle both neighbours of 0 before going further and reach 3 in one step. That is the difference: DFS finds **a** path, BFS finds a shortest one."
+    },
+    {
+      "id": "bfs-graph-c08",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A BFS skips neighbours that are already marked, but it marks a node only when the node is **dequeued**, not when it is enqueued. The undirected graph has the edges 0-1, 0-2, 0-3, 1-4, 2-4 and 3-4, and the search starts at 0. How many times is node 4 enqueued?",
+      "options": [
+        "3",
+        "1",
+        "2",
+        "4"
+      ],
+      "answer": 0,
+      "explanation": "Nodes 1, 2 and 3 are handled one after another, and node 4 is a neighbour of each. With marking at dequeue, 4 is still unmarked while it waits in the queue, so each of the three adds it again: 3 times. Marking at enqueue would let only the first of them (node 1) add it. The number of copies is the number of neighbours handled while the node waits, not always 2."
+    },
+    {
+      "id": "bfs-graph-c09",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This BFS forgets to mark the start node. The graph is a single undirected edge, `g[0] = [1]` and `g[1] = [0]`, with `seen` all `false`. In what order are nodes dequeued?",
+      "code": "var q = new Queue<int>();\nq.Enqueue(0);\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true;\n        q.Enqueue(v);\n    }\n}",
+      "options": [
+        "0, 1",
+        "0, 1, 0, 1 and so on for ever",
+        "0, 0, 1",
+        "0, 1, 0"
+      ],
+      "answer": 3,
+      "explanation": "Taking 0 marks and enqueues 1. Taking 1 finds its neighbour 0 still unmarked, because the start was enqueued without a mark, so 0 is marked and enqueued a second time. The second 0 finds 1 marked and the queue empties: 0, 1, 0. It does not loop for ever, since 0 is marked on its second entry, but the start is handled twice, which is why the start must be marked together with its `Enqueue`."
+    },
+    {
+      "id": "bfs-graph-c10",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A BFS from node 0 recorded `parent[v] = u` whenever `v` was enqueued from `u`. For nodes 0 to 5 the array is `parent = [0, 0, 0, 1, 2, 4]`. What is the shortest route from 0 to 5?",
+      "options": [
+        "0, 1, 3, 5",
+        "0, 2, 4, 5",
+        "5, 4, 2, 0",
+        "0, 4, 5"
+      ],
+      "answer": 1,
+      "explanation": "Walk back from the target: `parent[5]` is 4, `parent[4]` is 2 and `parent[2]` is 0, which gives 5, 4, 2, 0. That is the route backwards, so it is reversed to 0, 2, 4, 5. Returning 5, 4, 2, 0 forgets the reversal. Nodes 1 and 3 are not on the chain of parents that starts at 5, so they are not on this route."
+    },
+    {
+      "id": "bfs-graph-c11",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Dijkstra's algorithm with lazy deletion (each time a distance drops, a new heap entry is enqueued and the old one is left in the heap to be skipped later) runs from node 0 on an undirected graph with these weighted edges: 0-1 weight 4, 0-2 weight 1, 2-1 weight 2, 1-3 weight 5. What is `dist[1]` at the end, and how many heap entries are enqueued for node 1 in total?",
+      "options": [
+        "3, with two entries, one of them stale",
+        "3, with one entry whose priority was lowered",
+        "4, with one entry",
+        "4, with two entries, one of them stale"
+      ],
+      "answer": 0,
+      "explanation": "Handling node 0 prices node 1 at 4 and node 2 at 1, and enqueues (1, 4) and (2, 1). Node 2 comes out next and relaxes its edge to 1: 1 + 2 = 3 beats 4, so `dist[1]` drops to 3 and a **second** entry (1, 3) is enqueued. `PriorityQueue` cannot lower the priority of an entry it already holds, so (1, 4) stays in the heap, surfaces later and is skipped as stale. Answering 4 is the plain BFS mistake of trusting the direct edge."
+    },
+    {
+      "id": "bfs-graph-c12",
+      "after": 10,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the main loop of Dijkstra's algorithm with lazy deletion. `dist` holds 0 for the start and `int.MaxValue` elsewhere, and all weights are zero or more.",
+      "code": "while (pq.TryDequeue(out int u, out int d)) {\n    if ([[1]]) continue;\n    foreach (var (v, w) in g[u]) {\n        if ([[2]]) {\n            dist[v] = d + w;\n            pq.Enqueue(v, dist[v]);\n        }\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "d == dist[u]",
+            "d >= dist[u]",
+            "d > dist[u]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "d + w < dist[v]",
+            "d < dist[v]",
+            "w < dist[v]",
+            "d + w < dist[u]"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "An entry is stale when a better distance for `u` was found after it was enqueued, so its `d` is **larger** than `dist[u]`: skip on `d > dist[u]`. A fresh entry has `d == dist[u]`, so `>=` or `==` would skip the very entries that have to be handled and nothing would ever be relaxed. Relaxing asks whether the route through `u`, which costs `d + w`, beats what `v` has now: `d + w < dist[v]`. Comparing only `w` or only `d` with `dist[v]` can overwrite a good distance with a worse one, and `dist[u]` is the wrong node to compare against."
+    },
+    {
+      "id": "bfs-graph-c13",
+      "after": 11,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An airline charges the same flat fee of 100 for every direct flight. You need the cheapest way to fly from airport `a` to airport `b`. Which is the simplest approach that is guaranteed to be correct?",
+      "options": [
+        "Bellman-Ford, because prices must be added up",
+        "Plain BFS, then multiply the flight count by 100",
+        "DFS, keeping the first route that reaches `b`",
+        "Dijkstra, because every edge now carries a price"
+      ],
+      "answer": 1,
+      "explanation": "When every edge costs the same, the cheapest route is the one with the fewest edges, and the first arrival of BFS is exactly that. Dijkstra would return the same answer with more code and an extra log factor: it is needed only when edges cost **different** amounts. Bellman-Ford is for negative weights, and DFS returns some route, not the shortest."
+    },
+    {
+      "id": "bfs-graph-c14",
+      "after": 11,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A directed graph has the edges 0 to 1 costing 3, 0 to 2 costing 6, 2 to 1 costing -5, and 1 to 3 costing 1. A version of Dijkstra that handles each node only once, the first time it leaves the heap, runs from node 0. What does it report for node 3, and what is the true cheapest cost of reaching node 3?",
+      "options": [
+        "It reports 4; the true cheapest cost is 4",
+        "It reports 2; the true cheapest cost is 2",
+        "It reports 4; the true cheapest cost is 2",
+        "It reports 3; the true cheapest cost is 2"
+      ],
+      "answer": 2,
+      "explanation": "Node 1 leaves the heap first, at distance 3, and prices node 3 at 3 + 1 = 4. Node 2 comes out last, at 6, and its edge shows that node 1 can be reached for 6 - 5 = 1, but node 1 has already been handled and is not handled again, so node 3 keeps its 4. The route 0, 2, 1, 3 really costs 6 - 5 + 1 = 2. The rule that the smallest entry is final needs every extra edge to add zero or more; a negative edge lets a route that looks worse so far end up cheaper."
+    },
+    {
+      "id": "bfs-graph-c15",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A level-by-level BFS starts with `dist = 0`, returns `dist` when it dequeues `dst`, and adds 1 to `dist` after each finished level. The lists are `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0]`, `g[3] = [1]`. What does it return for `src = 2` and `dst = 3`?",
+      "options": [
+        "4",
+        "2",
+        "-1",
+        "3"
+      ],
+      "answer": 3,
+      "explanation": "The levels are [2], then [0], then [1] (node 2 is already marked when 0 is handled), then [3]. Node 3 is dequeued in the fourth level, when `dist` has been raised three times, so the result is 3: the edges 2-0, 0-1 and 1-3. 4 is the number of nodes on that path; `dist` counts edges because it starts at 0 for the source itself."
+    },
+    {
+      "id": "bfs-graph-c16",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The hop-count BFS fills `dist` with -1, sets `dist[src] = 0` and gives each newly found node the distance of its discoverer plus 1. The lists are `g[0] = [1]`, `g[1] = [0, 2]`, `g[2] = [1]`, `g[3] = [4]`, `g[4] = [3]`. What does it return for `src = 1`?",
+      "options": [
+        "[1, 0, 1, -1, -1]",
+        "[1, 0, 1, 0, 0]",
+        "[0, 1, 2, -1, -1]",
+        "[1, 0, 1, 2, 3]"
+      ],
+      "answer": 0,
+      "explanation": "The source is node 1, so `dist[1]` is 0 and its neighbours 0 and 2 get 1. Nodes 3 and 4 are joined only to each other, so the search never reaches them and they keep the -1 they were filled with, which is how the caller sees that they are unreachable. [0, 1, 2, -1, -1] measures from node 0, not from the source that was asked for."
+    },
+    {
+      "id": "bfs-graph-c17",
+      "after": 18,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`parent` holds -1 for every node the BFS never discovered, and `parent[src]` is `src`. This is the end of the route method, but the guard `if (parent[dst] == -1) return path;` has been left out. What happens when `dst` cannot be reached from `src`?",
+      "code": "var path = new List<int>();\nfor (int x = dst; x != src; x = parent[x]) {\n    path.Add(x);\n}\npath.Add(src);\npath.Reverse();\nreturn path;",
+      "options": [
+        "It returns an empty list all the same",
+        "It throws when the walk reads `parent[-1]`",
+        "It returns a list that holds only `src`",
+        "It returns `src` followed directly by `dst`"
+      ],
+      "answer": 1,
+      "explanation": "The walk starts at `dst`, adds it, and moves to `parent[dst]`, which is -1. That is not `src`, so the loop runs again, adds -1 and then evaluates `parent[-1]`, which throws `IndexOutOfRangeException`. The loop can only stop by arriving at `src`, and an undiscovered node has no chain of parents leading there. Hence the guard: an unreachable `dst` must return the empty list before the walk begins."
+    }
+  ]
+}

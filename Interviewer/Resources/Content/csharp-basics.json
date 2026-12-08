@@ -1,0 +1,398 @@
+{
+  "id": "csharp-basics",
+  "title": "C# Essentials: Small Steps",
+  "tagline": "Rebuild dictionary, lambda and sorting fluency one small operation at a time.",
+  "lesson": {
+    "idea": "Being rusty at syntax can make a familiar algorithm look unfamiliar. Start with one C# operation: read it aloud, predict its result on a tiny input, then check. These cards separate language mechanics from algorithm reasoning.\n\nYou will practise dictionary reads and writes, TryGetValue, TryAdd, functions, lambdas, CompareTo and Array.Sort. A wrong prediction is a useful place to pause and retrace the operation.\n\nFor `string s = \"tea\"; s.ToUpper();`, s is still \"tea\": ToUpper returns a new string and the line throws it away. Trace one line at a time and distinguish what a call returns from what it changes.",
+    "whenToUse": [
+      "A dictionary call or an out parameter stops you understanding a solution.",
+      "A lambda or sorting comparison feels hard to read."
+    ],
+    "notWhen": [
+      "You already read these calls comfortably: use {{csharp-collections}} for broader container practice.",
+      "You need algorithm reasoning: finish the relevant pattern lesson after these mechanics."
+    ],
+    "template": "var count = new Dictionary<string, int>();\nforeach (string key in new[] { \"a\", \"a\" }) {\n    int old = count.GetValueOrDefault(key);\n    count[key] = old + 1;\n}",
+    "templateNotes": [
+      "GetValueOrDefault reads the count or 0; it does not insert.",
+      "The indexer assignment stores the new count."
+    ],
+    "walkthrough": "Start empty. The first a reads 0 and stores 1. The second a reads 1 and stores 2. There is one key with value 2. Read, compute, then store are separate operations.",
+    "time": "O(n) counting",
+    "space": "O(k) keys",
+    "complexityWhy": "For n input items and k distinct keys, counting makes an average constant-time dictionary lookup and write per item, storing k entries. Sorting n integers generally takes O(n log n) comparisons.",
+    "pitfalls": [
+      "TryGetValue returns bool and writes the retrieved value through out; these are separate results.",
+      "TryAdd does not replace an existing value.",
+      "A comparison lambda returns an integer sign, not bool."
+    ],
+    "csharpTips": [
+      "Read x => x * 2 as a function accepting x and returning x times two.",
+      "Use CompareTo to avoid overflow in integer comparisons."
+    ],
+    "deepDive": [
+      {
+        "title": "Dictionary: read and write",
+        "blocks": [
+          {
+            "text": "A dictionary associates a **key** with a **value**. In `Dictionary<string, int>`, the keys are strings and the values are integers. `d[\"tea\"] = 2` stores 2 under the key \"tea\". Writing the same key replaces its value; it does not create a second entry."
+          },
+          {
+            "code": "var d = new Dictionary<string, int>();\nd[\"tea\"] = 2;\nd[\"tea\"] = 6;\nint cups = d[\"tea\"];  // 6\nint keys = d.Count;    // 1"
+          },
+          {
+            "text": "Read this aloud: \"Create a dictionary, store two, replace it with six, then look up six.\" A read such as `d[\"milk\"]` throws when the key is missing. An indexer write inserts or replaces for a valid key. `Add` inserts but throws if that key already exists."
+          }
+        ]
+      },
+      {
+        "title": "TryGetValue: two outputs, no insertion",
+        "blocks": [
+          {
+            "text": "`TryGetValue` asks whether a key is present. The method returns a **bool**: true for found, false for absent. It also writes a second result into the variable after `out`. For an integer value, that variable receives 0 when the key is absent. It never inserts a missing key."
+          },
+          {
+            "code": "var d = new Dictionary<string, int>();\nd[\"tea\"] = 6;\nbool a = d.TryGetValue(\"tea\", out int x);\n// a is true; x is 6\nbool b = d.TryGetValue(\"milk\", out int y);\n// b is false; y is 0; Count is still 1"
+          },
+          {
+            "text": "There are two questions: \"Was it found?\" and \"What value came back?\" Do not confuse them. A stored zero is different from a missing key: both give an out value of 0, but only the stored key returns true. `out int x` declares x here and lets the method assign it."
+          }
+        ]
+      },
+      {
+        "title": "TryAdd: preserve the first value",
+        "blocks": [
+          {
+            "text": "`TryAdd(key, value)` inserts only if the key is absent. Its Boolean return value tells you whether it inserted. If the key already exists, the old value stays and the method returns false. It does not throw just because the key already exists."
+          },
+          {
+            "code": "var d = new Dictionary<string, int>();\nbool a = d.TryAdd(\"tea\", 2);  // true\nbool b = d.TryAdd(\"tea\", 9);  // false\nint cups = d[\"tea\"];         // 2"
+          },
+          {
+            "text": "Use TryAdd when the first value wins, such as saving the first index where a number occurred. Use `d[key] = value` when the newest value should win. For valid keys, TryAdd handles an existing key without replacing it; Add treats that situation as an error."
+          }
+        ]
+      },
+      {
+        "title": "A named function before a lambda",
+        "blocks": [
+          {
+            "text": "A function accepts inputs and returns an output. This function accepts one integer named x and returns another integer. The function body does not run when you define it; it runs when you call it. Follow the value into the parameter and then out through return."
+          },
+          {
+            "code": "int Twice(int x) {\n    return x * 2;\n}\nint answer = Twice(4);  // 8"
+          },
+          {
+            "text": "Read `Twice(4)` as \"call Twice with four\". Inside that call x is 4. `return x * 2` sends 8 back to the caller, where it is stored in answer. The parameter name x is a local name, not an instruction to look for another variable named x."
+          }
+        ]
+      },
+      {
+        "title": "Lambda: a function written inline",
+        "blocks": [
+          {
+            "text": "A **lambda** is a function expression. Parameters go to the left of `=>`; the work goes to the right. `x => x * 2` accepts x and returns x times two. With an expression body, return is implicit. Braces allow several statements, with an explicit return when a value is needed."
+          },
+          {
+            "code": "Func<int, int> twice = x => x * 2;\nint answer = twice(4);  // 8\n\nFunc<int, int> same = x => {\n    return x * 2;\n};"
+          },
+          {
+            "text": "`Func<int, int>` describes the shape: one integer input, then an integer output. These two lambdas do the same work as the named Twice function. Defining the lambda does not call it. `twice(4)` is the call. The arrow is not a comparison operator."
+          }
+        ]
+      },
+      {
+        "title": "CompareTo: the sign is the answer",
+        "blocks": [
+          {
+            "text": "For integers, `x.CompareTo(y)` returns an int whose **sign** describes the order. Negative: x is smaller. Zero: they are equal. Positive: x is larger. Rely on the sign, not an exact value such as minus one. It returns an integer, not a Boolean."
+          },
+          {
+            "code": "int a = 3.CompareTo(8);  // negative\nint b = 8.CompareTo(3);  // positive\nint c = 3.CompareTo(3);  // zero"
+          },
+          {
+            "text": "For a sort comparison, negative means put the first item before the second. Positive means put it after. Zero means they tie under this comparison. CompareTo belongs to the values being compared; Array.Sort is the method arranging the array. Avoid subtracting values to compare them: integer subtraction can overflow."
+          }
+        ]
+      },
+      {
+        "title": "Array.Sort calls your comparison",
+        "blocks": [
+          {
+            "text": "`Array.Sort` changes the original array. Its comparison receives two elements, x and y, and must return an int. The sort chooses which pairs to compare and may call the function many times. You supply the ordering rule, not a loop or a sequence of swaps."
+          },
+          {
+            "code": "int[] values = { 8, 3, 5 };\nArray.Sort(values,\n    (x, y) => x.CompareTo(y));\n// values is now 3, 5, 8"
+          },
+          {
+            "text": "The lambda means: \"For any two integers the sort gives me, compare x to y.\" For x = 3 and y = 8 it returns negative, so 3 belongs before 8. To sort descending, swap the comparison operands: `(x, y) => y.CompareTo(x)`. Array.Sort returns void; do not assign its result to an array."
+          }
+        ]
+      },
+      {
+        "title": "Two keys: break ties only",
+        "blocks": [
+          {
+            "text": "For words ordered by length, compare the lengths first. Only when that result is zero should a second rule decide the order. Here the second rule uses ordinal character ordering, which is independent of the device culture. Both rules return an integer comparison result."
+          },
+          {
+            "code": "string[] words = { \"pear\", \"fig\", \"kiwi\" };\nArray.Sort(words, (x, y) => {\n    int c = x.Length.CompareTo(y.Length);\n    if (c != 0) return c;\n    return string.CompareOrdinal(x, y);\n});\n// fig, kiwi, pear"
+          },
+          {
+            "text": "Fig has length 3, so it comes first. Kiwi and pear both have length 4, so the second comparison puts kiwi first. Returning c immediately when it is nonzero preserves the primary rule. A second independent sort can destroy the first ordering; use one comparison with a tie-breaker."
+          }
+        ]
+      }
+    ]
+  },
+  "problems": [],
+  "questions": [
+    {
+      "id": "csharp-basics-q01",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p1",
+        "prompt": "Write the palindrome check, keeping every ToLower or ToUpper result you need."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What is `t` after these lines run?",
+      "options": [
+        "\"tea!\"",
+        "\"TEA!\"",
+        "\"TEA\"",
+        "\"tea\""
+      ],
+      "answer": 0,
+      "explanation": "Strings never change in place: `ToUpper` returns a new string, and this line discards it, so `s` is still \"tea\". \"TEA!\" is what you get only with `s = s.ToUpper();`. Always ask whether a call returns a result or changes the object.",
+      "after": 0,
+      "code": "string s = \"tea\";\ns.ToUpper();\nstring t = s + \"!\";"
+    },
+    {
+      "id": "csharp-basics-q02",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the counting loop with the indexer, and say which line would throw for a new value."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What happens when this runs?",
+      "options": [
+        "The last line throws KeyNotFoundException; d[\"a\"] is 2",
+        "b is 0 and d[\"a\"] is 2",
+        "b is 0 and d.Count becomes 2",
+        "d[\"a\"]++ throws because the value is read-only"
+      ],
+      "answer": 0,
+      "explanation": "`d[\"a\"]++` reads 1 and stores 2 under the existing key, which is fine. Reading a missing key with the indexer throws; it does not return 0 and does not insert. Use `GetValueOrDefault` or `TryGetValue` when the key may be absent.",
+      "after": 1,
+      "code": "var d = new Dictionary<string, int>();\nd[\"a\"] = 1;\nd[\"a\"]++;\nint b = d[\"b\"];"
+    },
+    {
+      "id": "csharp-basics-q03",
+      "deskPractice": {
+        "problemID": "hash-tables-p1",
+        "prompt": "Write the complement lookup with TryGetValue from memory. Try it with [3, 3] and a target of 6."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `x`, `y`, `va` and `vb`?",
+      "options": [
+        "x is true, y is false, va and vb are both 0",
+        "x and y are both false, va and vb are both 0",
+        "x is true, y is false, vb is unassigned",
+        "x and y are both true, va and vb are both 0"
+      ],
+      "answer": 0,
+      "explanation": "The return value answers \"was the key there?\" and the out variable carries the value. \"a\" is stored with value 0, so x is true and va is 0. \"b\" is missing, so y is false and vb gets the default 0, which is why you test the bool and not the value.",
+      "after": 2,
+      "code": "var d = new Dictionary<string, int>();\nd[\"a\"] = 0;\nbool x = d.TryGetValue(\"a\", out int va);\nbool y = d.TryGetValue(\"b\", out int vb);"
+    },
+    {
+      "id": "csharp-basics-q04",
+      "deskPractice": {
+        "problemID": "csharp-collections-p1",
+        "prompt": "Write First value seen twice using the return value of TryAdd or HashSet.Add."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `first[7]` and `fails` after the loop?",
+      "options": [
+        "0 and 3",
+        "4 and 3",
+        "0 and 0",
+        "4 and 0"
+      ],
+      "answer": 0,
+      "explanation": "TryAdd stores 7 at index 0 and 3 at index 1, then returns false for each repeat without replacing anything: three repeats, so fails is 3. 4 would be the answer for `first[a[i]] = i`, where the newest value wins. TryAdd never throws for a duplicate key; Add does.",
+      "after": 3,
+      "code": "var first = new Dictionary<int, int>();\nint[] a = { 7, 3, 7, 3, 7 };\nint fails = 0;\nfor (int i = 0; i < a.Length; i++)\n    if (!first.TryAdd(a[i], i)) fails++;"
+    },
+    {
+      "id": "csharp-basics-q05",
+      "deskPractice": {
+        "problemID": "prefix-sum-p1",
+        "prompt": "Write a helper method that returns the sum of a range, and call it from your pivot loop."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `x` and `y`?",
+      "options": [
+        "x is 3, y is 8",
+        "x is 4, y is 8",
+        "x is 3, y is 7",
+        "x is 4, y is 7"
+      ],
+      "answer": 0,
+      "explanation": "The parameter `n` receives a copy of 3; changing `n` inside the method leaves the caller's `x` at 3. The method then returns (3 + 1) * 2 = 8. 7 would mean doubling before adding, which is not the order the lines run in.",
+      "after": 4,
+      "code": "int Bump(int n) {\n    n = n + 1;\n    return n * 2;\n}\nint x = 3;\nint y = Bump(x);"
+    },
+    {
+      "id": "csharp-basics-q06",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Write the comparison lambda for intervals, then write its Comparison<int[]> type out in full."
+      },
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`a` is a string and `b` is an int. Which type can hold the lambda `(a, b) => a.Length + b`?",
+      "options": [
+        "Func<string, int, int>",
+        "Func<int, string, int>",
+        "Func<string, int>",
+        "Action<string, int>"
+      ],
+      "answer": 0,
+      "explanation": "In `Func`, the parameter types come first in order and the return type is always last: string, int, then the int result. `Func<string, int>` takes only one parameter. `Action` is for lambdas that return nothing, and this one returns a value.",
+      "after": 5
+    },
+    {
+      "id": "csharp-basics-q07",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Write the interval comparison, and say aloud which sign puts the earlier start first."
+      },
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which test is true exactly when `a` belongs after `b` in ascending order?",
+      "options": [
+        "a.CompareTo(b) > 0",
+        "a.CompareTo(b) < 0",
+        "b.CompareTo(a) > 0",
+        "a.CompareTo(b) == 1"
+      ],
+      "answer": 0,
+      "explanation": "A positive result means `a` is greater, so it sorts after `b`. `b.CompareTo(a) > 0` is the reverse: it means `b` is greater. Only the sign is promised, so testing `== 1` can fail for types that return other positive numbers.",
+      "after": 6
+    },
+    {
+      "id": "csharp-basics-q08",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Sort the intervals by start descending, then change one thing to make it ascending."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Array.Sort(a, (x, y) => y.CompareTo(x))` runs on `{ 2, 9, 4 }`. When the sort calls the lambda with x = 2 and y = 9, what comes back, and where does 2 end up?",
+      "options": [
+        "A positive number, so 2 goes after 9",
+        "A negative number, so 2 goes before 9",
+        "A positive number, so 2 goes before 9",
+        "A negative number, so 2 goes after 9"
+      ],
+      "answer": 0,
+      "explanation": "The lambda computes `9.CompareTo(2)`, which is positive. Array.Sort reads positive as \"x belongs after y\", so 2 goes after 9, which gives descending order. Swapping the arguments is how you reverse a sort; the sort itself still treats the sign the same way.",
+      "after": 7
+    },
+    {
+      "id": "csharp-basics-q09",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Sort intervals by start, and on equal starts by end descending."
+      },
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What order does `w` end in?",
+      "options": [
+        "c, a, bb, ab",
+        "a, c, ab, bb",
+        "c, a, ab, bb",
+        "bb, ab, c, a"
+      ],
+      "answer": 0,
+      "explanation": "Length decides first, so the one-letter words come before the two-letter ones. Only on a tie does the second line run, and it compares `y` with `x`, which reverses alphabetical order: c before a, bb before ab. \"a, c, ab, bb\" is what you get with `CompareOrdinal(x, y)`.",
+      "after": 8,
+      "code": "string[] w = { \"bb\", \"a\", \"ab\", \"c\" };\nArray.Sort(w, (x, y) => {\n    int c = x.Length.CompareTo(y.Length);\n    if (c != 0) return c;\n    return string.CompareOrdinal(y, x);\n});"
+    },
+    {
+      "id": "csharp-basics-q10",
+      "deskPractice": {
+        "problemID": "hash-tables-p1",
+        "prompt": "Write Two Sum and say whether a later duplicate should overwrite the stored index."
+      },
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "For each event you want `last[user]` to hold that user's **most recent** timestamp. Which line goes in the loop?",
+      "options": [
+        "last[user] = t;",
+        "last.TryAdd(user, t);",
+        "last.Add(user, t);",
+        "if (!last.TryGetValue(user, out int old)) last[user] = t;"
+      ],
+      "answer": 0,
+      "explanation": "Indexer assignment inserts a new key or replaces an old value, so the latest event wins. TryAdd and the TryGetValue guard both keep the first timestamp and ignore later ones. Add throws on the user's second event.",
+      "after": 9
+    },
+    {
+      "id": "csharp-basics-q11",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the counting step of Top k frequent, making sure each new count is stored."
+      },
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "What is `count.Count` after this loop?",
+      "options": [
+        "0",
+        "2",
+        "3",
+        "It throws on the second a"
+      ],
+      "answer": 0,
+      "explanation": "`old` is a local copy of the value, so `old++` changes only that variable, and nothing is ever written back. The dictionary stays empty, so Count is 0. The fix is `count[ch] = old + 1;`: read, compute, then store.",
+      "after": 10,
+      "code": "var count = new Dictionary<char, int>();\nforeach (char ch in \"aba\") {\n    count.TryGetValue(ch, out int old);\n    old++;\n}"
+    },
+    {
+      "id": "csharp-basics-q12",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p4",
+        "prompt": "Write the interval sort's lambda and check that it returns an int."
+      },
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`a` is an `int[]`. What happens with `Array.Sort(a, (x, y) => x > y);`?",
+      "options": [
+        "It does not compile: the comparison must return an int",
+        "It sorts descending",
+        "It sorts ascending",
+        "It compiles but throws at run time"
+      ],
+      "answer": 0,
+      "explanation": "Array.Sort expects a Comparison<int>, which returns an int sign, and `x > y` is a bool, so the compiler rejects it. Other languages accept a boolean less-than, which is why this looks right. Write `x.CompareTo(y)` instead.",
+      "after": 11
+    }
+  ]
+}

@@ -1,0 +1,1171 @@
+{
+  "id": "big-o",
+  "title": "Big-O and Complexity",
+  "tagline": "Count how the work grows with the input, so you know whether a solution will pass before you write it.",
+  "lesson": {
+    "headings": {
+      "when": "Work out the cost when"
+    },
+    "idea": "Big-O answers one question before you run anything: if the input gets bigger, how much more work does this code do? You pick a size, usually called **n** (the length of the array, the number of nodes), count the basic steps as a function of n, and keep only the term that grows fastest, without its constant. One loop over the array is O(n). A loop inside a loop is O(n^2). Halving the problem at every step is O(log n).\n\nIt matters in an interview for a practical reason. A computer does roughly 10^8 simple steps per second. With n = 100,000, an O(n log n) solution is about two million steps and an O(n^2) solution is ten billion: the same answer, but one finishes at once and the other takes minutes. The size of the input tells you which class you have to reach, often before you know how.\n\nThe same counting applies to memory (**space complexity**): the extra structures you create, plus the memory held by unfinished calls if you recurse (the call stack), plus any output you build.\n\nEvery coding round ends with \"what is the time and space complexity?\". A full answer names the variables, gives both costs and a short reason: \"n is the length of the array; time is O(n log n) because of the sort, and space is O(1) because I only keep two indices\".",
+    "deepDive": [
+      {
+        "title": "What Big-O measures",
+        "blocks": [
+          {
+            "text": "Two solutions can both be correct and one of them still fails the interview, because on the large input it would run for an hour. **Big-O** is the vocabulary for that difference. It does not measure seconds. It describes how the amount of work **grows** as the input grows.\n\nThe input size is called **n**. You decide what n means and you say it out loud: the length of the array, the number of characters in the string, the number of nodes in the tree. Two inputs get two letters (n and m). A **step** is any small piece of work that takes the same time however big the input is: one comparison, one addition, one array read such as `a[i]`, one assignment."
+          },
+          {
+            "code": "int Sum(int[] a) {\n    int sum = 0;              // 1 step\n    for (int i = 0; i < a.Length; i++) {\n        sum += a[i];          // runs n times\n    }\n    return sum;               // 1 step\n}"
+          },
+          {
+            "text": "Count it loosely. The loop body runs n times, and each pass is a handful of steps (compare `i`, read `a[i]`, add, increment). Outside the loop there are a couple more. Call it 3n + 2. Big-O keeps only the part that matters when n is large and writes **O(n)**, said \"order n\" or \"linear\". Double the array and the work doubles."
+          }
+        ]
+      },
+      {
+        "title": "Why constants and small terms drop",
+        "blocks": [
+          {
+            "text": "Compare three made-up step counts as n grows:"
+          },
+          {
+            "figure": "n          3n + 10    100n     n * n\n10         40         1,000    100\n100        310        10,000   10,000\n1,000      3,010      10^5     10^6\n1,000,000  3,000,010  10^8     10^12"
+          },
+          {
+            "text": "Two things to see. First, the `+ 10` stops mattering almost at once. That is why **lower terms drop**: in n^2 + n, the n is noise next to n^2. Second, 100n is worse than n * n for small n, the two meet at n = 100, and from then on n * n loses by a wider margin every time n grows. A constant factor (3 or 100) changes the speed by a fixed ratio. A higher power changes the **shape** of the growth. That is why **constants drop**: 3n and 100n are both written O(n).\n\nThe rule: keep the fastest-growing term and delete its constant. 5n^2 + 3n + 8 is O(n^2). n + log n is O(n). n^2 / 2 is O(n^2). Terms in **different variables** both stay: n + m cannot be simplified unless you know how n and m relate.\n\nWhat the label buys you is a prediction. Make the input 10 times bigger: O(n) does 10 times the work, O(n^2) does 100 times, O(log n) does three or four more steps. What it does not tell you is which of two O(n) solutions is faster. Interviewers care about the class first."
+          }
+        ]
+      },
+      {
+        "title": "Fast classes: 1, log n, n, n log n",
+        "blocks": [
+          {
+            "text": "Seven classes cover nearly every interview answer. Each has a shape you can spot in code. The first four are the ones you are usually aiming for."
+          },
+          {
+            "code": "// O(1): no loop over the input\nint last = a[n - 1];\n\n// O(log n): halve until nothing is left\nfor (int k = n; k > 1; k /= 2) steps++;\n\n// O(n): visit each item once\nfor (int i = 0; i < n; i++) sum += a[i];\n\n// O(n log n): sort first, then one pass\nArray.Sort(a);"
+          },
+          {
+            "text": "**O(1), constant.** The work does not depend on n: arithmetic, `a[i]`, `dict[key]`, `stack.Push(x)`. A fixed number of O(1) steps is still O(1).\n\n**O(log n), logarithmic.** Every step throws away half of what is left. log2(n) is the number of times you can halve n before you reach 1: about 10 for a thousand, 20 for a million, 30 for a billion. Binary search (finding a value in a sorted array by halving the range left to search; see {{binary-search}}) is here, and so are adding to and removing from a heap (a structure that always hands back its smallest item; see {{heap}}). A loop whose variable doubles (`k *= 2`) counts the same way.\n\n**O(n), linear.** Each item is touched a fixed number of times: one loop, or three loops one after another.\n\n**O(n log n).** A log n job done n times, or a sort. `Array.Sort` and `List.Sort` are O(n log n), so any solution that sorts is at least this. In practice it is only a little slower than linear: a million items is about 20 million steps."
+          }
+        ]
+      },
+      {
+        "title": "Slow classes: n^2, 2^n, n!",
+        "blocks": [
+          {
+            "code": "// O(n^2): every pair\nfor (int i = 0; i < n; i++) {\n    for (int j = i + 1; j < n; j++) {\n        if (a[i] + a[j] == t) cnt++;\n    }\n}\n\n// O(2^n): every subset (skip it or take it)\nvoid Pick(int i) {\n    if (i == n) { cnt++; return; }\n    Pick(i + 1);\n    Pick(i + 1);\n}"
+          },
+          {
+            "text": "**O(n^2), quadratic.** A full loop inside a full loop: every pair of items. Fine for a thousand items, hopeless for a hundred thousand.\n\n**O(2^n), exponential.** Each item doubles the work, because the code tries both choices for it (in or out). Adding **one** item doubles the running time. Usable up to n of about 20 to 25.\n\n**O(n!), factorial.** Trying every ordering: n choices for the first position, n - 1 for the second, and so on. 10! is 3.6 million, 13! is already 6 billion, 20! is about 2 * 10^18. Usable up to n of about 10."
+          },
+          {
+            "figure": "n      log n  n log n  n^2    2^n\n10     3      33       100    1,024\n20     4      86       400    1,048,576\n100    7      664      10^4   10^30\n1,000  10     10^4     10^6   10^301\n10^6   20     2*10^7   10^12  (never)"
+          },
+          {
+            "text": "Read the table across the row for n = 100: the first four columns are nothing to a computer and the last one is more steps than there are atoms in your body. The jump from polynomial (n^2) to exponential (2^n) is the big cliff."
+          }
+        ]
+      },
+      {
+        "title": "Reading loops",
+        "blocks": [
+          {
+            "bullets": [
+              "Loops one after another **add**. A loop over `a` and then a loop over `b` is O(n + m).",
+              "A loop inside a loop **multiplies**. n outer passes times m inner passes is O(n * m).",
+              "An inner loop that starts at `i + 1` runs (n - 1) + (n - 2) + ... + 1 = n(n - 1) / 2 times. Half of n^2 is still O(n^2).",
+              "A loop variable that halves or doubles runs O(log n) times.",
+              "A loop whose body calls a method costs passes times **the method's cost**, not passes times 1."
+            ]
+          },
+          {
+            "text": "The rule people get wrong is \"nested means multiply\". It only holds when the inner loop starts over on every outer pass. Here it does not:"
+          },
+          {
+            "code": "// longest stretch with sum <= k (a[i] >= 0)\nint l = 0, sum = 0, best = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    while (sum > k) {\n        sum -= a[l];\n        l++;\n    }\n    best = Math.Max(best, r - l + 1);\n}"
+          },
+          {
+            "text": "Do not ask how often the `while` body can run per outer pass. Ask how often it can run **in total**. Each run moves `l` one place right, `l` never moves back, and it cannot pass the end of the array. So the body runs at most n times over the whole method: n outer passes plus at most n inner moves is O(n)."
+          },
+          {
+            "figure": "a = [3, 1, 4, 1, 2], k = 5\n\nr  a[r]  sum after  l  inner moves\n0  3     3          0  0\n1  1     4          0  0\n2  4     5          1  1\n3  1     5          2  1\n4  2     3          3  1\n\ninner moves in total: 3 (never over n)"
+          },
+          {
+            "text": "A loop of this shape is called a sliding window (see {{sliding-window-longest}}). The same argument covers two pointers walking toward each other from the two ends of an array ({{two-pointers-opposite}}), merging two sorted arrays, and a stack where every item is pushed once and popped at most once ({{mono-stack}}). And the opposite trap is a single loop that hides a second one:"
+          },
+          {
+            "code": "foreach (int x in a) {              // n passes\n    if (list.Contains(x)) cnt++;    // O(m) each\n}\n// O(n * m), although only one loop shows"
+          }
+        ]
+      },
+      {
+        "title": "Recursion: calls times work per call",
+        "blocks": [
+          {
+            "text": "For a recursive method, total time = (number of calls) x (work inside one call, not counting the calls it makes). To count the calls, draw the **call tree**: one node per call, with the calls it makes as its children."
+          },
+          {
+            "code": "long Ways(int n) {     // ways to climb n stairs\n    if (n <= 1) return 1;\n    return Ways(n - 1) + Ways(n - 2);\n}"
+          },
+          {
+            "figure": "               W(4)\n             /      \\\n         W(3)        W(2)\n        /    \\      /    \\\n     W(2)   W(1)  W(1)  W(0)\n    /    \\\n  W(1)  W(0)"
+          },
+          {
+            "text": "Nine calls for n = 4, and the tree keeps nearly doubling with each extra level: `Ways(30)` makes 2.7 million calls. Each call does O(1) work of its own, so the time is O(2^n). (The exact growth is about 1.6^n. Saying O(2^n) is the accepted upper bound.)\n\n**Depth** is a separate question, and it is what memory pays for. Every call that has not returned yet keeps a **stack frame**: a block holding its parameters and local variables. Only one root-to-leaf chain of the tree is alive at any moment, so the stack space is O(depth), not O(number of calls). `Ways(n)` is exponential in time but never more than n calls deep: O(n) space."
+          },
+          {
+            "figure": "recursive calls made    calls   depth\nf(n - 1)                n       n\nf(n / 2)                log n   log n\nf(n / 2) twice          2n      log n\nf(n - 1) twice          2^n     n\nn, then n - 1, ...      n!      n"
+          },
+          {
+            "text": "If each call also loops, add that work up level by level. Merge sort (sort each half of the array, then merge the two sorted halves; see {{sorting-algorithms}}) makes two half-size calls and then does O(n) merging: every level of its tree handles n items in total and there are log n levels, so O(n log n).\n\nMany of the calls above repeat: `W(2)` appears twice, and in a bigger tree thousands of times. **Memoisation** means storing each answer the first time it is computed and returning the stored value after that. The count then changes from \"calls in the tree\" to \"distinct inputs times work for each\": `Ways` has only n + 1 distinct inputs, so with a memo it is O(n) time."
+          }
+        ]
+      },
+      {
+        "title": "Space: what else you allocate",
+        "blocks": [
+          {
+            "text": "Space complexity counts the **extra** memory your code uses, as a function of n. The input itself is not counted. Three things are:"
+          },
+          {
+            "bullets": [
+              "Structures you create. A `HashSet` that may hold every item is O(n). A `bool[rows, cols]` is O(rows * cols). A few `int` variables are O(1).",
+              "The recursion stack: O(deepest chain of calls), even though you never wrote `new`.",
+              "The output, when you build one. Say it separately: \"O(n) for the result, O(1) beyond that\"."
+            ]
+          },
+          {
+            "text": "A recursive walk over a tree (nodes that each have child nodes below them; see {{dfs-tree}}) uses O(h) stack, where h is the height, the number of levels: about log n for a balanced tree, one whose branches are all about equally deep, and n for a tree that is one long chain. Returning all subsets of n items means 2^n lists of up to n items each: O(n * 2^n) just for the output.\n\nTime and space trade against each other. Finding a duplicate with two loops is O(n^2) time and O(1) space. With a `HashSet` it is O(n) time and O(n) space. Say which one you chose and why."
+          }
+        ]
+      },
+      {
+        "title": "Amortised cost: how a List grows",
+        "blocks": [
+          {
+            "text": "A `List<T>` is an array with spare room at the end. `Add` writes into the next free slot: O(1). When the array is full, `Add` first allocates an array **twice as large** and copies every item across, which is O(n) for that one call. So is `Add` O(1) or O(n)?\n\nIn .NET the first `Add` allocates room for 4 items, and the capacity doubles each time it runs out:"
+          },
+          {
+            "figure": "Add number  capacity   items copied\n1 to 4      4          0\n5           4 -> 8     4\n6 to 8      8          0\n9           8 -> 16    8\n10 to 16    16         0\n17          16 -> 32   16\n\n17 Adds = 17 writes + 28 copies"
+          },
+          {
+            "text": "Because the capacity doubles, the copies are 4 + 8 + 16 + ... and that sum always stays below 2n. So n Adds cost fewer than 3n steps **in total**: O(n) for all of them, O(1) each when you spread the cost out. That spread-out cost over a whole sequence of operations is called the **amortised** cost. The sentence to say: \"`Add` is amortised O(1); a single `Add` can be O(n) when it resizes.\"\n\nAmortised is not the same as average case. Nothing here depends on luck or on the data: the total is guaranteed. The same argument covers `StringBuilder.Append`, `Stack.Push` and `Queue.Enqueue`, and it is the same reasoning as the forward-only pointer earlier: one pass may be expensive, but all the passes together are bounded."
+          }
+        ]
+      },
+      {
+        "title": "Best, average and worst case",
+        "blocks": [
+          {
+            "text": "The same code can cost different amounts on different inputs of the same size."
+          },
+          {
+            "code": "int IndexOf(int[] a, int t) {\n    for (int i = 0; i < a.Length; i++) {\n        if (a[i] == t) return i;\n    }\n    return -1;\n}"
+          },
+          {
+            "bullets": [
+              "**Best case**: `t` is the first item. One step, O(1).",
+              "**Worst case**: `t` is last or missing. n steps, O(n).",
+              "**Average case** (`t` equally likely anywhere): about n / 2 steps, which is still O(n)."
+            ]
+          },
+          {
+            "text": "Unless you are told otherwise, a complexity quoted in an interview is the **worst case**.\n\nTextbooks also write **big-Theta**, using the Greek capital letter theta, a circle with a bar across it. Strictly, O(n) is only a ceiling: the work grows no faster than n, so a single loop is also O(n^2), just not usefully. Theta of n is a **tight** bound: the work grows exactly this fast, in proportion to n, neither faster nor slower. Interviews almost always just say O and mean the tight bound, so quote the smallest class that is true.\n\nTwo average-case results are quoted so often that you should know them with their caveat. Operations on `Dictionary` and `HashSet`, which are hash tables (see {{hash-tables}}), are O(1) **on average** and O(n) in the worst case, when many keys collide, that is, land in the same slot (bucket) of the table.\n\nQuicksort, a sorting method explained in the {{sorting-algorithms}} lesson, is O(n log n) on average and O(n^2) in the worst case. .NET's `Array.Sort` protects itself against that bad case, so quote O(n log n) for it."
+          }
+        ]
+      },
+      {
+        "title": "Hidden costs in C#",
+        "blocks": [
+          {
+            "text": "One line of C# can hide a loop. These are the calls that turn an O(n) solution into O(n^2) with no nested loop in sight:"
+          },
+          {
+            "figure": "call                       cost\ns += x, s1 + s2            O(length)\ns.Substring(i, len)        O(len)\ns.Contains, s.IndexOf      O(n)\nlist.Contains, IndexOf     O(n)\nlist.Insert(0, x)          O(n)\nlist.RemoveAt(0), Remove   O(n)\nlist.Add, RemoveAt(last)   O(1) *\nset.Contains, dict[key]    O(1) average\na.Max(), a.Min(), a.Sum()  O(n)\nArray.Sort, list.Sort      O(n log n)\nnew List<int>(other)       O(n)\n\n* amortised for Add"
+          },
+          {
+            "text": "Strings are the worst offender. A `string` can never be changed after it is created, so `s += c` builds a whole new string and copies the old one into it. In a loop that is 1 + 2 + 3 + ... + n character copies: O(n^2)."
+          },
+          {
+            "code": "// O(n^2): copies the result on every pass\nstring res = \"\";\nforeach (char c in s) res += c;\n\n// O(n): appends into a growing buffer\nvar sb = new StringBuilder();\nforeach (char c in s) sb.Append(c);\nstring res2 = sb.ToString();"
+          },
+          {
+            "text": "`List.Insert(0, x)` shifts every existing item one place to the right. `List.Contains` scans from the front. `Substring` copies the characters it returns. Sorting inside a loop multiplies n log n by the number of passes.\n\nWhen a hidden O(n) call sits inside a loop, the fix is nearly always one of three: move the call out of the loop (sort once, before it), switch the structure (`HashSet` for membership, `StringBuilder` for building text, `Queue` for removing from the front), or do the work at the cheap end (`Add` at the back, then `Reverse` once)."
+          }
+        ]
+      },
+      {
+        "title": "From input size to a target complexity",
+        "blocks": [
+          {
+            "text": "Problem statements give limits such as \"n up to 10^5\". Those limits are a hint about the intended solution. The rule of thumb is about 10^8 simple steps per second. Work out n, n^2 and so on for the largest input and see which class fits."
+          },
+          {
+            "figure": "n up to          slowest that passes\n10               O(n!)\n20               O(2^n), even O(2^n * n)\n300              O(n^3)\n1,000 to 5,000   O(n^2)\n100,000          O(n log n)\n1,000,000        O(n), O(n log n)\n1,000,000,000    O(log n) or O(1)"
+          },
+          {
+            "text": "How to use it. n = 100,000 means a pair loop is about 10^10 steps, well over a minute: the interviewer wants a hash table, a sort, two pointers or a heap. n = 20 says the opposite: nobody expects better than exponential, so trying every subset is the intended answer. n = 1,000,000,000 means you cannot even loop from 1 to n in time: look for a formula or a binary search.\n\nWhen the interviewer gives no limit, ask: \"How large can the input get?\" It is a normal question and the answer picks your algorithm."
+          }
+        ]
+      },
+      {
+        "title": "Saying it in the interview",
+        "blocks": [
+          {
+            "text": "A complete answer has four parts: name the variables, give the time, give the space, and give each a one-clause reason. For example: \"Let n be the number of intervals. Sorting is O(n log n) and the merge pass is O(n), so time is O(n log n). Space is O(n) for the output list and O(1) beyond that.\""
+          },
+          {
+            "bullets": [
+              "Name every variable: n items, m queries, k for a window or heap size, L for the length of a string, V and E for the nodes and edges of a graph (items joined by connections; see {{dfs-graph}}), rows and cols for a grid, h for the height of a tree.",
+              "Different inputs get different letters. Two arrays are O(n + m) or O(n * m), never just O(n).",
+              "Strings inside collections multiply. Comparing or hashing a string of length L costs O(L), so sorting n such strings is O(n * L * log n).",
+              "Quote the worst case, and say \"on average\" or \"amortised\" when that is what you mean (hash lookups, `List.Add`).",
+              "Give the brute force first, then the improvement: \"all pairs is O(n^2); with a set it is O(n) time for O(n) space\"."
+            ]
+          },
+          {
+            "text": "When the interviewer asks \"can you do better?\", they are asking for a lower class or less memory, not a smaller constant."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Before coding: read the limits, or ask how big n gets, and decide which class you need. n up to 100,000 rules out O(n^2).",
+      "Right after describing a brute force: state its cost, then say which part you will speed up.",
+      "Whenever a loop body calls something (`Contains`, `Substring`, `Insert`, `Sort`, your own helper): multiply by the cost of that call.",
+      "Whenever you recurse: count the calls, the work inside one call, and the deepest chain of calls for the stack.",
+      "When you finish: give time and space, say what n, m and k are, and say worst case unless you mean average or amortised.",
+      "When asked \"can you do better?\": the interviewer wants a lower class or less memory, not a smaller constant."
+    ],
+    "notWhen": [
+      "If two loops are nested but the inner index only ever moves forward over the whole run (two pointers, sliding window), the total is O(n), not O(n^2).",
+      "If a single loop calls `list.Contains`, `Substring` or `s += x` in its body, each pass costs O(n) and the loop is O(n^2), not O(n).",
+      "If a method makes two recursive calls on **half** the input (merge sort), it is O(n log n), not O(2^n). Exponential needs two calls that each shrink the input by only one.",
+      "If loops run one after another over different inputs, the cost is O(n + m), not O(n * m). Only nesting multiplies.",
+      "If a cost is amortised O(1) (`List.Add`), the total over a run of calls is guaranteed whatever the data. That is different from average O(1) (a `Dictionary` lookup), which depends on the data."
+    ],
+    "template": "long Shapes(int[] a) {\n    int n = a.Length;\n    long steps = 1;                  // O(1)\n    for (int k = n; k > 1; k /= 2) { // O(log n)\n        steps++;\n    }\n    for (int i = 0; i < n; i++) {    // O(n)\n        steps++;\n    }\n    for (int i = 0; i < n; i++) {    // O(n log n)\n        for (int k = n; k > 1; k /= 2) {\n            steps++;\n        }\n    }\n    for (int i = 0; i < n; i++) {    // O(n^2)\n        for (int j = i + 1; j < n; j++) {\n            steps++;\n        }\n    }\n    return steps;\n}\nlong Subsets(int i, int n) {         // O(2^n)\n    if (i == n) return 1;\n    return Subsets(i + 1, n) + Subsets(i + 1, n);\n}",
+    "templateNotes": [
+      "`k /= 2`: the loop variable halves, so the loop runs about log2(n) times: 3 times for 8, 9 for 1,000, 19 for a million (log2 of each, rounded down). A variable that doubles (`k *= 2`) counts the same way.",
+      "Blocks written one after another **add**. The total for `Shapes` is 1 + log n + n + n log n + n^2 / 2, and only the largest term survives: O(n^2).",
+      "A loop inside a loop **multiplies**: n passes of a log n loop is O(n log n).",
+      "`j = i + 1` makes the inner loop one shorter on each pass: (n - 1) + (n - 2) + ... + 0 = n(n - 1) / 2. Half of n^2 is still O(n^2).",
+      "`Subsets(0, n)` makes two calls per call and is n levels deep: 2^(n + 1) - 1 calls, so O(2^n) time, but only O(n) stack because one chain of calls is alive at a time.",
+      "Nothing in `Shapes` allocates memory that grows with n, so its extra space is O(1)."
+    ],
+    "walkthrough": "Run `Shapes` on an array of 8 items and watch what each block adds to `steps`.\nThe halving loop sees k = 8, 4, 2 and stops when k is 1: 3 passes, which is log2(8).\nThe single loop adds 8.\nThe loop around a halving loop adds 8 x 3 = 24.\nThe pair loop adds 7 + 6 + ... + 0 = 28, which is 8 x 7 / 2.\n\nNow double n to 16. The halving loop goes from 3 to 4, the single loop from 8 to 16, the n log n block from 24 to 64, and the pair loop from 28 to 120. The quadratic block was under half of the total at n = 8 and is more than half at n = 16; at n = 1,000 it is 499,500 of 509,510 steps. That is what \"the largest term dominates\" means, and why the method as a whole is O(n^2).\n\n`Subsets(0, 3)` makes 15 calls (1 + 2 + 4 + 8) and returns 8, the number of subsets of 3 items. At most 4 of those calls are unfinished at any moment.",
+    "walkthroughTrace": "Shapes, n = 8\n\nblock         passes        steps\nstart         -             1\nhalving       k = 8, 4, 2   3\nsingle loop   i = 0..7      8\nloop x halve  8 x 3         24\npairs         7 + 6 +..+ 0  28\ntotal                       64\n\nn = 16: 1 + 4 + 16 + 64 + 120 = 205\n\nSubsets(0, 3): 15 calls, depth 4",
+    "time": "O(n^2)",
+    "space": "O(1)",
+    "complexityWhy": "These are the costs of `Shapes`. Its blocks run one after another, so their costs add: 1 + log n + n + n log n + n(n - 1) / 2. Dropping the constants and every term except the fastest-growing one leaves O(n^2). It uses a handful of `int` and `long` variables whatever n is, so the extra space is O(1). `Subsets` is separate: O(2^n) time, because its call tree doubles on each of n levels, and O(n) space for the call stack.",
+    "pitfalls": [
+      "Saying O(n) because you see one loop, when its body hides an O(n) call: `Contains` on a list, `Substring`, `s += x`, `Insert(0, x)`.",
+      "Saying O(n^2) for every nested loop. Check whether the inner index starts over on each pass (multiply) or only ever moves forward (add).",
+      "Forgetting the call stack when stating space. A recursive method that allocates nothing still uses O(depth).",
+      "Using one letter for two different inputs. Two arrays, or the rows and columns of a grid, need two variables.",
+      "Forgetting that a sort dominates: sort and then one pass is O(n log n), not O(n).",
+      "Treating the output as free. Returning every subset or every permutation costs at least their total size, in time and in space."
+    ],
+    "csharpTips": [
+      "`string` cannot be changed in place, so `s += x` in a loop is O(n^2). Build text with `StringBuilder`: `Append` in the loop, `ToString()` once at the end.",
+      "Membership: `HashSet<T>.Contains` and `Dictionary.ContainsKey` are O(1) on average; `List<T>.Contains` and `Array.IndexOf` are O(n).",
+      "`List<T>`: `Add` (amortised) and `RemoveAt(Count - 1)` are O(1); `Insert(0, x)` and `RemoveAt(0)` are O(n). Use `Queue<T>` when you remove from the front.",
+      "`Array.Sort` and `List<T>.Sort` are O(n log n) in the worst case and sort in place. LINQ calls such as `Max()`, `Sum()`, `Contains()` and `ToList()` each walk the whole sequence."
+    ]
+  },
+  "problems": [
+    {
+      "id": "big-o-p1",
+      "title": "Any duplicate: from n^2 to n",
+      "difficulty": "Easy",
+      "prompt": "Return true if any value appears at least twice in an integer array. Example: [3, 1, 4, 1] gives true and [3, 1, 4] gives false. The array can hold 100,000 values, so say what each approach costs before you choose one.",
+      "insight": "**Key insight:** The pair loop keeps re-answering one question: have I seen this value already? A `HashSet` answers that in O(1) on average, and `seen.Add(x)` returns false when `x` is already present, so a single call both tests and records. That buys O(n) time for O(n) extra memory; sorting first and checking neighbours is the O(n log n) middle option.\n\nThe obvious approach compares every pair: n(n - 1) / 2 comparisons, about 5 billion for n = 100,000. The size of the input says to aim for O(n log n) or better. What the pair loop keeps recomputing is the answer to \"have I seen this value before?\", and a `HashSet` answers that in O(1) on average. `Add` returns false when the value is already present, so one call both tests and records. This is the standard trade: O(n) extra memory buys a drop from O(n^2) to O(n).\n\nThe trace compares the step counts of three options as n grows: all pairs, sort and then compare neighbours (n log2 n), and the set.",
+      "trace": "n        pairs     sort      set\n1,000    499,500   ~10,000   1,000\n10,000   ~5*10^7   ~133,000  10,000\n100,000  ~5*10^9   ~1.7M     100,000",
+      "code": "bool HasDuplicate(int[] a) {\n    var seen = new HashSet<int>();\n    foreach (int x in a) {\n        if (!seen.Add(x)) return true;\n    }\n    return false;\n}",
+      "time": "O(n) on average",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the array. The loop runs at most n times and each `Add` is O(1) on average, so the time is O(n) on average (say \"on average\": hash operations are not O(1) in the worst case). The set can end up holding every value, so the extra space is O(n). Sorting first and comparing neighbours would be O(n log n) time with no extra structure, but it reorders the caller's array. The pair loop is O(n^2) time and O(1) space."
+    },
+    {
+      "id": "big-o-p2",
+      "title": "Run-length encoding without a hidden n^2",
+      "difficulty": "Medium",
+      "prompt": "Compress a string by replacing each run of equal characters with the character followed by the length of the run: `aaabcc` becomes `a3b1c2`. The string can be a million characters long.",
+      "insight": "**Key insight:** The nested loop is not quadratic: `j` scans to the end of a run and then `i` jumps to `j`, so every character is passed by `j` once and the two loops together do n steps. The real O(n^2) hides in output: `res += ...` copies the whole string per run, while `StringBuilder.Append` writes into a doubling buffer, so all appends together cost O(n).\n\nTwo traps hide in the obvious code. The first is the loop inside a loop: for each run start `i`, an inner loop walks `j` to the end of the run. It looks quadratic, but `i` then jumps to `j`, so every character is passed by `j` exactly once and the two loops together do n steps.\n\nThe second is the output. `res += ...` would copy the whole result for every run, which is O(n^2) when there are many short runs. `StringBuilder.Append` writes into a buffer that grows by doubling, so all the appends together are O(n).\n\nEach row of the trace is one pass of the outer loop: where the run starts, where `j` stops, and the builder's contents after the two appends.",
+      "trace": "s = aaabcc\n\ni  j stops at  sb after\n0  3           a3\n3  4           a3b1\n4  6           a3b1c2\n\nj moved 6 times in total = n",
+      "code": "string Compress(string s) {\n    var sb = new StringBuilder();\n    int i = 0;\n    while (i < s.Length) {\n        int j = i;\n        while (j < s.Length && s[j] == s[i]) {\n            j++;\n        }\n        sb.Append(s[i]);\n        sb.Append(j - i);\n        i = j;\n    }\n    return sb.ToString();\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of `s`. `j` advances once per character over the whole run of the method, because each outer pass starts `j` where the previous one stopped, and the outer loop runs once per run of equal characters, at most n times. So the two loops are O(n) together. Each run appends one character and a count of at most 7 digits, and appends are amortised O(1) per character, so building the output is O(n) too. The builder holds at most 2n characters: O(n) space for the output and O(1) beyond it."
+    },
+    {
+      "id": "big-o-p3",
+      "title": "Smallest gap: when the sort dominates",
+      "difficulty": "Medium",
+      "prompt": "Given an array of at least two integers, return the smallest absolute difference between any two of them. Example: [8, 1, 12, 5] gives 3 (from 8 and 5). The array can hold 100,000 values.",
+      "insight": "**Key insight:** Once the values are sorted, the closest pair must be **adjacent**: any value lying between two others is nearer to each of them than they are to each other. So one O(n log n) sort followed by one O(n) pass over neighbours replaces the O(n^2) pair check, and the sort is the term you report. Compute `gap` as a `long` because two far-apart ints overflow.\n\nBrute force checks all pairs: O(n^2), about 5 billion pair checks at n = 100,000. The observation that removes it: once the values are in sorted order, the closest pair must be **neighbours**, because any value that lies between two others is closer to each of them than they are to each other. So sort, then make one pass over adjacent pairs.\n\nThe cost statement has two parts and you say both: the sort is O(n log n), the pass is O(n), and the larger one wins. Sorting a copy leaves the caller's array untouched at the price of O(n) space; say that you would sort in place if the caller allows it. The gap is computed as a `long` because two ints that are far apart can differ by more than `int.MaxValue`.\n\nThe trace shows the sorted copy and one row per pass of the loop.",
+      "trace": "a = [8, 1, 12, 5]\nsorted copy b = [1, 5, 8, 12]\n\ni  b[i-1]  b[i]  gap  best\n1  1       5     4    4\n2  5       8     3    3\n3  8       12    4    3\n\nreturn 3",
+      "code": "long MinGap(int[] a) {\n    var b = (int[])a.Clone();\n    Array.Sort(b);\n    long best = long.MaxValue;\n    for (int i = 1; i < b.Length; i++) {\n        long gap = (long)b[i] - b[i - 1];\n        best = Math.Min(best, gap);\n    }\n    return best;\n}",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the array. Cloning is O(n), `Array.Sort` is O(n log n) and the scan is O(n). They run one after another, so the costs add and the sort dominates: O(n log n) time. The copy takes O(n) space. Sorting `a` itself would leave only the sort's own O(log n) call stack as extra space, but it changes the caller's data, which you should mention before doing it."
+    },
+    {
+      "id": "big-o-p4",
+      "title": "Grid routes: from exponential to rows x cols",
+      "difficulty": "Hard",
+      "prompt": "A robot starts in the top-left cell of a grid and may only move right or down. Cells holding 1 are walls and cells holding 0 are open; the start is open. Count the different routes to the bottom-right cell. Example: a 3 x 3 grid with a wall in the centre has 2 routes. The grid can be 15 x 15.",
+      "insight": "**Key insight:** The recursion `Go(r, c) = Go(r + 1, c) + Go(r, c + 1)` branches twice per call and so explodes exponentially, but there are only `rows x cols` distinct `(r, c)` inputs, so almost every call repeats an earlier one. Store each cell's answer in `memo` the first time and the cost drops to distinct cells times O(1) work per cell.\n\nThe direct recursion says: routes from (r, c) = routes from the cell below + routes from the cell to the right. Analyse it with the recursion rule. Each call makes two calls, and a route is rows + cols - 2 moves long, so the call tree is about that deep: O(2^(rows + cols)) calls. On an open 15 x 15 grid that is 230 million calls.\n\nNow count **distinct inputs** instead of calls: (r, c) has only rows x cols possible values, so the recursion must be solving the same cells again and again. Store each cell's answer the first time it is computed (memoisation) and every later call for that cell returns at once. The cost becomes (distinct cells) x (work per cell).\n\nThe trace gives the number of calls to `Go` on open square grids, without the memo and with it.",
+      "trace": "open grid  no memo      with memo\n4 x 4      99           31\n8 x 8      18,875       127\n12 x 12    3,997,447    287\n15 x 15    230,001,839  449",
+      "code": "long Routes(int[][] g) {\n    var memo = new Dictionary<(int, int), long>();\n    return Go(g, 0, 0, memo);\n}\nlong Go(int[][] g, int r, int c,\n        Dictionary<(int, int), long> memo) {\n    int rows = g.Length, cols = g[0].Length;\n    if (r == rows || c == cols) return 0;\n    if (g[r][c] == 1) return 0;\n    if (r == rows - 1 && c == cols - 1) return 1;\n    if (memo.TryGetValue((r, c), out long v)) {\n        return v;\n    }\n    long res = Go(g, r + 1, c, memo)\n             + Go(g, r, c + 1, memo);\n    memo[(r, c)] = res;\n    return res;\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "Let R be the number of rows and C the number of columns. With the memo, each of the R * C cells is worked out once, and working one out is O(1) plus two calls, each of which either returns at once or works out another cell for the first time. So there are at most 2 * R * C + 1 calls: O(R * C) time, with dictionary operations O(1) on average. Space is O(R * C) for the memo plus O(R + C) for the call stack, because the deepest chain of calls is one route long. Without the memo the time is O(2^(R + C)) and the space only O(R + C): memory traded for time."
+    }
+  ],
+  "questions": [
+    {
+      "id": "big-o-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A problem says `n` can be as large as 100,000 and solutions get about one second. Using the rule of thumb of 10^8 simple steps per second, which is the slowest class below that will still pass?",
+      "options": [
+        "O(n^2)",
+        "O(n log n)",
+        "O(n^2 log n)",
+        "O(2^n)"
+      ],
+      "answer": 1,
+      "explanation": "At n = 100,000, n log n is about 1.7 million steps, far inside the budget. O(n^2) is 10^10 steps, roughly 100 seconds, and O(n^2 log n) is worse still. O(2^n) is out of reach for any n beyond about 25. A limit of 10^5 is the classic signal that the intended solution sorts, uses a hash table or a heap, or makes a single pass.",
+      "after": 11
+    },
+    {
+      "id": "big-o-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You must pick the best group out of `n` items, with `n` at most 20, and the scoring rule is too irregular for any shortcut. Which is the most expensive of these plans that still finishes in about a second (10^8 simple steps)?",
+      "options": [
+        "Try every ordering of the items, scoring each in O(n)",
+        "Try every pair of subsets, scoring each pair in O(1)",
+        "Try every subset, scoring each in O(n)",
+        "Try every ordering of every subset"
+      ],
+      "answer": 2,
+      "explanation": "There are 2^20 subsets, about a million, and scoring each in O(n) gives about 21 million steps: comfortable. The orderings number 20!, about 2.4 * 10^18, and the pairs of subsets 4^20, about 10^12; both are hopeless, and orderings of subsets are worse again. A limit as small as 20 is a deliberate hint that an O(2^n) or O(2^n * n) search is intended, while a factorial search stops being usable at around n = 10.",
+      "after": 11
+    },
+    {
+      "id": "big-o-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`n` is a single number as large as 1,000,000,000 (a value, not the length of an array). You must return how many integers from 1 to `n` are divisible by 3 or by 5. Which plan fits a one-second limit, at roughly 10^8 simple steps per second?",
+      "options": [
+        "Loop from 1 to n and test each number",
+        "Fill a `bool[n + 1]` table of multiples, then count",
+        "Add the multiples of 3 and of 5 to a `HashSet<int>`",
+        "Use integer division: n / 3 + n / 5 - n / 15"
+      ],
+      "answer": 3,
+      "explanation": "With n up to 10^9 even one plain loop is about ten seconds by the 10^8 rule, so every O(n) plan is too slow, and the table or the set would also need gigabytes of memory. The number of multiples of d up to n is `n / d` in integer division; adding the counts for 3 and 5 counts the multiples of 15 twice, so subtract them once. That is O(1). When the input is a huge number instead of a collection, look for a formula or an O(log n) method.",
+      "after": 11
+    },
+    {
+      "id": "big-o-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "With `n` nodes this method is O(n^2). Which change makes it O(n) and still returns the values with the last node's value first?",
+      "code": "List<int> Backwards(ListNode head) {\n    var res = new List<int>();\n    for (var p = head; p != null; p = p.next) {\n        res.Insert(0, p.val);\n    }\n    return res;\n}",
+      "options": [
+        "Create the list as `new List<int>(1024)` so that it never resizes",
+        "Call `res.Add(p.val)` in the loop and `res.Reverse()` once after it",
+        "Call `res.Add(p.val)` in the loop and return `res` unchanged",
+        "Replace the `for` loop with a `while` loop over `p`"
+      ],
+      "answer": 1,
+      "explanation": "`Insert(0, x)` shifts every item already in the list one place to the right, so the n inserts cost 0 + 1 + ... + (n - 1) shifts: O(n^2). `Add` is amortised O(1) and one `Reverse` at the end is O(n), so the total drops to O(n) with the same order. `Add` without the reverse is fast but returns the values first-to-last, which is the wrong result. Pre-sizing the list avoids resizes, not shifts, and the kind of loop changes nothing.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`a` and `b` each hold `n` values, and `Sort` costs O(n log n) every time it is called. Which single change lowers the Big-O of the whole method?",
+      "code": "long Score(List<int> a, List<int> b) {\n    long res = 0;\n    foreach (int x in a) {\n        b.Sort();\n        if (b.Contains(x)) res += b[0];\n    }\n    return res;\n}",
+      "options": [
+        "Move `b.Sort()` to just before the loop",
+        "Copy `b` into a `HashSet<int>` before the loop and test that set",
+        "Replace `b[0]` with `b.Min()`",
+        "Loop by index: `for (int i = 0; i < a.Count; i++)`"
+      ],
+      "answer": 0,
+      "explanation": "Each pass costs O(n log n) for the sort plus O(n) for `Contains`, so the method is O(n^2 log n) and the sort is the dominating term. Sorting once before the loop leaves n passes of an O(n) `Contains`: O(n^2), a lower class. Switching to a `HashSet` removes only the smaller term, so the total stays O(n^2 log n); you would need both changes to reach O(n log n). `b.Min()` adds another O(n) scan per pass, and the style of loop does not change the count.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q06",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "What is the worst-case running time of `HasPair` for an array of `n` values?",
+      "code": "bool HasPair(int[] a, int t) {\n    for (int i = 0; i < a.Length; i++) {\n        for (int j = i + 1; j < a.Length; j++) {\n            if (a[i] + a[j] == t) return true;\n        }\n    }\n    return false;\n}",
+      "options": [
+        "O(n^2)",
+        "O(n log n)",
+        "O(n)",
+        "O(2^n)"
+      ],
+      "answer": 0,
+      "explanation": "When no pair matches, the inner loop runs (n - 1) + (n - 2) + ... + 1 = n(n - 1) / 2 times. Dropping the constant 1/2 and the lower term leaves O(n^2). O(n log n) is the tempting wrong answer because the inner loop shrinks, but it shrinks by one on each pass, not by half; only halving produces a log. The early `return` helps the best case, not the worst.",
+      "after": 5
+    },
+    {
+      "id": "big-o-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`a` (length `n`) and `b` (length `m`) are both sorted ascending. What is the worst-case running time?",
+      "code": "int Common(int[] a, int[] b) {\n    int i = 0, j = 0, cnt = 0;\n    while (i < a.Length && j < b.Length) {\n        if (a[i] == b[j]) { cnt++; i++; j++; }\n        else if (a[i] < b[j]) i++;\n        else j++;\n    }\n    return cnt;\n}",
+      "options": [
+        "O(n * m)",
+        "O(min(n, m))",
+        "O((n + m) log(n + m))",
+        "O(n + m)"
+      ],
+      "answer": 3,
+      "explanation": "Every pass of the loop moves `i` or `j` forward by at least one, and neither ever moves back, so there can be at most n + m passes: O(n + m). O(n * m) would need one index to start over for each value of the other. O(min(n, m)) is wrong because the loop can walk the whole of the longer array before the shorter one runs out, for example when `b` holds a single value larger than everything in `a`. Nothing is sorted or halved here, so there is no log factor.",
+      "after": 5
+    },
+    {
+      "id": "big-o-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "`n` is a positive `int`. What is the running time of this code as a function of `n`?",
+      "code": "int c = 0;\nfor (long i = 1; i <= n; i *= 2) {\n    for (long j = 0; j < i; j++) {\n        c++;\n    }\n}",
+      "options": [
+        "O(log n)",
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)"
+      ],
+      "answer": 1,
+      "explanation": "The outer loop runs about log2(n) times, but the inner loop is not n long each time: it runs i times, with i = 1, 2, 4, ... up to at most n. That sum is less than 2n, because each term equals all the earlier terms together plus one. So the total is O(n). O(n log n) comes from multiplying the log n passes by a worst-case inner length of n, which over-counts every pass except the last.",
+      "after": 8
+    },
+    {
+      "id": "big-o-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "What are the running time and the peak depth of the call stack for `F(n)`?",
+      "code": "int F(int n) {\n    if (n == 0) return 1;\n    return F(n - 1) + F(n - 1);\n}",
+      "options": [
+        "O(n) time, O(n) stack",
+        "O(2^n) time, O(2^n) stack",
+        "O(2^n) time, O(n) stack",
+        "O(n^2) time, O(n) stack"
+      ],
+      "answer": 2,
+      "explanation": "Each call makes two calls on n - 1, so the call tree doubles at every level and has 2^(n + 1) - 1 nodes: O(2^n) time. The stack only ever holds one chain of unfinished calls, from `F(n)` down to `F(0)`, because the first `F(n - 1)` returns completely before the second one starts: depth n + 1, so O(n). O(2^n) stack confuses the total number of calls with the number alive at once. O(n) time would be right only if the result of one call were reused, as in `2 * F(n - 1)`.",
+      "after": 6
+    },
+    {
+      "id": "big-o-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`dict` holds words, and hashing a string reads every one of its characters. For a string `s` of length `n`, what is the running time of this method?",
+      "code": "int Suffixes(string s, HashSet<string> dict) {\n    int cnt = 0;\n    for (int i = 0; i < s.Length; i++) {\n        if (dict.Contains(s.Substring(i))) cnt++;\n    }\n    return cnt;\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^3)",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "`s.Substring(i)` copies the n - i characters from position i to the end, and hashing that new string reads all of them again. Summed over i that is n + (n - 1) + ... + 1, about n^2 / 2 characters: O(n^2). O(n) assumes that a `HashSet` lookup is O(1) whatever the key, but for a string key it costs O(length of the key). There is no third nested factor, so O(n^3) over-counts.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "`grid` has `R` rows of `C` values each. `SequenceEqual` compares two rows item by item and stops at the first difference. What is the worst-case running time?",
+      "code": "bool HasEqualRows(int[][] grid) {\n    for (int r = 0; r < grid.Length; r++) {\n        for (int p = 0; p < r; p++) {\n            if (grid[r].SequenceEqual(grid[p])) {\n                return true;\n            }\n        }\n    }\n    return false;\n}",
+      "options": [
+        "O(R^2 * C)",
+        "O(R * C)",
+        "O(R^2)",
+        "O(R * C^2)"
+      ],
+      "answer": 0,
+      "explanation": "The two loops visit every pair of rows: R(R - 1) / 2 pairs, which is O(R^2). Each pair is compared with `SequenceEqual`, which in the worst case (rows that differ only in their last value) reads all C values of both rows. Multiply: O(R^2 * C). O(R^2) forgets that the call inside the loop is itself a loop. O(R * C) is the size of the input, which is what a solution that hashes each row could reach, not what this code does.",
+      "after": 5
+    },
+    {
+      "id": "big-o-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "`Cost(a, 0, a.Length)` is called on an array of `n` values. What is its running time?",
+      "code": "long Cost(int[] a, int lo, int hi) {\n    if (hi - lo <= 1) return 0;\n    int mid = lo + (hi - lo) / 2;\n    long c = Cost(a, lo, mid) + Cost(a, mid, hi);\n    for (int i = lo; i < hi; i++) c += a[i];\n    return c;\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(2^n)"
+      ],
+      "answer": 1,
+      "explanation": "Each call splits its range in half, so the call tree has about log2(n) levels. The loop in a call costs the length of that call's own range, and the ranges on one level add up to n, so every level costs O(n): O(n log n) in total, the same shape as merge sort. O(2^n) is the trap of seeing two recursive calls; that applies when each call shrinks the problem by one, not by half. O(n) would be right without the loop, since there are only about 2n calls, and O(n^2) would need n levels.",
+      "after": 6
+    },
+    {
+      "id": "big-o-q13",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Each expression is a step count for an input of size `n`. Which of them simplify to O(n)? Select all that apply.",
+      "options": [
+        "3n + 10",
+        "n + log n",
+        "n / 2 + 500",
+        "n log n + n",
+        "n^2 / 1000 + n"
+      ],
+      "answers": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Keep the fastest-growing term and drop its constant. In 3n + 10 and n / 2 + 500 that term is a multiple of n, and in n + log n the log is the lower term, so all three are O(n). n log n + n is O(n log n), because n log n outgrows n. n^2 / 1000 + n is O(n^2): dividing by 1000 only delays the moment the square takes over (here at n = 1,000), it does not change the class.",
+      "after": 3
+    },
+    {
+      "id": "big-o-q14",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`List<T>.Add` is described as **amortised O(1)**. What does that claim mean?",
+      "options": [
+        "Every single call to `Add` takes constant time, whatever the size of the list",
+        "`Add` is O(1) for typical data but can be O(n) for unlucky values",
+        "n calls to `Add` on an empty list take O(n) in total, although one that resizes can take O(n)",
+        "`Add` is O(1) only when the capacity was passed to the constructor"
+      ],
+      "answer": 2,
+      "explanation": "When the backing array is full, `Add` allocates one twice as large and copies every item: O(n) for that call. Because the capacity doubles, those copies add up to less than 2n over the first n Adds to a list, so the total is O(n) and the cost per call, spread out, is O(1). It is not true that every call is constant. It is also not an average over lucky and unlucky data: the bound on the total is guaranteed and has nothing to do with the values added.",
+      "after": 8
+    },
+    {
+      "id": "big-o-q15",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`Find` scans an unsorted array of `n` values for `t`. Which statement about its cost is correct?",
+      "code": "bool Find(int[] a, int t) {\n    foreach (int x in a) {\n        if (x == t) return true;\n    }\n    return false;\n}",
+      "options": [
+        "Best case O(1), worst case O(n); with no qualifier you quote O(n)",
+        "It is O(1), because the loop can return on its first pass",
+        "Its average is n / 2 steps, so its Big-O is lower than O(n)",
+        "Worst case O(n^2), when `t` is missing and every item is compared"
+      ],
+      "answer": 0,
+      "explanation": "If `t` is the first item the loop stops after one comparison (best case, O(1)); if it is last or absent the loop reads all n items (worst case, O(n)). A complexity stated without a qualifier means the worst case, so this is an O(n) method. The average of about n / 2 steps is still O(n), because the 1/2 is a constant factor. A missing target costs n comparisons, one per item, not n^2.",
+      "after": 9
+    },
+    {
+      "id": "big-o-q16",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "`list` is a `List<int>` holding `n` items and `s` is a `string` of `n` characters. Which of these single calls take O(n) time in the worst case? Select all that apply.",
+      "options": [
+        "`list.Contains(x)`",
+        "`list.Insert(0, x)`",
+        "`list[list.Count / 2]`",
+        "`s.Substring(1)`",
+        "`list.RemoveAt(list.Count - 1)`",
+        "`list.RemoveAt(0)`"
+      ],
+      "answers": [
+        0,
+        1,
+        3,
+        5
+      ],
+      "explanation": "`List.Contains` scans from the front, `Insert(0, x)` and `RemoveAt(0)` shift every other item by one place, and `Substring(1)` copies n - 1 characters into a new string: all O(n). Reading an item by index is O(1), and removing the **last** item shifts nothing, so it is O(1) too. Each of the four slow calls turns a loop that looks linear into O(n^2) when it is used once per pass.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q17",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A backtracking method returns a list containing every subset of `n` distinct numbers. Which statement about its space is correct?",
+      "options": [
+        "O(n) in total, because only one partial subset exists at any time",
+        "The stack and current path are O(n); the returned list is O(n * 2^n)",
+        "The stack is O(2^n) deep, because the method makes 2^n calls",
+        "O(n^2) in total: each of the n levels copies a path of up to n items"
+      ],
+      "answer": 1,
+      "explanation": "The recursion is n levels deep and the working path holds at most n items, so the working space is O(n). The result, however, stores 2^n subsets averaging n / 2 items each, which is O(n * 2^n), and it has to be reported: say the two parts separately. Counting only the working space ignores the output you were asked to build. The number of calls (2^n) is not the depth of the stack: only one chain of at most n + 1 calls is alive at a time.",
+      "after": 7
+    },
+    {
+      "id": "big-o-q18",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Fill in the cost of each marked line or loop, in terms of `n = a.Length`.",
+      "code": "int Demo(int[] a) {\n    int n = a.Length, cnt = 0;\n    int mid = a[n / 2];               // [[1]]\n    foreach (int x in a) {            // [[2]]\n        if (x < mid) cnt++;\n    }\n    for (int k = n; k > 1; k /= 2) {  // [[3]]\n        cnt++;\n    }\n    return cnt;\n}",
+      "blanks": [
+        {
+          "options": [
+            "O(1)",
+            "O(log n)",
+            "O(n)"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "O(log n)",
+            "O(n)",
+            "O(n^2)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "O(n)",
+            "O(n log n)",
+            "O(log n)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Reading one element by index is a single step however long the array is: O(1). The `foreach` visits each of the n items once and does constant work per item: O(n). The last loop halves `k` on every pass, so it runs about log2(n) times: O(log n). Added together the method is O(1) + O(n) + O(log n), and the largest term makes it O(n) overall.",
+      "after": 3
+    },
+    {
+      "id": "big-o-q19",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` holds `n` values. Fill in the cost of each call.",
+      "code": "var list = new List<int>(a);\nlist.Sort();                    // [[1]]\nbool has = list.Contains(x);    // [[2]]\nint at = list.BinarySearch(x);  // [[3]]",
+      "blanks": [
+        {
+          "options": [
+            "O(n)",
+            "O(n log n)",
+            "O(n^2)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "O(1)",
+            "O(log n)",
+            "O(n)"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "O(1)",
+            "O(log n)",
+            "O(n)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`Sort` puts the items in order by comparing pairs of them (a comparison sort; see {{sorting-algorithms}}): O(n log n). `List.Contains` knows nothing about the order of the items, so it scans from the front even though the list is now sorted: O(n). `BinarySearch` uses the sorted order to halve the range on each step: O(log n). The point to remember is that sorting a list does not make `Contains` or `IndexOf` any faster; you have to call the method that exploits the order.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q20",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Each query `(l, r)` asks for the sum of `a[l..r]` inclusive. Complete the code so that the whole method is O(n + q) for `n` numbers and `q` queries, not O(n * q).",
+      "code": "long[] RangeSums(int[] a, (int l, int r)[] qs) {\n    var pre = new long[a.Length + 1];\n    for (int i = 0; i < a.Length; i++) {\n        pre[i + 1] = [[1]];\n    }\n    var res = new long[qs.Length];\n    for (int k = 0; k < qs.Length; k++) {\n        var (l, r) = qs[k];\n        res[k] = [[2]];\n    }\n    return res;\n}",
+      "blanks": [
+        {
+          "options": [
+            "a[i]",
+            "pre[i] + a[i]",
+            "pre[i + 1] + a[i]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pre[r] - pre[l]",
+            "pre[r + 1] - pre[l + 1]",
+            "pre[r + 1] - pre[l]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`pre[i + 1]` holds the sum of the first i + 1 values, so it is the previous prefix plus `a[i]`. The sum of `a[l..r]` is then everything up to and including `r` minus everything before `l`: `pre[r + 1] - pre[l]`. Building the table is one O(n) pass and each query is one subtraction, so the total is O(n + q) instead of the O(n * q) of adding up each range again. `pre[r] - pre[l]` leaves out `a[r]`, and `pre[r + 1] - pre[l + 1]` leaves out `a[l]`.",
+      "after": 19
+    },
+    {
+      "id": "big-o-q21",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Sum(a, 0, n)` adds up an array of `n >= 1` values by splitting it in half. Fill in the two cost statements.",
+      "code": "int Sum(int[] a, int lo, int hi) {\n    if (hi - lo == 1) return a[lo];\n    int mid = lo + (hi - lo) / 2;\n    return Sum(a, lo, mid) + Sum(a, mid, hi);\n}\n// number of calls in total: [[1]]\n// deepest chain of calls:   [[2]]",
+      "blanks": [
+        {
+          "options": [
+            "O(log n)",
+            "O(n)",
+            "O(n log n)",
+            "O(2^n)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "O(1)",
+            "O(log n)",
+            "O(n)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Every call either returns one array element or splits its range in two, so the call tree has n leaves and n - 1 inner nodes: 2n - 1 calls, which is O(n). Each call does O(1) work of its own, so the time is O(n) as well, no better than a plain loop. The range halves at each level, so the tree is about log2(n) levels deep and the stack holds O(log n) frames. O(log n) calls is the binary search shape, where only **one** half is visited; O(n log n) would need O(n) work per level, which this method does not do.",
+      "after": 6
+    },
+    {
+      "id": "big-o-q22",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange these growth rates from the one that grows slowest (top) to the one that grows fastest (bottom).",
+      "lines": [
+        "O(1)",
+        "O(log n)",
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(2^n)",
+        "O(n!)"
+      ],
+      "explanation": "Constant work does not grow at all, and log n grows by one step each time n doubles. Linear grows in proportion to n, and n log n is a little worse than linear. n^2 is every pair, 2^n is every subset and n! is every ordering. For n = 20 the values are 1, about 4, 20, about 86, 400, about a million and about 2.4 * 10^18, which is why the last two are usable only for very small inputs.",
+      "after": 4
+    },
+    {
+      "id": "big-o-q23",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines to return the indices of two different elements of `a` that add up to `t`, or (-1, -1) if there are none, in O(n) time. `at` maps a value to an index where it was seen.",
+      "lines": [
+        "var at = new Dictionary<int, int>();",
+        "for (int i = 0; i < a.Length; i++) {",
+        "    int w = t - a[i];",
+        "    if (at.ContainsKey(w)) return (at[w], i);",
+        "    at[a[i]] = i;",
+        "}",
+        "return (-1, -1);"
+      ],
+      "explanation": "The dictionary must exist before the loop. Inside the loop, work out the value that would complete the pair, look it up among the **earlier** elements, and only then record the current element. Recording first would let an element pair with itself whenever `t` is twice its value. Each element costs O(1) expected dictionary work, so the whole scan is O(n) instead of the O(n^2) of checking all pairs.",
+      "after": 12
+    },
+    {
+      "id": "big-o-q24",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "With `n` items and `m` banned values this should run in O(n + m). It returns the right count, but one line makes it O(n * m). Tap that line.",
+      "code": "int CountBanned(List<int> items,\n                List<int> banned) {\n    var set = new HashSet<int>(banned);\n    int cnt = 0;\n    foreach (int x in items) {\n        if (banned.Contains(x)) cnt++;\n    }\n    return cnt;\n}",
+      "bugLine": 6,
+      "fix": "        if (set.Contains(x)) cnt++;",
+      "explanation": "The set is built on line 3 and then never used: line 6 asks the **list**, and `List.Contains` scans up to m values on every call, giving O(n * m). `set.Contains(x)` is O(1) on average, so the loop becomes O(n) and the method O(n + m), including the O(m) cost of building the set. The result is the same either way, which is why this kind of bug survives tests on small inputs.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q25",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`a` is sorted ascending. This should return an index holding `t`, or -1, in O(log n). It always returns a correct answer, but one line makes the worst case O(n). Tap that line.",
+      "code": "int Find(int[] a, int t) {\n    int l = 0, r = a.Length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;\n        if (a[m] == t) return m;\n        if (a[m] < t) l = m + 1;\n        else r = r - 1;\n    }\n    return -1;\n}",
+      "bugLine": 7,
+      "fix": "        else r = m - 1;",
+      "explanation": "When `a[m]` is larger than `t`, everything from `m` to `r` is too large, so the range should shrink to end at `m - 1` and lose half its length. `r = r - 1` discards only one element. The answer is still correct, because `t` can only be to the left of `m`, but a target smaller than every element now costs one pass per element: n passes instead of about log2(n). The `l = m + 1` branch is right and does halve the range.",
+      "after": 9
+    },
+    {
+      "id": "big-o-q26",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Length(head)` walks the whole linked list and returns its node count, which costs O(n). `Total` should add up the values of the list in O(n). Tap the line that makes it O(n^2).",
+      "code": "int Total(ListNode head) {\n    int n = Length(head);\n    int sum = 0;\n    ListNode cur = head;\n    for (int i = 0; i < Length(head); i++) {\n        sum += cur.val;\n        cur = cur.next;\n    }\n    return sum;\n}",
+      "bugLine": 5,
+      "fix": "    for (int i = 0; i < n; i++) {",
+      "explanation": "A `for` loop evaluates its condition before **every** pass, so `Length(head)` is called n + 1 times and each call walks all n nodes: O(n^2). The length was already computed once into `n` on line 2; comparing against that variable makes each check O(1) and the method O(n). Calling `Length` once on line 2 is fine. The general rule: a method call in a loop condition is paid for on every pass.",
+      "after": 5
+    },
+    {
+      "id": "big-o-q27",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "All four are bodies of `string Rev(string s)` and all return `s` reversed. Which one runs in O(n) for a string of length `n`?",
+      "optionsAreCode": true,
+      "options": [
+        "string res = \"\";\nforeach (char c in s) res = c + res;\nreturn res;",
+        "var list = new List<char>();\nforeach (char c in s) list.Insert(0, c);\nreturn new string(list.ToArray());",
+        "char[] cs = s.ToCharArray();\nArray.Reverse(cs);\nreturn new string(cs);",
+        "if (s.Length <= 1) return s;\nreturn Rev(s.Substring(1)) + s[0];"
+      ],
+      "answer": 2,
+      "explanation": "Copying to a `char[]`, reversing it in place and building one string from it is three O(n) steps. `res = c + res` creates a new string and copies everything built so far on every pass: 1 + 2 + ... + n character copies, O(n^2). `Insert(0, c)` shifts the whole list right each time, also O(n^2). The recursive version copies n - 1 characters with `Substring` and then concatenates at each of its n levels, O(n^2) again, and it is n calls deep.",
+      "after": 10
+    },
+    {
+      "id": "big-o-q28",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`n` is a positive `int` and each loop counts its passes in `c`. Which loop runs about log2(n) times?",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = n; i > 0; i -= 2) c++;",
+        "for (int i = 1; (long)i * i < n; i++) c++;",
+        "for (long i = 2; i < n; i *= i) c++;",
+        "for (long i = 1; i < n; i *= 2) c++;"
+      ],
+      "answer": 3,
+      "explanation": "Doubling `i` from 1 reaches n after about log2(n) passes: 20 passes for a million. Subtracting 2 on each pass takes n / 2 passes, which is O(n). The loop with `i * i < n` stops when `i` reaches the square root of n: about 1,000 passes for a million. Squaring `i` on each pass grows far faster than doubling (2, 4, 16, 256, 65536) and finishes in about log2(log2(n)) passes: 5 for a million.",
+      "after": 5
+    },
+    {
+      "id": "big-o-q29",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`calls` starts at 0. What is its value after `F(5)` returns?",
+      "code": "int calls = 0;\nint F(int n) {\n    calls++;\n    if (n <= 1) return 1;\n    return F(n - 1) + F(n - 2);\n}",
+      "options": [
+        "5",
+        "15",
+        "9",
+        "32"
+      ],
+      "answer": 1,
+      "explanation": "Count the calls from the bottom up: `F(0)` and `F(1)` are 1 call each, and every other `F(n)` is itself plus the calls of `F(n - 1)` and `F(n - 2)`. That gives 3 for `F(2)`, 5 for `F(3)`, 9 for `F(4)` and 1 + 9 + 5 = 15 for `F(5)`. 5 counts one call per level, as if only one branch were followed, 9 is the count for `F(4)`, and 32 is 2^5, the upper bound that this uneven tree does not reach.",
+      "after": 6
+    },
+    {
+      "id": "big-o-q30",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "A list's backing array starts with room for 4 items. Whenever an `Add` finds it full, the capacity doubles and every existing item is copied across. Starting from an empty list, how many item copies have the resizes made in total after 17 calls to `Add`?",
+      "options": [
+        "16",
+        "17",
+        "28",
+        "136"
+      ],
+      "answer": 2,
+      "explanation": "Resizes happen on the 5th Add (4 items copied, capacity 8), the 9th (8 copied, capacity 16) and the 17th (16 copied, capacity 32): 4 + 8 + 16 = 28. 16 counts only the last resize, 17 confuses copies with the items added, and 136 assumes every Add copies the whole list (0 + 1 + ... + 16). The total, 28, is less than twice the 17 items added, and that stays true for any number of Adds, which is exactly why `Add` is called amortised O(1).",
+      "after": 8
+    },
+    {
+      "id": "big-o-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "With `n` the length of `a`, what are the time and the extra space of `Largest`?",
+      "code": "int Largest(int[] a) {\n    int best = a[0];\n    for (int i = 1; i < a.Length; i++) {\n        if (a[i] > best) best = a[i];\n    }\n    return best;\n}",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(1) time, O(1) space",
+        "O(n) time, O(1) space",
+        "O(n^2) time, O(1) space"
+      ],
+      "answer": 2,
+      "explanation": "One loop that visits each of the n items once is O(n) time. The method keeps only `best` and `i`, however long the array is, so its extra space is O(1). O(n) space would need a structure that grows with the input, and O(n^2) time needs a loop inside a loop."
+    },
+    {
+      "id": "big-o-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`CountZeros` takes about 2 milliseconds on an array of 1 million items. Roughly how long does it take on 3 million items?",
+      "code": "int CountZeros(int[] a) {\n    int cnt = 0;\n    foreach (int x in a) {\n        if (x == 0) cnt++;\n    }\n    return cnt;\n}",
+      "options": [
+        "About 2 ms",
+        "About 3 ms",
+        "About 6 ms",
+        "About 18 ms"
+      ],
+      "answer": 2,
+      "explanation": "The loop body runs once per item, so the work is O(n): it grows in step with the array. Three times the items means about three times the work, 6 ms. 2 ms would mean the work does not depend on n at all, and 18 ms (nine times as long) is what a loop inside a loop would give."
+    },
+    {
+      "id": "big-o-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A step is a piece of work that takes the same time however big the input is. For an `int[] a` of `n` items, which of these is **not** a single step?",
+      "options": [
+        "Reading `a[n - 1]`",
+        "Adding up all the items of `a`",
+        "Comparing `a[0]` with `a[1]`",
+        "Setting `sum = 0`"
+      ],
+      "answer": 1,
+      "explanation": "Adding up all the items needs one addition per item, so it takes n steps and grows with the input. Reading an element by index, comparing two numbers and assigning a variable each take the same time whether the array holds ten items or ten million. Reading `a[n - 1]` is the tempting one: the index is large, but an array jumps straight to it."
+    },
+    {
+      "id": "big-o-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "An O(n^2) method takes 1 second when `n` is 2,000. About how long will it take when `n` is 20,000?",
+      "options": [
+        "About 10 seconds",
+        "About 20 seconds",
+        "About 100 seconds",
+        "About 1,000 seconds"
+      ],
+      "answer": 2,
+      "explanation": "The input is 10 times bigger and the work grows with the square of n, so the method does 10 * 10 = 100 times the work: about 100 seconds. 10 seconds is the prediction for an O(n) method. This is what the label is for: it does not give the seconds, but it tells you how they scale."
+    },
+    {
+      "id": "big-o-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A method reads an array of `n` items and then a second array of `m` items, doing 3n + 2m + 5 steps in total. How is that written in Big-O?",
+      "options": [
+        "O(n)",
+        "O(m)",
+        "O(n * m)",
+        "O(n + m)"
+      ],
+      "answer": 3,
+      "explanation": "The constants 3, 2 and 5 drop, but n and m are different variables, so both terms stay: O(n + m). Neither can be called the lower term unless you know how the two sizes relate, which rules out O(n) and O(m). O(n * m) would need one array to be scanned again for every item of the other."
+    },
+    {
+      "id": "big-o-c06",
+      "after": 4,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A method that tries every subset of `n` items takes about 1 second for `n` = 20. About how long does it take for `n` = 30?",
+      "options": [
+        "About 1.5 seconds",
+        "About 17 minutes",
+        "About 2 seconds",
+        "About 10 seconds"
+      ],
+      "answer": 1,
+      "explanation": "Trying every subset is O(2^n): each extra item doubles the work. Ten more items means doubling ten times, a factor of 1,024, so about 1,000 seconds, roughly 17 minutes. 1.5 seconds is linear thinking (the input grew by half) and about 2 seconds is quadratic thinking (1.5 squared)."
+    },
+    {
+      "id": "big-o-c07",
+      "after": 7,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`Sum(a, 0)` adds up an array of `n` items and never calls `new`. What is its extra space?",
+      "code": "int Sum(int[] a, int i) {\n    if (i == a.Length) return 0;\n    return a[i] + Sum(a, i + 1);\n}",
+      "options": [
+        "O(1): nothing is allocated",
+        "O(log n): the stack is that deep",
+        "O(n^2): each call holds the array",
+        "O(n): n calls are unfinished at once"
+      ],
+      "answer": 3,
+      "explanation": "Every call waits for the next one, so at the deepest point about n calls are unfinished, each holding a stack frame: O(n) space. Not writing `new` does not make it O(1), because the recursion stack counts. The depth is n, not log n, since each call shrinks the problem by one item only, and no call copies the array."
+    },
+    {
+      "id": "big-o-c08",
+      "after": 12,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`n` is the length of `a`. Which statement of this method's running time is correct?",
+      "code": "int Distinct(int[] a) {\n    Array.Sort(a);\n    int cnt = 0;\n    for (int i = 0; i < a.Length; i++) {\n        if (i == 0 || a[i] != a[i - 1]) cnt++;\n    }\n    return cnt;\n}",
+      "options": [
+        "O(n): one loop, and the sort is a single call",
+        "O(n log n): the sort dominates the single pass",
+        "O(n^2): the sort cost is multiplied by the loop",
+        "O(n): n log n is the lower term next to n"
+      ],
+      "answer": 1,
+      "explanation": "The sort costs O(n log n) and the loop after it costs O(n). They run one after the other, so the costs add, and the larger term wins: O(n log n). Calling it O(n) forgets that one call to `Array.Sort` hides far more than one step, and O(n^2) would need the sort to run inside the loop."
+    },
+    {
+      "id": "big-o-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`a` holds `n` values sorted in ascending order. `j` is declared outside both loops and never moves back. What is the running time?",
+      "code": "int j = 0;\nlong total = 0;\nfor (int i = 0; i < a.Length; i++) {\n    while (j < a.Length && a[j] < a[i] + 10) {\n        j++;\n    }\n    total += j - i;\n}",
+      "options": [
+        "O(n^2)",
+        "O(n log n)",
+        "O(n)",
+        "O(log n)"
+      ],
+      "answer": 2,
+      "explanation": "The `while` loop is nested, but `j` only ever moves forward and stops at the end of the array, so its body runs at most n times over the whole run, not n times per outer pass. n outer passes plus at most n inner moves is O(n). O(n^2) would be right if `j` were set back at the start of every outer pass."
+    },
+    {
+      "id": "big-o-c10",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these claims is guaranteed whatever the data happens to be?",
+      "options": [
+        "`n` lookups in a `Dictionary` take O(n) in total",
+        "Every single call to `List.Add` is O(1)",
+        "`n` calls to `Add` on an empty `List` take O(n) in total",
+        "Every single `Dictionary` lookup is O(1)"
+      ],
+      "answer": 2,
+      "explanation": "`List.Add` is amortised O(1): the total over a run of calls from an empty list is guaranteed, although a call that resizes is O(n) by itself. A `Dictionary` lookup is O(1) on average, which depends on the data, so an unlucky set of keys can make n lookups cost far more than O(n). Neither bound holds for every single call."
+    },
+    {
+      "id": "big-o-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The template's halving loop is `for (int k = n; k > 1; k /= 2) steps++;`. How many times does its body run when `n` is 32?",
+      "options": [
+        "4",
+        "5",
+        "6",
+        "16"
+      ],
+      "answer": 1,
+      "explanation": "`k` takes the values 32, 16, 8, 4 and 2, and the loop stops when `k` reaches 1: 5 passes, which is log2(32). 6 counts the final value 1, for which the condition `k > 1` is already false. 16 is n / 2, which is what a loop that subtracts 2 on each pass would give."
+    },
+    {
+      "id": "big-o-c12",
+      "after": 14,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`Shapes` costs 1 + log n + n + n log n + n^2 / 2 steps, one term per block. If its last block, the pair loop, were deleted, what would its Big-O be?",
+      "options": [
+        "O(n)",
+        "O(n^2)",
+        "O(log n)",
+        "O(n log n)"
+      ],
+      "answer": 3,
+      "explanation": "The blocks run one after another, so their costs add and only the fastest-growing term survives. Without the pair loop the terms are 1, log n, n and n log n, and n log n grows fastest. O(n^2) belonged to the block that was removed, and O(n) forgets that the loop around a halving loop does log n work on each of its n passes."
+    },
+    {
+      "id": "big-o-c13",
+      "after": 15,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`list` is a `List<int>` of `n` items. This code counts how often the largest value occurs. What is its running time?",
+      "code": "int cnt = 0;\nfor (int i = 0; i < list.Count; i++) {\n    if (list[i] == list.Max()) cnt++;\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n^3)"
+      ],
+      "answer": 2,
+      "explanation": "`Max()` is a LINQ call that walks the whole list, O(n), and here it runs on every one of the n passes: O(n^2). It looks like O(n) because only one loop is written. Calling `list.Max()` once before the loop and comparing against the stored value makes it O(n)."
+    },
+    {
+      "id": "big-o-c14",
+      "after": 16,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You must report whether an array contains any value twice. The interviewer adds two rules: the array must not be modified, and only O(1) extra memory may be used. Which approach still qualifies, and what does it cost?",
+      "options": [
+        "The `HashSet` scan: O(n) time",
+        "Sort the array, compare neighbours: O(n log n) time",
+        "Sort a copy, compare neighbours: O(n log n) time",
+        "Compare every pair: O(n^2) time"
+      ],
+      "answer": 3,
+      "explanation": "Only the pair loop keeps to both rules: it reads the array without changing it and uses two index variables, at the price of O(n^2) time. The `HashSet` can end up holding every value, which is O(n) memory. Sorting in place reorders the caller's array, and sorting a copy needs O(n) memory for the copy."
+    },
+    {
+      "id": "big-o-c15",
+      "after": 17,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "This is `Compress` with the last line of its outer loop changed from `i = j;` to `i++;`. The output is now wrong, but look only at the time: what is it for a string of `n` equal characters?",
+      "code": "string Compress(string s) {\n    var sb = new StringBuilder();\n    int i = 0;\n    while (i < s.Length) {\n        int j = i;\n        while (j < s.Length && s[j] == s[i]) {\n            j++;\n        }\n        sb.Append(s[i]);\n        sb.Append(j - i);\n        i++;\n    }\n    return sb.ToString();\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(2^n)"
+      ],
+      "answer": 2,
+      "explanation": "With `i = j` the inner index never covers the same character twice, which is what makes the two loops O(n) together. With `i++` every outer pass starts `j` again at `i` and walks it to the end of the run: n, n - 1, n - 2, ... steps, about n^2 / 2 in total. Nested loops multiply exactly when the inner one starts over on each outer pass."
+    },
+    {
+      "id": "big-o-c16",
+      "after": 18,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "What is the extra space of `MinGap`, and which single change would reduce it to the sort's own O(log n) call stack?",
+      "code": "long MinGap(int[] a) {\n    var b = (int[])a.Clone();\n    Array.Sort(b);\n    long best = long.MaxValue;\n    for (int i = 1; i < b.Length; i++) {\n        long gap = (long)b[i] - b[i - 1];\n        best = Math.Min(best, gap);\n    }\n    return best;\n}",
+      "options": [
+        "O(1) already; there is nothing to reduce",
+        "O(n) for the clone; sort `a` itself instead",
+        "O(n) for the clone; use `a.ToArray()` instead",
+        "O(n) for `best` and `gap`; declare them `int`"
+      ],
+      "answer": 1,
+      "explanation": "The clone is a second array of n values: O(n) extra space. Sorting `a` itself removes the copy, but it reorders the caller's array, so say so before doing it. `ToArray()` is just another way to make the same copy, and `best` and `gap` are two variables however long the array is: O(1)."
+    },
+    {
+      "id": "big-o-c17",
+      "after": 19,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`Routes` runs on an open grid of 20 rows and 30 columns. With the memo in place, about how many times does `Go` get past the memo lookup and work out a cell's answer?",
+      "options": [
+        "About 50 times, once per move of a route",
+        "About 600 times, once for each cell",
+        "About 360,000 times, which is 600 squared",
+        "About 2^50 times, once for each route"
+      ],
+      "answer": 1,
+      "explanation": "A cell's answer is stored the first time it is worked out, and every later call for that cell returns from the memo, so the count is bounded by the number of distinct inputs: 20 * 30 = 600 cells. About 2^50 is the size of the call tree without the memo. 50 is the length of one route, which is the depth of the call stack, not the amount of work."
+    }
+  ]
+}

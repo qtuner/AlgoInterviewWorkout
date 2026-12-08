@@ -1,0 +1,1091 @@
+{
+  "id": "sorting-algorithms",
+  "title": "How Sorting Works",
+  "tagline": "Insertion, merge, quick and heap sort from zero: what each costs, which are stable, what Array.Sort really does, and the merge and partition steps that solve problems without a full sort.",
+  "lesson": {
+    "idea": "Sorting puts items in order. Interviews ask about it in three ways: write or explain a sort, reason about its cost and whether it is stable, and choose the right tool for a job. Four algorithms cover almost all of it.\n\n**Insertion sort** grows a sorted front part one item at a time: O(n^2), but quick on small or nearly sorted input. **Merge sort** splits the array in half, sorts each half, then merges the two sorted halves in one pass: always O(n log n), at the price of O(n) extra memory, and it is **stable** (items that compare as equal keep their original order). **Quicksort** picks one value as the pivot, moves smaller values to its left and larger ones to its right (the **partition** step), then sorts each side: O(n log n) on average with no second array, but O(n^2) when the pivots are bad, and not stable. **Heap sort** is always O(n log n) and needs no second array, but is not stable.\n\nNo sort that works by comparing items can beat O(n log n) in the worst case. Counting sort gets under that only by not comparing: it uses small integer keys as array indices and runs in O(n + k).\n\nThe parts are as useful as the sorts. The merge step combines any two sorted sequences. The partition step finds the k-th smallest value in O(n) on average (quickselect), or splits an array into three groups in a single pass.",
+    "deepDive": [
+      {
+        "title": "Why you get asked about sorting",
+        "blocks": [
+          {
+            "text": "In daily work you call `Array.Sort` and move on. Interviews ask about sorting anyway, in three ways. \"Implement merge sort\" or \"write quicksort's partition\" tests whether you can turn a known idea into correct code with the boundaries right. \"What does that cost, and is it stable?\" tests whether you can reason about an algorithm. And \"would you sort here, or use something else?\" tests judgement.\n\nFour algorithms cover nearly all of it: insertion sort, merge sort, quicksort and heap sort. Then come two tools built from their parts, which show up in interviews more often than the sorts themselves: the **merge** step and the **partition** step.\n\nEvery example sorts ascending (smallest first) and sorts an `int[]`. Sorting records by a field changes only the comparison."
+          }
+        ]
+      },
+      {
+        "title": "Insertion sort: the baseline",
+        "blocks": [
+          {
+            "text": "Sort the way you sort a hand of cards. Everything left of position `i` is already in order. Take the next value `x`, slide every larger value one place to the right, and drop `x` into the gap."
+          },
+          {
+            "code": "void InsertionSort(int[] a) {\n    for (int i = 1; i < a.Length; i++) {\n        int x = a[i];\n        int j = i - 1;\n        while (j >= 0 && a[j] > x) {\n            a[j + 1] = a[j];\n            j--;\n        }\n        a[j + 1] = x;\n    }\n}"
+          },
+          {
+            "figure": "a = [5, 2, 4, 1, 3]\n\ni  x  a after the pass\n1  2  [2, 5, 4, 1, 3]\n2  4  [2, 4, 5, 1, 3]\n3  1  [1, 2, 4, 5, 3]\n4  3  [1, 2, 3, 4, 5]"
+          },
+          {
+            "text": "The cost is the number of slides. On reversed input every value slides past all the ones before it: 1 + 2 + ... + (n - 1), about n^2 / 2, so O(n^2). On input that is already sorted nothing slides and the loop is O(n). In between, each slide fixes exactly one pair that was in the wrong order, so **nearly sorted input is nearly O(n)**. It needs no extra memory, and it is the baseline the other sorts are measured against."
+          }
+        ]
+      },
+      {
+        "title": "Merge sort: split, sort, merge",
+        "blocks": [
+          {
+            "text": "The key fact: **two sorted arrays can be merged into one sorted array in a single pass**. Keep a finger on the front of each. Copy the smaller of the two front values to the output, advance that finger, repeat. When one array runs out, copy the rest of the other."
+          },
+          {
+            "code": "int[] Merge(int[] a, int[] b) {\n    int[] res = new int[a.Length + b.Length];\n    int i = 0, j = 0, k = 0;\n    while (i < a.Length && j < b.Length) {\n        if (a[i] <= b[j]) res[k++] = a[i++];\n        else res[k++] = b[j++];\n    }\n    while (i < a.Length) res[k++] = a[i++];\n    while (j < b.Length) res[k++] = b[j++];\n    return res;\n}"
+          },
+          {
+            "figure": "a = [1, 3, 6, 8]   b = [2, 4, 5, 7]\n\nfronts   take   res\n1  2     1      1\n3  2     2      1 2\n3  4     3      1 2 3\n6  4     4      1 2 3 4\n6  5     5      1 2 3 4 5\n6  7     6      1 2 3 4 5 6\n8  7     7      1 2 3 4 5 6 7\nb is used up: copy 8"
+          },
+          {
+            "text": "Merge sort is that fact applied over and over. Split the array in half, sort each half the same way (this is **recursion**: the method calls itself on a smaller piece), then merge the two sorted halves. A piece of one element is already sorted, which is where the splitting stops."
+          },
+          {
+            "figure": "split\n[6 3 8 1 7 2 5 4]\n[6 3 8 1]   [7 2 5 4]\n[6 3] [8 1] [7 2] [5 4]\n\nmerge back up\n[3 6] [1 8] [2 7] [4 5]\n[1 3 6 8]   [2 4 5 7]\n[1 2 3 4 5 6 7 8]"
+          },
+          {
+            "text": "Read the cost off the picture. Each row of merging handles all n values once: O(n) per row. Halving 8 down to 1 takes 3 rows, and in general log2(n) rows: 20 for a million values. So merge sort is **O(n log n)** on every input, with no bad case. The price is memory: merging needs a second array, so O(n) extra space. The template is this algorithm on one array with index ranges."
+          }
+        ]
+      },
+      {
+        "title": "Quicksort: partition around a pivot",
+        "blocks": [
+          {
+            "text": "Quicksort does its work before the recursion instead of after. Pick one value, the **pivot**. Rearrange the range so that everything smaller than the pivot is on its left and everything else on its right. That is the **partition** step, and it puts the pivot in its final sorted position. Then sort the left part and the right part the same way. There is nothing to merge."
+          },
+          {
+            "code": "int Partition(int[] a, int l, int r) {\n    int pivot = a[r];\n    int i = l;\n    for (int j = l; j < r; j++) {\n        if (a[j] < pivot) {\n            (a[i], a[j]) = (a[j], a[i]);\n            i++;\n        }\n    }\n    (a[i], a[r]) = (a[r], a[i]);\n    return i;\n}\n\nvoid QuickSort(int[] a, int l, int r) {\n    if (l >= r) return;\n    int p = Partition(a, l, r);\n    QuickSort(a, l, p - 1);\n    QuickSort(a, p + 1, r);\n}"
+          },
+          {
+            "text": "This partition takes the last value as pivot. `i` is a boundary: everything left of `i` is smaller than the pivot. `j` scans; each small value it finds is swapped to the boundary and the boundary moves right. At the end the pivot is swapped onto the boundary."
+          },
+          {
+            "figure": "a = [6, 2, 8, 1, 9, 4]   pivot = 4\n\nj  a[j]  action      a              i\n0  6     skip        6 2 8 1 9 4    0\n1  2     swap 0, 1   2 6 8 1 9 4    1\n2  8     skip        2 6 8 1 9 4    1\n3  1     swap 1, 3   2 1 8 6 9 4    2\n4  9     skip        2 1 8 6 9 4    2\npivot to index 2:    2 1 4 6 9 8\nreturn 2"
+          },
+          {
+            "text": "After the call, 4 sits at index 2 for good: 2 and 1 are on its left, 6, 9 and 8 on its right, in no particular order. `QuickSort` then handles `[0, 1]` and `[3, 5]`. The recursive calls exclude index `p`. Including it is the classic bug: the range never shrinks."
+          }
+        ]
+      },
+      {
+        "title": "Quicksort's cost and the pivot",
+        "blocks": [
+          {
+            "text": "If each pivot lands near the middle, the ranges halve like merge sort's: log n levels of O(n) partitioning, so **O(n log n) on average**. It needs no second array, so the only extra memory is the recursion stack: the memory held by calls that have not returned yet ({{memory-model}} explains it).\n\nThe worst case is a pivot that is always the smallest or largest value. Then one side is empty, the other has n - 1 values, and the levels cost n + (n - 1) + (n - 2) + ...: **O(n^2)**, with recursion n deep. With \"last value as pivot\" that worst case is an input that is **already sorted**, which is a very common input."
+          },
+          {
+            "figure": "500 values, last value as pivot\n\ninput order   comparisons   depth\nshuffled      about 4,600   about 20\nsorted        124,750       500\nall equal     124,750       500"
+          },
+          {
+            "text": "The standard defence is a **random pivot**: swap a randomly chosen value into position `r`, then partition as before. No particular input is bad any more; the worst case needs bad luck at every level."
+          },
+          {
+            "code": "int pick = l + rng.Next(r - l + 1);\n(a[pick], a[r]) = (a[r], a[pick]);"
+          },
+          {
+            "text": "The last row of the table is a separate weakness. When many values are equal, nothing is smaller than the pivot, so this partition still splits off one value at a time. The cure is the three-way partition further down."
+          }
+        ]
+      },
+      {
+        "title": "Stable and in place",
+        "blocks": [
+          {
+            "text": "A sort is **stable** if items that compare as equal keep the order they had in the input. With bare numbers you cannot tell. With records sorted by one field you can:"
+          },
+          {
+            "figure": "input, in arrival order:\n  Bo#1  Al#2  Bo#3  Al#4\n\nsorted by name, stable:\n  Al#2  Al#4  Bo#1  Bo#3\n\nsorted by name, not stable\n(one possible result):\n  Al#4  Al#2  Bo#1  Bo#3"
+          },
+          {
+            "text": "Stability is what lets you sort by one field while keeping an earlier order inside each group.\n\nA sort is **in place** if it rearranges the array using only O(1) extra memory, not counting the recursion stack."
+          },
+          {
+            "figure": "           stable  in place  worst case\ninsertion  yes     yes       n^2\nmerge      yes     no        n log n\nquick      no      yes       n^2\nheap       no      yes       n log n"
+          },
+          {
+            "text": "Insertion sort is stable because a value only slides past strictly larger ones. Merge sort is stable when the merge takes from the **left** on a tie: that is the `<=`. Quicksort is not: one swap can carry a value over an equal one. Partitioning (2,x) (2,y) (1,z) around the last item swaps the first and the last, giving (1,z) (2,y) (2,x): the two 2s have changed places."
+          }
+        ]
+      },
+      {
+        "title": "Heap sort and the n log n limit",
+        "blocks": [
+          {
+            "text": "**Heap sort** uses the array itself as a max-heap: an arrangement that keeps its largest value in the first slot, called the root, and repairs itself in O(log n) steps after a change by sifting one value down (the {{heap}} lesson explains heaps and sift down). Build the heap in place, then repeat: swap the root, which is the largest value, with the last slot of the heap, shrink the heap by one, and sift the new root down. The sorted part grows from the back. It is O(n log n) on every input and in place, but not stable. You will rarely be asked to code it. Know it as the answer to \"in place **and** guaranteed n log n\".\n\nCan anything beat n log n? Not a sort that learns about the input only by **comparing** two items. n items can be arranged in n! (n factorial) orders, and the sort must work out which one it was handed. A comparison has two outcomes, so each one can at best halve the candidates. Three items have 6 orders. Two comparisons tell apart at most 4, so some input needs 3. Ten items have 3,628,800 orders, which needs at least 22 comparisons.\n\nIn general you need log2(n!) comparisons, and that grows like n log n. So merge sort and heap sort are, up to a constant factor, as fast as a comparison sort can be. The only way under the limit is to not compare."
+          }
+        ]
+      },
+      {
+        "title": "Counting sort and buckets",
+        "blocks": [
+          {
+            "text": "When the keys are small non-negative integers (ages, grades, letters, digits), use each key as an **array index**. Count how often each value occurs, then write the values back in order."
+          },
+          {
+            "code": "void CountingSort(int[] a, int k) {\n    int[] cnt = new int[k + 1];\n    foreach (int x in a) cnt[x]++;\n    int i = 0;\n    for (int v = 0; v <= k; v++) {\n        while (cnt[v]-- > 0) a[i++] = v;\n    }\n}"
+          },
+          {
+            "figure": "a = [3, 1, 0, 3, 1, 3], k = 3\n\nvalue:  0  1  2  3\ncount:  1  2  0  3\n\nwrite back: 0 1 1 3 3 3"
+          },
+          {
+            "text": "Two passes and no comparisons: O(n + k) time and O(k) space, where k is the largest key. That beats n log n when k is small, and it is hopeless when k is huge: for values up to a billion the count array alone has a billion slots.\n\n**Bucket sort** is the same idea with a list at each index instead of a count. The interview classic is ordering values by how often they occur. A count is between 1 and n, so make n + 1 buckets, put each value in the bucket for its count, and read the buckets from the highest index down. That gives \"most frequent first\" in O(n). Appending whole records to buckets in input order also keeps the sort stable."
+          }
+        ]
+      },
+      {
+        "title": "What .NET's sorts do",
+        "blocks": [
+          {
+            "text": "`Array.Sort` and `List<T>.Sort` use **introsort**: quicksort, which switches to heap sort if the recursion gets too deep and to insertion sort for small ranges. That combination is in place and O(n log n) even in the worst case. It is **not stable**.\n\nLINQ's `OrderBy` **is** stable. It leaves the source alone and produces a new sorted sequence, so it costs O(n) extra memory.\n\nWhen you need stability from `Array.Sort`, make ties impossible: sort positions instead of values, and break ties by position."
+          },
+          {
+            "code": "int[] idx = new int[key.Length];\nfor (int i = 0; i < idx.Length; i++) idx[i] = i;\nArray.Sort(idx, (x, y) => {\n    int c = key[x].CompareTo(key[y]);\n    return c != 0 ? c : x.CompareTo(y);\n});\n// idx lists the positions in stable order"
+          },
+          {
+            "text": "In an interview: call the library sort unless you are asked to write one, and say out loud that it is O(n log n) and not stable."
+          }
+        ]
+      },
+      {
+        "title": "Quickselect: the k-th without sorting",
+        "blocks": [
+          {
+            "text": "To find the k-th smallest value you do not need the whole order. Partition once: the pivot lands at its final index `p`, with smaller values on its left. If `p` is the index you want, you are done. If the target index is to the right, continue in the right part only; otherwise in the left part only."
+          },
+          {
+            "code": "// k is 1-based: k = 1 is the minimum\nint KthSmallest(int[] a, int k) {\n    int l = 0, r = a.Length - 1, t = k - 1;\n    while (true) {\n        int p = Partition(a, l, r);\n        if (p == t) return a[p];\n        if (p < t) l = p + 1;\n        else r = p - 1;\n    }\n}"
+          },
+          {
+            "figure": "a = [5, 1, 8, 3, 9, 4, 7], k = 3, t = 2\n\nrange   pivot  after partition    p\n[0, 6]  7      5 1 3 4 7 8 9      4\n   4 > 2: keep [0, 3]\n[0, 3]  4      1 3 4 5 7 8 9      2\n   2 == t: return 4"
+          },
+          {
+            "text": "Quicksort recurses into both sides; quickselect throws one side away. With decent pivots the work is n + n/2 + n/4 + ..., which is less than 2n: **O(n) on average**, in place. Bad pivots make it O(n^2), so use a random pivot here too. It reorders the array, and afterwards everything left of index `t` is no larger than `a[t]`. The k-th **largest** is index `n - k`."
+          }
+        ]
+      },
+      {
+        "title": "Three-way partition, and merging backwards",
+        "blocks": [
+          {
+            "text": "The **three-way partition** (interviewers also call it the Dutch national flag problem, after that flag's three colour bands) sorts an array holding only three kinds of value, say 0, 1 and 2, in one pass. Keep three pointers and this arrangement:"
+          },
+          {
+            "figure": "indices        hold\n0 .. lo-1      0s\nlo .. mid-1    1s\nmid .. hi      not looked at yet\nhi+1 .. end    2s"
+          },
+          {
+            "text": "Look at `a[mid]`. A 1 is already in the right region: `mid++`. A 0 is swapped with `a[lo]`, then `lo++` and `mid++`. A 2 is swapped with `a[hi]`, then `hi--`, and `mid` **stays**, because the value that just arrived from the back has not been looked at yet. Stop when `mid` passes `hi`."
+          },
+          {
+            "figure": "a = [1, 2, 0, 2, 1, 0]\n\nsaw  action   a            lo mid hi\n1    mid++    1 2 0 2 1 0  0  1   5\n2    swap hi  1 0 0 2 1 2  0  1   4\n0    swap lo  0 1 0 2 1 2  1  2   4\n0    swap lo  0 0 1 2 1 2  2  3   4\n2    swap hi  0 0 1 1 2 2  2  3   3\n1    mid++    0 0 1 1 2 2  2  4   3"
+          },
+          {
+            "text": "Replace 0, 1, 2 by \"less than, equal to, greater than the pivot\" and this is the partition that keeps quicksort fast when many values are equal.\n\n**Merging from the back.** Array `a` holds m sorted values followed by n free slots, and `b` holds n sorted values. Merge `b` into `a` without another array. Going front to back would overwrite values of `a` that have not been read. The free space is at the back, so fill from the back: compare the **largest** remaining value of each and write the bigger one at the last free position."
+          },
+          {
+            "code": "int i = m - 1, j = n - 1, k = m + n - 1;\nwhile (j >= 0) {\n    if (i >= 0 && a[i] > b[j]) a[k--] = a[i--];\n    else a[k--] = b[j--];\n}"
+          },
+          {
+            "text": "The loop ends when `b` is used up. Whatever is left of `a` is already where it belongs."
+          }
+        ]
+      },
+      {
+        "title": "Choosing, and the costs by heart",
+        "blocks": [
+          {
+            "figure": "             average  worst    memory\ninsertion    n^2      n^2      1\nmerge        n log n  n log n  n\nquick        n log n  n^2      log n\nheap         n log n  n log n  1\ncounting     n + k    n + k    k\nquickselect  n        n^2      1"
+          },
+          {
+            "text": "The last column is extra memory. Quicksort's log n is its recursion stack, which grows to n in the worst case."
+          },
+          {
+            "bullets": [
+              "Just need it sorted: `Array.Sort`. Say it is O(n log n) and not stable.",
+              "Ties must keep their order: merge sort, or `OrderBy`.",
+              "Must be O(n log n) in the worst case: merge sort, or heap sort when it must also be in place.",
+              "Small or nearly sorted input: insertion sort.",
+              "Small integer keys: counting sort.",
+              "Only the k-th value, once: quickselect. The k best of items that keep arriving: a heap ({{heap}}).",
+              "Two or three groups: one partition pass."
+            ]
+          },
+          {
+            "text": "The comparison you will be asked to say out loud: \"Merge sort is always O(n log n) and stable, but needs O(n) extra memory. Quicksort sorts in place and is usually faster in practice, but its worst case is O(n^2) and it is not stable. The library sort is a quicksort with safeguards, so it is O(n log n) but not stable.\""
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "\"Implement merge sort\", \"write quicksort's partition\", \"how does `Array.Sort` work\", \"which sort would you pick and why\".",
+      "Ties must keep their input order (sort by one field, keep an earlier order within it): a **stable** sort, so merge sort or `OrderBy`.",
+      "O(n log n) is required whatever the input looks like: merge sort, or heap sort if it must also be in place.",
+      "The k-th smallest or largest value, or the median, needed once on an array you may reorder: quickselect.",
+      "Keys are small integers (ages, grades, letters, counts up to n): counting sort or buckets, O(n + k).",
+      "Two or three groups to separate (0/1/2, below/equal/above a pivot), or two sorted arrays to combine: one partition pass or one merge pass."
+    ],
+    "notWhen": [
+      "If you need the k best of a stream, or the smallest again and again while items keep arriving, use a heap (a container that always has its smallest or largest item ready; see {{heap}}), because a sort needs all the data first and orders more than you asked for.",
+      "If the question is only \"seen before?\", \"how many of each?\" or \"which belong together?\", use a hash table (lookup by key in O(1) on average; see {{hash-tables}}), because O(n) beats O(n log n) and the input order survives.",
+      "If the data is already sorted, do not sort again: {{binary-search|binary search}} (halve the range at every step) and two pointers (one index at each end, moving inward; see {{two-pointers-opposite}}) use the order directly.",
+      "If you just need the array in order and nobody asked for an implementation, call `Array.Sort` and state its cost; hand-written sorts are for when the interviewer wants to see one."
+    ],
+    "template": "void MergeSort(int[] a) {\n    Sort(a, new int[a.Length], 0, a.Length - 1);\n}\nvoid Sort(int[] a, int[] tmp, int l, int r) {\n    if (l >= r) return;\n    int m = l + (r - l) / 2;\n    Sort(a, tmp, l, m);\n    Sort(a, tmp, m + 1, r);\n    int i = l, j = m + 1, k = l;\n    while (i <= m && j <= r) {\n        if (a[i] <= a[j]) tmp[k++] = a[i++];\n        else tmp[k++] = a[j++];\n    }\n    while (i <= m) tmp[k++] = a[i++];\n    while (j <= r) tmp[k++] = a[j++];\n    for (k = l; k <= r; k++) a[k] = tmp[k];\n}",
+    "templateNotes": [
+      "`[l, r]` is a closed range: both ends are included. `l >= r` means one element or none, which is already sorted. That is the base case.",
+      "`m` is the last index of the left half: the halves are `[l, m]` and `[m + 1, r]`. With `m = l + (r - l) / 2` neither half is ever empty, so every call works on a smaller range.",
+      "The merge keeps `i` on the front of the left half and `j` on the front of the right half, and copies the smaller front value to `tmp[k]`. `<=` takes from the left on a tie, which is what makes the sort stable.",
+      "When one half is used up the main loop stops and the two short loops copy what remains. Only one of them ever has work to do.",
+      "The last loop copies the merged values back into `a[l..r]`, so the caller one level up finds a sorted half. `tmp` is allocated once and shared by every call.",
+      "To sort descending or by a field, change only the comparison in the merge."
+    ],
+    "walkthrough": "Take a = [5, 2, 4, 1]. `MergeSort` allocates `tmp` once and calls `Sort(a, tmp, 0, 3)`. The table under the steps lists the three merges, then the last one step by step.\n`Sort(0, 3)`: m = 1, so the halves are [0, 1] and [2, 3].\n`Sort(0, 1)`: m = 0. Both halves are single elements and return at once. The merge asks 5 <= 2: no, so 2 is copied first and the leftover loop copies 5. Now a = [2, 5, 4, 1].\n`Sort(2, 3)`: the same with 4 and 1. Now a = [2, 5, 1, 4].\nBack in `Sort(0, 3)` both halves are sorted. The merge starts with i = 0, j = 2, k = 0.\n2 <= 1 is false: copy 1 from the right half, j = 3.\n2 <= 4 is true: copy 2 from the left half, i = 1.\n5 <= 4 is false: copy 4, j = 4. The right half is used up, so the main loop ends.\nThe first leftover loop copies 5. `tmp[0..3]` is 1, 2, 4, 5 and the final loop copies it back: a = [1, 2, 4, 5].",
+    "walkthroughTrace": "call        merges         a afterwards\nSort(0, 1)  [5] + [2]      2 5 4 1\nSort(2, 3)  [4] + [1]      2 5 1 4\nSort(0, 3)  [2 5] + [1 4]  1 2 4 5\n\nthe last merge:\ni  j  a[i] <= a[j]  tmp so far\n0  2  2 <= 1 no     1\n0  3  2 <= 4 yes    1 2\n1  3  5 <= 4 no     1 2 4\nleftover: 5         1 2 4 5",
+    "time": "O(n log n)",
+    "space": "O(n)",
+    "complexityWhy": "Halving a range of n elements down to single elements takes log2(n) levels of recursion, and the merges on one level handle all n elements once between them: n work per level, log n levels. The input makes no difference: sorted, reversed and all-equal arrays cost the same. `tmp` is n extra slots and the recursion is only log n deep, so the space is O(n). Quicksort trades the other way: no second array, O(n log n) on average, but O(n^2) time and a stack n deep when every pivot is the smallest or largest value. Insertion sort is O(n^2) in general and O(n) on sorted input. Counting sort is O(n + k) for integer keys from 0 to k.",
+    "pitfalls": [
+      "Splitting into `[l, m - 1]` and `[m, r]`: with this midpoint a two-element range has m = l, so the right half is the whole range again and the recursion never ends.",
+      "Leaving out the leftover loops or the copy back: the values still waiting in one half are lost, or the caller never sees the merged order.",
+      "`<` instead of `<=` in the merge: it still sorts, but on a tie the right half's item goes first, so the sort is no longer stable.",
+      "Allocating a new temporary array inside every call: correct, but it allocates O(n log n) memory in total. Allocate once and pass it down.",
+      "In quicksort, recursing on `[l, p]` instead of `[l, p - 1]`: the pivot is the largest value of that range, lands on `p` again, and the range never shrinks.",
+      "Assuming `Array.Sort` keeps ties in their original order, or that quicksort is always O(n log n): a fixed last-element pivot makes already sorted input its O(n^2) worst case."
+    ],
+    "csharpTips": [
+      "`Array.Sort(a)` and `list.Sort()` are introsort: in place, O(n log n) in the worst case, **not stable**. `OrderBy` is stable but builds a new sequence.",
+      "Swap two elements with a tuple assignment: `(a[i], a[j]) = (a[j], a[i]);`.",
+      "A random pivot index inside `[l, r]` is `l + rng.Next(r - l + 1)`, because `Random.Next(n)` returns a value from 0 to n - 1.",
+      "`Array.Sort(a, start, length)` sorts only part of an array. The third argument is a length, not an end index."
+    ]
+  },
+  "problems": [
+    {
+      "id": "sorting-algorithms-p1",
+      "title": "Merge two sorted arrays in place",
+      "difficulty": "Easy",
+      "prompt": "`a` holds `m` sorted values followed by `n` unused slots, and `b` holds `n` sorted values. Merge `b` into `a` so that `a` is sorted, without allocating another array. Example: a = [2, 5, 8, _, _, _] with m = 3 and b = [1, 6, 9] gives a = [1, 2, 5, 6, 8, 9].",
+      "insight": "**Key insight:** Merging from the front would overwrite values of `a` that have not been read yet, but the free slots sit at the back, so merge **backwards**: compare the largest remaining value of each array and write the bigger into the last free index `k`. The write position never catches the read position `i`, and when `b` runs out the rest of `a` is already in place, so the loop runs only while `j >= 0`.\n\nThis is the merge step of merge sort with one twist: the output is `a` itself. Merging from the front would write over values of `a` that have not been read yet. The free slots are at the back, so run the merge **backwards**: compare the largest remaining value of each array and write the bigger one into the last free position `k`.\n\nThe write position can never catch up with the read position `i`: `k` is always `i` plus the number of `b` values still waiting. The loop runs while `b` has values left. Once `b` is used up, whatever remains of `a` is already in its final place. The test `i >= 0` covers the opposite case, where `a` runs out first and the rest of `b` is copied down.\n\nEach row of the trace is one pass of the loop: the position written, the two values compared, the one written, and `a` afterwards.",
+      "trace": "a = [2, 5, 8, _, _, _], m = 3\nb = [1, 6, 9], n = 3\n\nk  compare  write  a afterwards\n5  8 and 9  9      2 5 8 _ _ 9\n4  8 and 6  8      2 5 8 _ 8 9\n3  5 and 6  6      2 5 8 6 8 9\n2  5 and 1  5      2 5 5 6 8 9\n1  2 and 1  2      2 2 5 6 8 9\n0  a is out 1      1 2 5 6 8 9",
+      "code": "void Merge(int[] a, int m, int[] b, int n) {\n    int i = m - 1, j = n - 1, k = m + n - 1;\n    while (j >= 0) {\n        if (i >= 0 && a[i] > b[j]) {\n            a[k--] = a[i--];\n        } else {\n            a[k--] = b[j--];\n        }\n    }\n}",
+      "time": "O(m + n)",
+      "space": "O(1)",
+      "complexityWhy": "m and n are the numbers of values in `a` and `b`. Every pass of the loop writes one value and moves `i` or `j` down by one, so there are at most m + n passes of O(1) work. Only three index variables are used: O(1) extra space. Appending `b` to `a` and calling a sort would cost O((m + n) log(m + n)) and ignore the fact that both inputs are already sorted."
+    },
+    {
+      "id": "sorting-algorithms-p2",
+      "title": "Sort colors (three-way partition)",
+      "difficulty": "Medium",
+      "prompt": "An array contains only the values 0, 1 and 2. Sort it in place in a single pass, with O(1) extra space and without counting the values. Example: [2, 1, 0, 1, 2, 0, 1] becomes [0, 0, 1, 1, 1, 2, 2].",
+      "insight": "**Key insight:** Three pointers carve the array into 0s, 1s, unexamined and 2s, and each step examines `a[mid]` and shrinks the unexamined region by one. A 0 swaps to `lo` and both pointers advance, because what comes back from `lo` is already known to be a 1; a 2 swaps to `hi` but `mid` stays, because the value that arrives from the back has never been looked at. Hence `mid <= hi`, not `<`.\n\nThree pointers cut the array into four regions: indices before `lo` hold 0s, `lo` to `mid - 1` hold 1s, `mid` to `hi` are not examined yet, and everything after `hi` holds 2s. Each step looks at `a[mid]` and shrinks the unexamined region by one.\n\nA 1 is already in the right region, so `mid` steps on. A 0 is swapped with `a[lo]` and both pointers advance: the value that comes back from `lo` is a 1 (or the same element when `lo == mid`), so it needs no second look. A 2 is swapped with `a[hi]` and only `hi` moves: the value that arrives from the back has never been examined, so `mid` stays on it.\n\nThe loop condition is `mid <= hi`, not `<`: the element at `hi` is still unexamined. The trace shows the value seen at `mid`, the action, the array and the three pointers after each step.",
+      "trace": "a = [2, 1, 0, 1, 2, 0, 1]\n\nsaw  action   a              lo mid hi\n2    swap hi  1 1 0 1 2 0 2  0  0   5\n1    mid++    1 1 0 1 2 0 2  0  1   5\n1    mid++    1 1 0 1 2 0 2  0  2   5\n0    swap lo  0 1 1 1 2 0 2  1  3   5\n1    mid++    0 1 1 1 2 0 2  1  4   5\n2    swap hi  0 1 1 1 0 2 2  1  4   4\n0    swap lo  0 0 1 1 1 2 2  2  5   4\n\nmid > hi: done",
+      "code": "void SortColors(int[] a) {\n    int lo = 0, mid = 0, hi = a.Length - 1;\n    while (mid <= hi) {\n        if (a[mid] == 0) {\n            (a[lo], a[mid]) = (a[mid], a[lo]);\n            lo++;\n            mid++;\n        } else if (a[mid] == 1) {\n            mid++;\n        } else {\n            (a[mid], a[hi]) = (a[hi], a[mid]);\n            hi--;\n        }\n    }\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the length of the array. Every pass of the loop either advances `mid` or lowers `hi`, so the gap between them closes by one each time and there are at most n passes, each with at most one swap. Three index variables are the only extra storage. A general sort would cost O(n log n). Counting the three values and rewriting the array is also O(n), but takes two passes and cannot move whole records."
+    },
+    {
+      "id": "sorting-algorithms-p3",
+      "title": "K-th largest element (quickselect)",
+      "difficulty": "Medium",
+      "prompt": "Return the k-th largest value of an unsorted array (k = 1 is the maximum; duplicates count separately), in O(n) expected time. The array may be reordered. Example: [7, 2, 9, 4, 5, 1] with k = 2 gives 7.",
+      "insight": "**Key insight:** The k-th largest is the value at index `t = n - k` in sorted order, and one partition already places its pivot at its final index `p` with smaller values on the left. If `p == t` you are done; otherwise only the side containing `t` is partitioned again, so the work halves on average and sorting the rest is skipped. A random pivot keeps the expected cost linear on any input.\n\nIn ascending order the k-th largest value sits at index `t = n - k`. Sorting everything to read one index is wasted work. One partition already tells you where the pivot belongs: at its final index `p`, with smaller values on its left. If `p == t` the pivot is the answer. If `p < t` the answer is somewhere to the right, so only that part is searched again; otherwise only the left part.\n\n`Partition` is quicksort's, with one addition: it first swaps a randomly chosen value into position `r`. A fixed pivot makes sorted input cost O(n^2); a random one makes that depend on luck, not on the input.\n\nThe trace is one possible run, since the pivots are random. Each row gives the range searched, the pivot value picked, the array after the partition and the index where the pivot landed.",
+      "trace": "a = [7, 2, 9, 4, 5, 1], k = 2\ntarget index t = 6 - 2 = 4\n\nrange   pivot  after partition  p\n[0, 5]  4      2 1 4 7 5 9      2\n   2 < 4: search [3, 5]\n[3, 5]  7      2 1 4 5 7 9      4\n   4 == t: return 7",
+      "code": "Random rng = new Random();\n\nint KthLargest(int[] a, int k) {\n    int l = 0, r = a.Length - 1;\n    int t = a.Length - k;\n    while (true) {\n        int p = Partition(a, l, r);\n        if (p == t) return a[p];\n        if (p < t) l = p + 1;\n        else r = p - 1;\n    }\n}\n\nint Partition(int[] a, int l, int r) {\n    int pick = l + rng.Next(r - l + 1);\n    (a[pick], a[r]) = (a[r], a[pick]);\n    int pivot = a[r], i = l;\n    for (int j = l; j < r; j++) {\n        if (a[j] < pivot) {\n            (a[i], a[j]) = (a[j], a[i]);\n            i++;\n        }\n    }\n    (a[i], a[r]) = (a[r], a[i]);\n    return i;\n}",
+      "time": "O(n) average, O(n^2) worst",
+      "space": "O(1)",
+      "complexityWhy": "n is the length of the array. A partition of a range costs its length. A random pivot lands, on average, far enough from the ends that the range shrinks by a constant fraction each round, so the rounds cost about n + n/2 + n/4 + ..., which is less than 2n: O(n) expected. If every pivot is the smallest or largest value, the range shrinks by one each round and the total is O(n^2). An array of many equal values forces that case on this simple partition, because nothing is smaller than the pivot; a three-way partition fixes it. The loop is iterative, so the extra space is O(1). A size-k min-heap (it holds the k largest values seen so far with the smallest of them on top; see {{heap}}) would be O(n log k) and leave the array untouched."
+    },
+    {
+      "id": "sorting-algorithms-p4",
+      "title": "Count inversions with merge sort",
+      "difficulty": "Hard",
+      "prompt": "An **inversion** is a pair of positions `i < j` with `a[i] > a[j]`: two values that are in the wrong order relative to each other. Count the inversions of an array in O(n log n). The array may be reordered. Example: [3, 1, 4, 2] has 3 inversions: (3, 1), (3, 2) and (4, 2).",
+      "insight": "**Key insight:** Every inversion has both values in the left half, both in the right, or one in each; the recursion counts the first two kinds and the merge counts the third. When the right half's front `a[j]` is copied ahead of the left's front `a[i]`, it is smaller than `a[i]` and everything behind it, so that step adds `m - i + 1` at once. Ties take from the left (`<=`): equal values are not inversions.\n\nChecking every pair is O(n^2). Merge sort can count the same pairs while it sorts. Every inversion is one of three kinds: both values in the left half, both in the right half, or one in each. The two recursive calls count the first two kinds. The merge counts the third.\n\nDuring a merge both halves are sorted. When the right half's front value `a[j]` is copied **before** the left half's front value `a[i]`, it is smaller than `a[i]` and therefore smaller than everything still waiting behind `a[i]` in the left half. All of those sit before it in the array, so that one step accounts for `m - i + 1` inversions at once. Ties must take from the left (`<=`), because equal values are not an inversion.\n\nThe count can reach n * (n - 1) / 2, which no longer fits in an `int` once n passes about 65,000, hence `long`. Each row of the trace is one merge: the two sorted halves, the right-half values copied early (ahead of left-half values still waiting), and what each of them adds.",
+      "trace": "a = [5, 3, 8, 1, 4, 2]\n\nmerge              early    adds\n[5] + [3]          3        1\n[3 5] + [8]        none     0\n[1] + [4]          none     0\n[1 4] + [2]        2        1\n[3 5 8] + [1 2 4]  1, 2, 4  3 + 3 + 2\n\ntotal: 1 + 0 + 0 + 1 + 8 = 10",
+      "code": "long CountInversions(int[] a) {\n    return Sort(a, new int[a.Length],\n                0, a.Length - 1);\n}\n\nlong Sort(int[] a, int[] tmp, int l, int r) {\n    if (l >= r) return 0;\n    int m = l + (r - l) / 2;\n    long inv = Sort(a, tmp, l, m)\n             + Sort(a, tmp, m + 1, r);\n    int i = l, j = m + 1, k = l;\n    while (i <= m && j <= r) {\n        if (a[i] <= a[j]) {\n            tmp[k++] = a[i++];\n        } else {\n            tmp[k++] = a[j++];\n            inv += m - i + 1;\n        }\n    }\n    while (i <= m) tmp[k++] = a[i++];\n    while (j <= r) tmp[k++] = a[j++];\n    for (k = l; k <= r; k++) a[k] = tmp[k];\n    return inv;\n}",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the array. This is merge sort with one extra addition per merge step, so the cost is unchanged: log n levels of recursion, with all n elements merged once per level. The trick is that a single addition can account for many inversions, which is how up to n * (n - 1) / 2 pairs are counted in O(n log n) steps. `tmp` takes n extra slots and the recursion is log n deep: O(n) space."
+    }
+  ],
+  "questions": [
+    {
+      "id": "sorting-algorithms-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A list of 100,000 records is sorted by timestamp. Then about ten records get a corrected timestamp and each ends up a few positions out of place. You must restore the order with a hand-written sort. Which algorithm does the least work here?",
+      "options": [
+        "Merge sort",
+        "Quicksort with the last element as pivot",
+        "Insertion sort",
+        "Heap sort"
+      ],
+      "answer": 2,
+      "explanation": "Insertion sort only does work where something is out of order: each record slides the few places it is off and everything else costs one comparison, so the pass is close to O(n). Merge sort and heap sort do their full O(n log n) regardless of how sorted the input already is. Quicksort with a last-element pivot is at its worst on nearly sorted data: almost every pivot is the largest value of its range, which heads towards O(n^2).",
+      "after": 7
+    },
+    {
+      "id": "sorting-algorithms-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You must sort the exam scores of 5 million students. Every score is an integer from 0 to 100. Which approach has the best running time?",
+      "options": [
+        "Counting sort: tally each score, then write them out",
+        "Merge sort, because it is always O(n log n)",
+        "Quicksort with a random pivot",
+        "Insertion sort, because the keys are small"
+      ],
+      "answer": 0,
+      "explanation": "With only 101 possible keys, an array of 101 counters sorts the scores in two passes: O(n + k) with k = 100, which is linear. Merge sort and quicksort are comparison sorts and cannot do better than O(n log n), about 22 comparisons per score here. Insertion sort is quick on short or nearly sorted input, not on input with small keys: 5 million scores in random order would cost it O(n^2).",
+      "after": 8
+    },
+    {
+      "id": "sorting-algorithms-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You hold `n` response times in an unsorted `int[]` and must return the fastest 10 percent of them, in any order. The array may be reordered. Which approach has the best expected running time?",
+      "options": [
+        "Sort the array, then take the first n / 10 values",
+        "Max-heap capped at n / 10 values, fed every value",
+        "Insertion sort, stopped after n / 10 passes",
+        "Quickselect for index n / 10; take everything before it"
+      ],
+      "answer": 3,
+      "explanation": "Quickselect places one value at its final sorted index and leaves every smaller value on its left, in no particular order, which is exactly what is asked: O(n) expected. Sorting works but pays O(n log n) for an order nobody needs. A heap of n / 10 values (a container that always has its largest item ready to remove; see {{heap}}) costs O(n log n) too, because its size grows with n. Insertion sort stopped early has only sorted the first n / 10 input values among themselves; they are not the smallest values of the array.",
+      "after": 10
+    },
+    {
+      "id": "sorting-algorithms-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You must hand-write a sort that orders an array of `n` orders by customer id. Orders with the same id must stay in their current order (by time), and the running time must be O(n log n) even in the worst case. Which algorithm fits?",
+      "options": [
+        "Quicksort with a random pivot",
+        "Merge sort",
+        "Heap sort",
+        "Insertion sort"
+      ],
+      "answer": 1,
+      "explanation": "Two requirements: stable, and O(n log n) in the worst case. Merge sort meets both: it is O(n log n) on every input, and it is stable as long as the merge takes from the left half on ties. Quicksort is not stable and can still hit O(n^2). Heap sort has the right worst case but is not stable. Insertion sort is stable but O(n^2).",
+      "after": 6
+    },
+    {
+      "id": "sorting-algorithms-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Numbers arrive one at a time from a stream of unknown, possibly unlimited length. At any moment you must be able to report the 100 largest seen so far, using memory for only about 100 numbers. Which approach fits?",
+      "options": [
+        "Quickselect over all the numbers received so far",
+        "A sorted list of everything, inserting each arrival",
+        "Min-heap capped at 100 entries",
+        "Merge sort, run whenever a report is requested"
+      ],
+      "answer": 2,
+      "explanation": "This is not a sorting job. Quickselect, a sorted list and merge sort all need every number in memory, which the task rules out, and they redo or shift large amounts of data on each arrival. A min-heap of 100 entries (the {{heap}} lesson teaches it) keeps exactly the current best 100 with the weakest of them on top: a new number either beats that one and replaces it, or is dropped. That is O(log 100) per arrival and O(100) memory, however long the stream runs.",
+      "after": 13,
+      "uses": "heap"
+    },
+    {
+      "id": "sorting-algorithms-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A **sorted** `int[]` of `n` values and a target `x` are given. Return the `k` values closest to `x`. Which approach has the best running time?",
+      "options": [
+        "Sort by distance to `x` with a comparison, take the first k",
+        "Quickselect on distance to `x`, take the first k",
+        "Binary search for `x`, then widen two pointers k times",
+        "Max-heap of size k keyed on distance, fed every value"
+      ],
+      "answer": 2,
+      "explanation": "The array is already sorted, so the k closest values form one contiguous block around the place where `x` would be. {{binary-search|Binary search}} finds that place in O(log n), and two pointers growing outward pick the nearer neighbour k times: O(log n + k). The other three are what a sorting reflex suggests, and all of them ignore the existing order: sorting by distance is O(n log n), a size-k heap (a container that keeps its largest item on top; see {{heap}}) is O(n log k), and quickselect is O(n) on average.",
+      "after": 13,
+      "uses": "binary-search"
+    },
+    {
+      "id": "sorting-algorithms-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The lesson's merge sort (one temporary array, top-down recursion) sorts an `int[]` of `n` values. What are its running time and extra space?",
+      "options": [
+        "O(n log n) time, O(1) extra space",
+        "O(n log n) time, O(n) extra space",
+        "O(n^2) worst-case time, O(log n) extra space",
+        "O(n) time, O(n) extra space"
+      ],
+      "answer": 1,
+      "explanation": "The range is halved log n times and each level of the recursion merges all n values once: O(n log n) on every input. The merge writes into a second array of n slots, which dominates the log n recursion stack: O(n) extra space. O(1) extra space belongs to heap sort, and the O(n^2) worst case with a log n stack describes quicksort. No comparison sort runs in O(n).",
+      "after": 3
+    },
+    {
+      "id": "sorting-algorithms-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A quicksort always takes the **last** element of the range as its pivot. What happens when it sorts an array of `n` distinct values that is already in ascending order?",
+      "options": [
+        "O(n log n) time, recursion depth O(log n)",
+        "O(n) time, because no element has to move",
+        "O(n^2) time, recursion depth O(log n)",
+        "O(n^2) time, recursion depth O(n)"
+      ],
+      "answer": 3,
+      "explanation": "On sorted input the last element is the largest of its range, so the partition puts everything on the left and nothing on the right. The range shrinks by one per call: n levels of recursion, costing n + (n - 1) + ... + 1 comparisons, which is O(n^2), and the stack is n deep. O(n log n) with depth log n is the average case with balanced pivots. Partition always scans its whole range, even when nothing ends up moving, so O(n) is impossible.",
+      "after": 5
+    },
+    {
+      "id": "sorting-algorithms-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You must sort 1,000 integers, each somewhere between 0 and 1,000,000,000, and consider counting sort. With `n` values and largest key `k`, what does it cost here?",
+      "options": [
+        "O(n log n), the same as any other sort",
+        "O(n): it never compares, so only n matters",
+        "O(n * k): every value scans all the counters",
+        "O(n + k), and here the k term dominates"
+      ],
+      "answer": 3,
+      "explanation": "Counting sort allocates one counter per possible key and then walks all the counters to write the values back: O(n + k) time and O(k) space. With k around a billion that is a billion-slot array and a billion steps to sort a thousand numbers, while a comparison sort needs about 1,000 * 10 = 10,000 comparisons. O(n) forgets the walk over the counters. Each value touches only its own counter, so the cost is a sum, not a product.",
+      "after": 8
+    },
+    {
+      "id": "sorting-algorithms-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Quickselect with a random pivot finds the k-th smallest of `n` values. What is its expected running time, and why?",
+      "options": [
+        "O(n): the rounds scan about n, n/2, n/4, ... values",
+        "O(n log n): about log n rounds, each scanning n values",
+        "O(log n): every round halves the range, like binary search",
+        "O(n^2): every round scans the whole array again"
+      ],
+      "answer": 0,
+      "explanation": "After each partition quickselect keeps only the side that contains the target index, so the next round scans a range that is, on average, a constant fraction smaller. The costs form a shrinking series, n + n/2 + n/4 + ..., whose sum stays below 2n: O(n). The O(n log n) answer describes quicksort, which keeps **both** sides and so handles n values on every level. O(log n) counts the rounds but forgets that each one scans its range. O(n^2) is the worst case, when every pivot is an extreme value.",
+      "after": 10
+    },
+    {
+      "id": "sorting-algorithms-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "In an array of `n` values, every element is at most `k` positions away from where it belongs in sorted order. What is insertion sort's running time on it?",
+      "options": [
+        "O(n), as on fully sorted input",
+        "O(n log k)",
+        "O(n k)",
+        "O(n^2)"
+      ],
+      "answer": 2,
+      "explanation": "Insertion sort's cost is n plus the number of slides, and a value only slides past larger values that stand before it. When nothing is more than k positions from home, each value has at most about 2k such values in front of it, so the total is O(n k). It is O(n) only when k is a constant. O(n log k) is reachable, but with a different tool: a min-heap of k + 1 values (a container that hands back its smallest item in O(log k); see {{heap}}). O(n^2) is the bound when k is unrestricted.",
+      "after": 2
+    },
+    {
+      "id": "sorting-algorithms-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "You have `k` sorted arrays of `m` values each. You merge the first two, merge that result with the third, then with the fourth, and so on, always with the two-finger merge. What is the total running time?",
+      "options": [
+        "O(k m)",
+        "O(k m log k)",
+        "O(k^2 m)",
+        "O(k m log m)"
+      ],
+      "answer": 2,
+      "explanation": "A merge costs the combined length of its two inputs. The accumulated result keeps growing, so the merges cost 2m, 3m, 4m, ..., km: the values of the first array are copied k - 1 times. That sums to about k^2 * m / 2, which is O(k^2 m). O(k m) counts each value once, as if the result were never copied again. O(k m log k) is what you get by merging in balanced pairs, as merge sort does, or with a heap of the k front values (the k-way merge in the {{heap}} lesson).",
+      "after": 3
+    },
+    {
+      "id": "sorting-algorithms-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete insertion sort (ascending order).",
+      "code": "void InsertionSort(int[] a) {\n    for (int i = 1; i < a.Length; i++) {\n        int x = a[i];\n        int j = i - 1;\n        while (j >= 0 && [[1]]) {\n            a[j + 1] = a[j];\n            j--;\n        }\n        [[2]] = x;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "a[j] < x",
+            "a[j] > x",
+            "a[j + 1] > x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[j]",
+            "a[i]",
+            "a[j + 1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Everything left of `i` is sorted. Values larger than `x` each move one place right, so the loop continues while `a[j] > x`; with `<` the array would come out descending, and `a[j + 1] > x` is false at once because `a[j + 1]` still holds `x` itself. When the loop stops, `j` is on the last value that is not larger than `x` (or is -1), so the gap is at `j + 1`. Writing to `a[j]` overwrites that value, or indexes -1; writing to `a[i]` ignores the slides.",
+      "after": 2
+    },
+    {
+      "id": "sorting-algorithms-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the recursive part of merge sort. It sorts `a[l..r]`, both ends included, using `tmp` as scratch space.",
+      "code": "void Sort(int[] a, int[] tmp, int l, int r) {\n    if (l >= r) return;\n    int m = [[1]];\n    Sort(a, tmp, l, m);\n    Sort(a, tmp, [[2]], r);\n    int i = l, j = m + 1, k = l;\n    while ([[3]]) {\n        if (a[i] <= a[j]) tmp[k++] = a[i++];\n        else tmp[k++] = a[j++];\n    }\n    while (i <= m) tmp[k++] = a[i++];\n    while (j <= r) tmp[k++] = a[j++];\n    for (k = l; k <= r; k++) a[k] = tmp[k];\n}",
+      "blanks": [
+        {
+          "options": [
+            "(r - l) / 2",
+            "l + (r - l) / 2",
+            "l + (r - l + 1) / 2"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "m",
+            "m + 1",
+            "m - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i <= m && j <= r",
+            "i <= m || j <= r",
+            "i < m && j < r"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`m` must be an index inside `[l, r]` that leaves both halves smaller than the range: `l + (r - l) / 2`. Without the `l +` it is a length, not an index. Rounding up makes `m == r` for two elements, so `Sort(a, tmp, l, m)` calls itself with the same range for ever. The right half starts at `m + 1`; starting at `m` repeats the whole range when it has two elements. The main merge loop runs only while **both** halves have values left. With `||` it reads past the end of a finished half, and with `<` it stops one early and the leftover loops copy unmerged values.",
+      "after": 14
+    },
+    {
+      "id": "sorting-algorithms-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete quicksort's partition step for ascending order. It uses `a[r]` as the pivot, moves every smaller value into the left part, places the pivot after them and returns the pivot's final index.",
+      "code": "int Partition(int[] a, int l, int r) {\n    int pivot = a[r];\n    int i = l;\n    for (int j = l; j < r; j++) {\n        if ([[1]]) {\n            (a[i], a[j]) = (a[j], a[i]);\n            [[2]];\n        }\n    }\n    (a[i], a[r]) = (a[r], a[i]);\n    return i;\n}",
+      "blanks": [
+        {
+          "options": [
+            "a[j] > pivot",
+            "a[j] < pivot",
+            "a[i] < pivot"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "j++",
+            "i--",
+            "i++"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`i` is the boundary of the left part: everything before it is smaller than the pivot. `j` scans, and each value with `a[j] < pivot` is swapped onto the boundary, which then moves right: `i++`. Testing `a[j] > pivot` collects the larger values on the left instead. Testing `a[i]` looks at the boundary, not at the value being scanned. `j++` inside the body skips every other element, and `i--` walks the boundary out of the range. At the end `i` is the first position not holding a smaller value, which is where the pivot belongs.",
+      "after": 4
+    },
+    {
+      "id": "sorting-algorithms-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the single-pass sort of an array that contains only 0s, 1s and 2s.",
+      "code": "void SortColors(int[] a) {\n    int lo = 0, mid = 0, hi = a.Length - 1;\n    while ([[1]]) {\n        if (a[mid] == 0) {\n            (a[lo], a[mid]) = (a[mid], a[lo]);\n            lo++;\n            mid++;\n        } else if (a[mid] == 1) {\n            mid++;\n        } else {\n            (a[mid], a[hi]) = (a[hi], a[mid]);\n            [[2]];\n        }\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "mid < hi",
+            "mid <= hi",
+            "lo <= hi"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "hi--; mid++",
+            "mid++",
+            "hi--"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Indices `mid` to `hi` are the part not examined yet, and `hi` itself is still inside it, so the loop must run while `mid <= hi`. With `<` the last unexamined element is skipped: [1, 0] stays as it is. `lo <= hi` lets `mid` run past `hi` and off the end on [1, 1]. After swapping a 2 to the back only `hi` moves. The value that came forward has never been looked at, so advancing `mid` there, with or without `hi--`, steps over it: [1, 2, 0] would end as [1, 0, 2].",
+      "after": 17
+    },
+    {
+      "id": "sorting-algorithms-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Partition(a, l, r)` uses `a[r]` as the pivot, moves smaller values to its left and returns the pivot's final index. Complete quickselect so that it returns the k-th **largest** value (k = 1 is the maximum). The array may contain equal values.",
+      "code": "int KthLargest(int[] a, int k) {\n    int l = 0, r = a.Length - 1;\n    int t = [[1]];\n    while (true) {\n        int p = Partition(a, l, r);\n        if (p == t) return a[p];\n        if (p < t) [[2]];\n        else [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "k - 1",
+            "a.Length - k",
+            "a.Length - k - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l = p + 1",
+            "r = p - 1",
+            "l = p"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "r = p",
+            "l = p + 1",
+            "r = p - 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The partition orders ascending, so the k-th largest lives at index `n - k`: the maximum (k = 1) at `n - 1`. `k - 1` is the index of the k-th **smallest**. When the pivot lands left of the target (`p < t`) the answer is to its right, so `l = p + 1`; otherwise it is to the left, so `r = p - 1`. The pivot's own index is excluded both times, because it is already known not to be the target. Keeping it with `l = p` or `r = p` can hand the same range to `Partition` again and again: with `r = p`, the input [1, 2] and k = 2 puts the pivot 2 on index 1 every time, and with `l = p`, the input [1, 1] and k = 1 puts the pivot on index 0 every time.",
+      "after": 18
+    },
+    {
+      "id": "sorting-algorithms-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` holds `m` sorted values followed by `n` free slots, and `b` holds `n` sorted values. Arrange the lines that merge `b` into `a`, working from the back.",
+      "lines": [
+        "int i = m - 1, j = n - 1, k = m + n - 1;",
+        "while (j >= 0) {",
+        "    if (i >= 0 && a[i] > b[j]) a[k--] = a[i--];",
+        "    else a[k--] = b[j--];",
+        "}"
+      ],
+      "explanation": "Three indices start at the last value of `a`, the last value of `b` and the last free slot. While `b` still has values, the larger of the two current values is written at `k`; `a[i]` is only read when `i >= 0`, and when `a` has run out the `else` branch copies the rest of `b`. Both steps must sit inside the loop: left outside, the loop body is empty, `j` never changes and the loop never ends. Once `b` is used up, the values still in `a` are already in place, so nothing follows the loop.",
+      "after": 11
+    },
+    {
+      "id": "sorting-algorithms-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` contains only integers from 0 to `k`. Arrange the lines so that `a` ends up sorted in ascending order by counting.",
+      "lines": [
+        "int[] cnt = new int[k + 1];",
+        "foreach (int x in a) cnt[x]++;",
+        "for (int v = 0, i = 0; v <= k; v++) {",
+        "    while (cnt[v]-- > 0) a[i++] = v;",
+        "}"
+      ],
+      "explanation": "First one counter per possible value, 0 to k, which is k + 1 counters. Then a full pass that counts every element. Only when the counts are complete can the array be overwritten: for each value in increasing order, write it as many times as it was counted. Writing before or during the counting pass would overwrite elements that have not been counted yet, and the output would no longer match the input.",
+      "after": 8
+    },
+    {
+      "id": "sorting-algorithms-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`freq` maps each distinct value of `nums` to how often it occurs, `bk` is a `List<int>[]` of length `nums.Length + 1` whose entries are all null, and `res` is an empty `List<int>`. Arrange the lines so that `res` ends up holding the distinct values from most frequent to least frequent (ties in any order).",
+      "lines": [
+        "foreach (var kv in freq) {",
+        "    bk[kv.Value] ??= new List<int>();",
+        "    bk[kv.Value].Add(kv.Key);",
+        "}",
+        "for (int c = nums.Length; c >= 1; c--) {",
+        "    if (bk[c] != null) res.AddRange(bk[c]);",
+        "}"
+      ],
+      "explanation": "This is a bucket sort on the counts. A count lies between 1 and `nums.Length`, so it can be used as an index: the first loop drops every value into the bucket for its count, creating the bucket's list before adding to it. Only when all values are placed does the second loop read the buckets from the highest count down, which yields most frequent first in O(n) with no comparison sort. Reading before the buckets are filled gives an empty result, and adding to a bucket before creating it throws.",
+      "after": 8
+    },
+    {
+      "id": "sorting-algorithms-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should sort `a[l..r]` (both ends included) in ascending order with quicksort. Tap the buggy line.",
+      "code": "void QuickSort(int[] a, int l, int r) {\n    if (l >= r) return;\n    int pivot = a[r], i = l;\n    for (int j = l; j < r; j++) {\n        if (a[j] < pivot) {\n            (a[i], a[j]) = (a[j], a[i]);\n            i++;\n        }\n    }\n    (a[i], a[r]) = (a[r], a[i]);\n    QuickSort(a, l, i);\n    QuickSort(a, i + 1, r);\n}",
+      "bugLine": 11,
+      "fix": "    QuickSort(a, l, i - 1);",
+      "explanation": "After the partition the pivot is at index `i`, its final position, and must be left out of both recursive calls. `QuickSort(a, l, i)` keeps it as the last element of the left range, where it becomes the pivot again. It is larger than everything else in that range, so it lands on `i` once more and the call repeats with the same range until the stack overflows. The base case, the partition loop, the final swap and the right-hand call `i + 1` to `r` are all correct.",
+      "after": 4
+    },
+    {
+      "id": "sorting-algorithms-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should sort `a[l..r]` (both ends included) with merge sort, using `tmp` as scratch space. Tap the buggy line.",
+      "code": "void Sort(int[] a, int[] tmp, int l, int r) {\n    if (l >= r) return;\n    int m = l + (r - l) / 2;\n    Sort(a, tmp, l, m);\n    Sort(a, tmp, m + 1, r);\n    int i = l, j = m + 1, k = l;\n    while (i <= m && j <= r) {\n        if (a[i] <= a[j]) tmp[k++] = a[i++];\n        else tmp[k++] = a[j++];\n    }\n    while (i <= m) tmp[k++] = a[i++];\n    while (j <= r) tmp[k++] = a[j++];\n    for (k = l; k < r; k++) a[k] = tmp[k];\n}",
+      "bugLine": 13,
+      "fix": "    for (k = l; k <= r; k++) a[k] = tmp[k];",
+      "explanation": "The range is closed, so the merged values occupy `tmp[l]` through `tmp[r]` and all of them have to be copied back. With `k < r` the last one is left behind and `a[r]` keeps its old value: sorting [2, 1] produces [1, 1]. Everything else follows the closed-range convention correctly: the base case `l >= r`, the halves `[l, m]` and `[m + 1, r]`, the merge loop with `<=` on both bounds, and the two leftover loops.",
+      "after": 14
+    },
+    {
+      "id": "sorting-algorithms-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`a[l..m]` and `a[m+1..r]` are each sorted ascending. This should merge them into `a[l..r]` and return the number of pairs `(x, y)` with `x` from the left part, `y` from the right part and `x > y`. Tap the buggy line.",
+      "code": "long Merge(int[] a, int[] tmp,\n           int l, int m, int r) {\n    int i = l, j = m + 1, k = l;\n    long inv = 0;\n    while (i <= m && j <= r) {\n        if (a[i] <= a[j]) tmp[k++] = a[i++];\n        else { tmp[k++] = a[j++]; inv += m - i; }\n    }\n    while (i <= m) tmp[k++] = a[i++];\n    while (j <= r) tmp[k++] = a[j++];\n    for (k = l; k <= r; k++) a[k] = tmp[k];\n    return inv;\n}",
+      "bugLine": 7,
+      "fix": "        else { tmp[k++] = a[j++]; inv += m - i + 1; }",
+      "explanation": "When `a[j]` is copied ahead of `a[i]`, it is smaller than `a[i]` and than every value still waiting behind it in the left part. Those are the indices `i` through `m`, which is `m - i + 1` values, not `m - i`: the buggy line forgets `a[i]` itself. For the parts [3] and [1] it adds 0 where there is one such pair. The `<=` on the line above is right, because equal values do not count, and the leftover loops and the copy back are plain merge code.",
+      "after": 19
+    },
+    {
+      "id": "sorting-algorithms-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` and `b` are sorted ascending, `res` has length `a.Length + b.Length`, and `i`, `j`, `k` all start at 0. Select the snippet that fills `res` with all values of both arrays in sorted order.",
+      "optionsAreCode": true,
+      "options": [
+        "while (i < a.Length && j < b.Length) {\n    if (a[i] <= b[j]) res[k++] = a[i++];\n    else res[k++] = b[j++];\n}",
+        "while (i < a.Length || j < b.Length) {\n    if (a[i] <= b[j]) res[k++] = a[i++];\n    else res[k++] = b[j++];\n}",
+        "while (k < res.Length) {\n    if (j == b.Length || a[i] <= b[j]) {\n        res[k++] = a[i++];\n    } else {\n        res[k++] = b[j++];\n    }\n}",
+        "while (i < a.Length && j < b.Length) {\n    if (a[i] <= b[j]) res[k++] = a[i++];\n    else res[k++] = b[j++];\n}\nwhile (i < a.Length) res[k++] = a[i++];\nwhile (j < b.Length) res[k++] = b[j++];"
+      ],
+      "answer": 3,
+      "explanation": "The comparison `a[i] <= b[j]` is only safe while both arrays have values left, so the main loop needs `&&`, and when it stops one array still holds its largest values, which the two leftover loops copy. Without those loops the tail of one array is missing from `res`. With `||` the loop goes on after one array is exhausted and reads past its end. The version driven by `k` guards `j` but not `i`: when `a` runs out first, `a[i]` is evaluated with `i == a.Length` and throws.",
+      "after": 3
+    },
+    {
+      "id": "sorting-algorithms-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Item` has an `int key`. `a[l..m]` and `a[m+1..r]` are each sorted by `key`, and `i = l`, `j = m + 1`, `k = l`. Select the main merge loop that keeps the sort **stable**: items with equal keys stay in their original order.",
+      "optionsAreCode": true,
+      "options": [
+        "while (i <= m && j <= r) {\n    if (a[i].key < a[j].key) tmp[k++] = a[i++];\n    else tmp[k++] = a[j++];\n}",
+        "while (i <= m && j <= r) {\n    if (a[i].key <= a[j].key) tmp[k++] = a[i++];\n    else tmp[k++] = a[j++];\n}",
+        "while (i <= m && j <= r) {\n    if (a[j].key <= a[i].key) tmp[k++] = a[j++];\n    else tmp[k++] = a[i++];\n}",
+        "while (i <= m && j <= r) {\n    if (a[i].key >= a[j].key) tmp[k++] = a[i++];\n    else tmp[k++] = a[j++];\n}"
+      ],
+      "answer": 1,
+      "explanation": "Every item of the left part stood before every item of the right part in the input. To keep that order among equal keys, a tie must be resolved in favour of the **left** item: copy `a[i]` when its key is less than **or equal to** the other. With `<` a tie falls into the `else` and the right item goes first. Testing `a[j].key <= a[i].key` also sends the right item first on a tie. Both still sort correctly, which is why the bug goes unnoticed with plain numbers. The `>=` version copies the larger key first and does not sort at all.",
+      "after": 14
+    },
+    {
+      "id": "sorting-algorithms-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Array.Sort` is not stable. `key[i]` is the sort key of record `i`, and `idx` holds 0, 1, ..., n - 1. Select the call after which `idx` is guaranteed to list the records by ascending key, with equal keys in their original order.",
+      "optionsAreCode": true,
+      "options": [
+        "Array.Sort(idx, (x, y) => {\n    int c = key[x].CompareTo(key[y]);\n    return c != 0 ? c : x.CompareTo(y);\n});",
+        "Array.Sort(idx, (x, y) =>\n    key[x].CompareTo(key[y]));",
+        "Array.Sort(idx, (x, y) => {\n    int c = key[x].CompareTo(key[y]);\n    return c != 0 ? c : y.CompareTo(x);\n});",
+        "Array.Sort(idx, (x, y) => {\n    int c = x.CompareTo(y);\n    return c != 0 ? c : key[x].CompareTo(key[y]);\n});"
+      ],
+      "answer": 0,
+      "explanation": "An unstable sort may reorder only items that compare as equal, so remove the ties: compare by key, and when the keys are equal let the original position decide. No two entries then compare as equal, and there is exactly one order the sort can produce. Comparing keys alone leaves ties, and `Array.Sort` may put them in either order. Breaking ties with `y.CompareTo(x)` reverses the original order within each key. Comparing positions first never reaches the key, because positions are all different, so `idx` stays 0, 1, ..., n - 1.",
+      "after": 9
+    },
+    {
+      "id": "sorting-algorithms-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `a` hold right after the outer loop has completed its pass for `i = 2`?",
+      "code": "int[] a = { 6, 3, 5, 2 };\nfor (int i = 1; i < a.Length; i++) {\n    int x = a[i];\n    int j = i - 1;\n    while (j >= 0 && a[j] > x) {\n        a[j + 1] = a[j];\n        j--;\n    }\n    a[j + 1] = x;\n}",
+      "options": [
+        "[3, 5, 6, 2]",
+        "[3, 6, 5, 2]",
+        "[2, 3, 5, 6]",
+        "[3, 5, 2, 6]"
+      ],
+      "answer": 0,
+      "explanation": "This is insertion sort. The pass for `i = 1` takes 3, slides 6 one place right and gives [3, 6, 5, 2]. The pass for `i = 2` takes 5, slides 6 right, stops at 3 and gives [3, 5, 6, 2]. After pass `i` the first `i + 1` positions are sorted among themselves and the rest is untouched, so the 2 is still at the end. [3, 6, 5, 2] is one pass too early and [2, 3, 5, 6] is the finished array after the pass for `i = 3`.",
+      "after": 2
+    },
+    {
+      "id": "sorting-algorithms-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "This runs one partition step around the last item, comparing only the numbers. In what order are the letters afterwards?",
+      "code": "var a = new[] {\n    (5, \"a\"), (2, \"b\"), (5, \"c\"), (4, \"d\") };\nint i = 0;\nfor (int j = 0; j < 3; j++) {\n    if (a[j].Item1 < a[3].Item1) {\n        (a[i], a[j]) = (a[j], a[i]);\n        i++;\n    }\n}\n(a[i], a[3]) = (a[3], a[i]);",
+      "options": [
+        "b, d, a, c",
+        "b, a, c, d",
+        "b, d, c, a",
+        "a, b, d, c"
+      ],
+      "answer": 2,
+      "explanation": "The pivot is (4, d). Only (2, b) is smaller, so the loop makes one swap, of positions 0 and 1, giving b, a, c, d with `i = 1`. The final swap exchanges positions 1 and 3 and puts the pivot between the parts: b, d, c, a. The numbers are now correctly partitioned as 2, 4, 5, 5, but the two 5s, a and c, have traded places: that long-distance swap is why quicksort is not stable. Answering b, d, a, c assumes equal items keep their order, and b, a, c, d forgets the final swap.",
+      "after": 6
+    },
+    {
+      "id": "sorting-algorithms-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about sorting algorithms are true? Select all that apply.",
+      "options": [
+        "Merge sort is stable if its merge takes from the left half on ties",
+        "Quicksort's partition step needs a second array of n slots",
+        "Insertion sort runs in O(n) on input that is already sorted",
+        "Heap sort is in place and O(n log n) even in the worst case",
+        "`Array.Sort` keeps equal elements in their original order",
+        "Counting sort is bound by the same n log n limit as merge sort"
+      ],
+      "answers": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "Taking from the left on ties keeps equal items in input order, so merge sort is stable. On sorted input insertion sort never slides anything: one comparison per element, O(n). Heap sort builds its heap inside the array and is O(n log n) on every input. Quicksort partitions in place with swaps; it is merge sort that needs the second array. `Array.Sort` is an introsort and is not stable. The n log n limit applies only to sorts that compare items; counting sort indexes by key and runs in O(n + k).",
+      "after": 9
+    },
+    {
+      "id": "sorting-algorithms-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Why can no sort that works only by comparing pairs of items get below about n log n comparisons in the worst case?",
+      "options": [
+        "Each item must move about log n times to reach its final position",
+        "Halving the input gives log n levels, and each level must touch all n items",
+        "Reading n items takes n steps, and placing each one costs a binary search",
+        "n items have n! possible orders, and one comparison can at best halve the candidates"
+      ],
+      "answer": 3,
+      "explanation": "The sort has to work out which of the n! possible arrangements it was given, and a comparison has only two outcomes, so c comparisons can tell apart at most 2^c arrangements. That needs 2^c >= n!, so c is at least log2(n!), which grows like n log n. The \"log n levels\" answer describes how merge sort happens to work; it says nothing about algorithms built differently. Counting moves or binary searches likewise describes particular methods, not a limit on all of them.",
+      "after": 7
+    },
+    {
+      "id": "sorting-algorithms-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Merge sort and quicksort both split the work in two. What does merge sort guarantee that quicksort does not?",
+      "options": [
+        "O(n) time when the input is already sorted",
+        "Only O(n) comparisons in the worst case",
+        "O(n log n) on every input, and equal items keep their order",
+        "No second array, so it needs no extra memory"
+      ],
+      "answer": 2,
+      "explanation": "Merge sort is always O(n log n), and it is stable: items that compare as equal keep their original order. Quicksort falls to O(n^2) when its pivots are bad, and it is not stable. Needing no second array is quicksort's advantage, not merge sort's, which pays O(n) extra memory. O(n) comparisons are out of reach: no sort that works by comparing items can go below n log n in the worst case."
+    },
+    {
+      "id": "sorting-algorithms-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "No sort that works by comparing items can beat O(n log n) in the worst case, yet counting sort runs in O(n + k). What lets it?",
+      "options": [
+        "It splits the input into k parts and merges them",
+        "It never compares: the keys serve as array indices",
+        "It compares each item with at most k other items",
+        "It sorts only the k smallest items and leaves the rest"
+      ],
+      "answer": 1,
+      "explanation": "The n log n limit applies only to sorts that learn about the input by comparing two items. Counting sort does not compare at all: every key is a small integer, so it is used directly as an index into an array, and k is the largest key. That is also its restriction, because it works only for small integer keys. It still sorts every item, and nothing is split or merged."
+    },
+    {
+      "id": "sorting-algorithms-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A sort written for an `int[]` must now sort employee records by their salary field. Which part of the sort has to change?",
+      "options": [
+        "The way the array is split into parts",
+        "The loop bounds and the index arithmetic",
+        "All of it: records need a different algorithm",
+        "Only the comparison between two items"
+      ],
+      "answer": 3,
+      "explanation": "A sort depends on what the items mean in only one place: the test that decides which of two items goes first. Sorting records by a field changes that comparison and nothing else. The splitting, the loops and the indices work on positions, not on values, so they stay exactly as they are. The same four algorithms sort numbers, strings and records."
+    },
+    {
+      "id": "sorting-algorithms-c04",
+      "after": 5,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A quicksort uses the partition that moves values **smaller** than the pivot to its left, and it picks the pivot at random. It sorts `n` copies of the same value. What is its running time?",
+      "options": [
+        "O(n): no value ever has to move",
+        "O(n log n): equal values split evenly",
+        "O(n^2): each call only splits off the pivot",
+        "O(n log n): a random pivot protects every input"
+      ],
+      "answer": 2,
+      "explanation": "When all values are equal, nothing is smaller than the pivot, whichever value is picked. The partition leaves everything on one side and removes only the pivot, so the ranges shrink by one: n + (n - 1) + ... comparisons, O(n^2). A random pivot defends against a bad **order** of the input, not against many equal values; that needs the three-way partition. Partition scans its whole range even when nothing moves, so O(n) is impossible."
+    },
+    {
+      "id": "sorting-algorithms-c05",
+      "after": 12,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Quicksort is called an in-place sort, yet the cost table gives it log n extra memory. What is that memory?",
+      "options": [
+        "The counters it keeps for values that are equal",
+        "Its recursion stack, which grows to n with bad pivots",
+        "A temporary array used by the partition step",
+        "The pivots, which are stored until the sort ends"
+      ],
+      "answer": 1,
+      "explanation": "In place means the array is rearranged with O(1) extra memory, not counting the recursion stack. Quicksort's unfinished calls sit on that stack: about log n deep when the pivots split the ranges evenly, and n deep in the worst case, when every pivot is the smallest or largest value. The partition step works by swapping inside the array, so there is no temporary array; that cost belongs to merge sort."
+    },
+    {
+      "id": "sorting-algorithms-c06",
+      "after": 12,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You must hand-write a sort for a huge array. It has to be O(n log n) even in the worst case, and there is no memory for a second array. Equal items may end up in any order. Which sort fits?",
+      "options": [
+        "Merge sort",
+        "Quicksort with a random pivot",
+        "Insertion sort",
+        "Heap sort"
+      ],
+      "answer": 3,
+      "explanation": "Heap sort is the one sort here that is both in place and O(n log n) on every input. Its price is that it is not stable, which this task allows. Merge sort has the same time guarantee but needs O(n) extra memory for the merge. A random pivot makes quicksort's O(n^2) worst case unlikely, not impossible. Insertion sort is in place but O(n^2)."
+    },
+    {
+      "id": "sorting-algorithms-c07",
+      "after": 13,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A list holds a million email addresses in no particular order. You must report whether any address occurs twice, with the best expected running time. Which approach fits?",
+      "options": [
+        "Merge sort the list, watching for equal items in the merges",
+        "Insertion sort the list, stopping at the first equal pair",
+        "Add each address to a `HashSet`, stopping at the first repeat",
+        "Sort the addresses, then compare each with its neighbour"
+      ],
+      "answer": 2,
+      "explanation": "The question is only 'seen before?', and a hash table answers that in O(1) on average per address: O(n) in total, with no ordering needed. Sorting first does work, because equal addresses end up next to each other, but it costs O(n log n) to produce an order nobody asked for. Spotting the repeat inside a merge sort is the same O(n log n), and insertion sort is O(n^2) on unordered input.",
+      "uses": "hash-tables"
+    },
+    {
+      "id": "sorting-algorithms-c08",
+      "after": 15,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "A merge sort computes `m = l + (r - l) / 2` but then splits the range into `[l, m - 1]` and `[m, r]`. What happens on the two-element range `[4, 5]`?",
+      "options": [
+        "Halves [4, 3] and [4, 5]: the recursion never ends",
+        "Halves [4, 4] and [5, 5]: it sorts correctly",
+        "Halves [4, 3] and [4, 5]: `a[3]` is overwritten",
+        "Halves [3, 4] and [5, 5]: index 3 is sorted twice"
+      ],
+      "answer": 0,
+      "explanation": "For the range [4, 5], m = 4 + (5 - 4) / 2 = 4, so the halves are [4, 3] and [4, 5]. The first is empty and returns at once, but the second is the whole range again, so the call repeats itself until the stack overflows. Nothing outside the range is touched: the empty half hits the base case `l >= r` before reading anything. With this midpoint the split has to be `[l, m]` and `[m + 1, r]`."
+    },
+    {
+      "id": "sorting-algorithms-c09",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `a` hold after this code?",
+      "code": "int[] a = { 9, 4, 7, 5, 1, 2 };\nArray.Sort(a, 2, 3);",
+      "options": [
+        "9, 4, 7, 5, 1, 2",
+        "1, 2, 4, 5, 7, 9",
+        "9, 4, 1, 5, 7, 2",
+        "9, 4, 5, 7, 1, 2"
+      ],
+      "answer": 2,
+      "explanation": "`Array.Sort(a, start, length)` sorts `length` elements beginning at index `start`: here the three elements at indices 2, 3 and 4, so 7, 5, 1 becomes 1, 5, 7 and the rest is untouched. Reading the third argument as an end index sorts only indices 2 and 3 and gives 9, 4, 5, 7, 1, 2. The whole array is sorted only by the one-argument call `Array.Sort(a)`."
+    },
+    {
+      "id": "sorting-algorithms-c10",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Merge` runs with `a = [1, 2, 6, _, _]`, `m = 3` and `b = [4, 5]`, `n = 2`. How many values does the loop write before it stops?",
+      "code": "void Merge(int[] a, int m, int[] b, int n) {\n    int i = m - 1, j = n - 1, k = m + n - 1;\n    while (j >= 0) {\n        if (i >= 0 && a[i] > b[j]) {\n            a[k--] = a[i--];\n        } else {\n            a[k--] = b[j--];\n        }\n    }\n}",
+      "options": [
+        "5",
+        "2",
+        "4",
+        "3"
+      ],
+      "answer": 3,
+      "explanation": "The loop writes 6, then 5, then 4. At that point `b` is used up, so `j >= 0` fails after three writes. The 1 and the 2 are never moved: they are the smallest values and already sit where they belong. Five would be one write per slot, the most the loop can ever do, not what it does here. Two forgets that the 6 has to move out of the way first."
+    },
+    {
+      "id": "sorting-algorithms-c11",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This loop runs on `a = [2, 0, 1]`. What are the array and the pointers after its **first** pass?",
+      "code": "int lo = 0, mid = 0, hi = a.Length - 1;\nwhile (mid <= hi) {\n    if (a[mid] == 0) {\n        (a[lo], a[mid]) = (a[mid], a[lo]);\n        lo++;\n        mid++;\n    } else if (a[mid] == 1) {\n        mid++;\n    } else {\n        (a[mid], a[hi]) = (a[hi], a[mid]);\n        hi--;\n    }\n}",
+      "options": [
+        "[0, 2, 1] with `mid` = 1 and `hi` = 2",
+        "[1, 0, 2] with `mid` = 0 and `hi` = 1",
+        "[1, 0, 2] with `mid` = 1 and `hi` = 1",
+        "[2, 0, 1] with `mid` = 1 and `hi` = 2"
+      ],
+      "answer": 1,
+      "explanation": "`a[mid]` is 2, so it is swapped with `a[hi]`, the last slot, and `hi` drops to 1. `mid` stays on index 0, because the 1 that has just arrived from the back has not been examined yet. Advancing `mid` as well is the classic slip: a 0 arriving from the back would be stepped over and left behind. Nothing is swapped with `a[lo]` on this pass, because the value seen was not a 0."
+    },
+    {
+      "id": "sorting-algorithms-c12",
+      "after": 18,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`KthLargest` is called with an array of 9 values and `k = 3`. The first `Partition` call returns `p = 4`. What is the target index `t`, and where does the search continue?",
+      "code": "int KthLargest(int[] a, int k) {\n    int l = 0, r = a.Length - 1;\n    int t = a.Length - k;\n    while (true) {\n        int p = Partition(a, l, r);\n        if (p == t) return a[p];\n        if (p < t) l = p + 1;\n        else r = p - 1;\n    }\n}",
+      "options": [
+        "`t` is 6; the right part, with `l = 5`",
+        "`t` is 6; the left part, with `r = 3`",
+        "`t` is 2; the left part, with `r = 3`",
+        "`t` is 5; the right part, with `l = 5`"
+      ],
+      "answer": 0,
+      "explanation": "In ascending order the k-th largest of n values sits at index n - k: 9 - 3 = 6. The pivot landed on index 4, left of the target, so the answer is somewhere to its right and `l = p + 1 = 5`; the pivot itself is excluded. Index 2 is `k - 1`, the position of the 3rd **smallest** value. Index 5 subtracts one too many: with k = 1 that formula would point at index 7 instead of the maximum at index 8."
+    },
+    {
+      "id": "sorting-algorithms-c13",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Merge sort counts inversions while it merges: each time a right-half value is copied ahead of left-half values that are still waiting, it adds the number of those waiting values. How much does merging the sorted halves [2 6] and [1 4] add?",
+      "options": [
+        "4",
+        "1",
+        "3",
+        "2"
+      ],
+      "answer": 2,
+      "explanation": "The 1 is copied while 2 and 6 are both still waiting in the left half, so it adds 2. The 2 is then copied from the left, which adds nothing. The 4 is copied while only the 6 is waiting, so it adds 1. That is 3 in total: the pairs (2, 1), (6, 1) and (6, 4). Answering 2 counts the right-half values that were copied early, not the left-half values each of them jumped over."
+    }
+  ]
+}

@@ -1,0 +1,1010 @@
+{
+  "id": "dfs-graph",
+  "title": "DFS on Graphs",
+  "tagline": "Follow each route to its end with a visited set so every node and edge is handled once: reachability, components and cycles in O(V + E).",
+  "lesson": {
+    "idea": "**Depth-first search (DFS)** walks a graph (nodes joined by edges, such as cities joined by roads) by following one route as far as it goes, then backing up to try the next branch. A graph, unlike a tree ({{dfs-tree}}), can reach the same node by several routes and can loop back on itself, so DFS needs one extra piece of state: a **visited** set. Mark a node the moment you enter it, then recurse into each neighbour that is not yet marked.\n\nThe invariant (the fact that stays true after every step): a marked node has been entered exactly once and is never entered again. So every node is processed once and each node's list of neighbours is scanned once, which is where the cost O(V + E) comes from (V nodes, E edges).\n\nOne DFS call reaches exactly the nodes reachable from its start. Wrapping the call in a loop over all nodes, and counting how many times the loop has to launch a fresh DFS, counts connected components (the separate pieces of the graph). The same skeleton answers path existence, cycle detection (with a parent check or three node states), cloning (the visited set becomes a dictionary from original to copy) and flood fill (a grid treated as a graph of cells).",
+    "deepDive": [
+      {
+        "title": "What a graph is",
+        "blocks": [
+          {
+            "text": "A **graph** is a set of things plus the connections between them. The things are **nodes** (also called vertices) and each connection is an **edge**. Cities and roads, people and friendships, courses and prerequisites are all graphs. Two nodes joined by an edge are **neighbours**."
+          },
+          {
+            "figure": "0 --- 1\n|     |\n2 --- 3      4 --- 5\n\n6 nodes, 5 edges"
+          },
+          {
+            "text": "Four words you need. An edge is **undirected** when it works both ways (a road) and **directed** when it works one way (course X is required for course Y). A **path** is a chain of edges from one node to another. A **cycle** is a path that returns to its start: 0, 1, 3, 2, 0 above. A **connected component** is a group of nodes that can all reach each other: the picture has two, {0, 1, 2, 3} and {4, 5}.\n\nA tree (the structure walked in {{dfs-tree}}, the lesson that also introduces recursion and the call stack used below) is the tame special case: one piece, no cycle. A general graph drops both promises. There can be several routes to the same node, loops, and nodes you cannot reach at all.\n\n**Depth-first search (DFS)** is one of the two standard ways to walk a graph: step to a neighbour, keep going as deep as you can, and back up only when there is nothing new ahead."
+          }
+        ]
+      },
+      {
+        "title": "From edge list to adjacency list",
+        "blocks": [
+          {
+            "text": "Problems usually give you the node count `n` and an **edge list**: an array of pairs. You cannot walk that directly, because finding the neighbours of one node would mean scanning every pair. So the first lines of almost every graph solution convert it into an **adjacency list**: for each node, the list of its neighbours."
+          },
+          {
+            "code": "int n = 6;\nint[][] edges = {\n    new[] {0, 1}, new[] {0, 2}, new[] {1, 3},\n    new[] {2, 3}, new[] {4, 5} };\n\nvar g = new List<int>[n];\nfor (int i = 0; i < n; i++) {\n    g[i] = new List<int>();\n}\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}"
+          },
+          {
+            "figure": "g[0]: 1, 2\ng[1]: 0, 3\ng[2]: 0, 3\ng[3]: 1, 2\ng[4]: 5\ng[5]: 4"
+          },
+          {
+            "text": "`g` is an array indexed by node, and `g[u]` is everything one step away from `u`. An undirected edge is stored **twice**, once in each end's list, so it can be walked from either side. For a directed graph keep only `g[e[0]].Add(e[1])`.\n\nThe first loop is not optional. `new List<int>[n]` creates an array of `n` nulls, not `n` empty lists."
+          }
+        ]
+      },
+      {
+        "title": "Why a graph needs a visited set",
+        "blocks": [
+          {
+            "text": "On a tree you recurse into the children and nothing else is needed. The pointers only lead downward and there is exactly one route to each node, so you can never arrive anywhere twice.\n\nA graph breaks that in two ways. An undirected edge can be walked straight back: 0 lists 1, and 1 lists 0. And a cycle gives a second route to the same node. A DFS with no memory does this on our graph:"
+          },
+          {
+            "figure": "visit 0   first neighbour is 1\nvisit 1   first neighbour is 0\nvisit 0   first neighbour is 1\nvisit 1   ...\nuntil the call stack overflows"
+          },
+          {
+            "text": "The cure is one bit of memory per node, the **visited** set (`seen` in the code): mark a node when you first arrive, and never step into a marked node. Use `bool[] seen` when nodes are numbered `0..n-1` and a `HashSet<T>` for any other kind of label."
+          }
+        ]
+      },
+      {
+        "title": "DFS step by step",
+        "blocks": [
+          {
+            "code": "void Dfs(List<int>[] g, int u,\n         bool[] seen, List<int> order) {\n    seen[u] = true;\n    order.Add(u);\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(g, v, seen, order);\n    }\n}"
+          },
+          {
+            "text": "Here is `Dfs` started at node 0 of the graph above. The indentation is the depth of the recursion."
+          },
+          {
+            "figure": "enter 0            seen {0}\n  1 unseen: go\n  enter 1          seen {0,1}\n    0 seen: skip\n    3 unseen: go\n    enter 3        seen {0,1,3}\n      1 seen: skip\n      2 unseen: go\n      enter 2      seen {0,1,2,3}\n        0 seen: skip\n        3 seen: skip\n      back in 3: list finished\n    back in 1: list finished\n  back in 0\n  2 seen: skip\ndone               order 0, 1, 3, 2"
+          },
+          {
+            "text": "**Mark on entry.** `seen[u] = true` is the first statement, before the loop. If it came after the loop, the walk would step from 0 to 1, find 0 still unmarked, step straight back into 0, and bounce like that forever.\n\n**Depth first** means the walk went 0, 1, 3, 2: all the way down one route before it looked at node 0's second neighbour. The call stack is the trail of breadcrumbs: when node 2 has nothing new, returning puts you back in node 3's loop.\n\nNotice two more things. Nodes 4 and 5 were never reached: one call covers exactly the nodes reachable from its start. And node 2 was reached by the route 0, 1, 3, 2 (three edges) although the edge 0 to 2 exists. DFS finds **a** path, not the shortest one."
+          }
+        ]
+      },
+      {
+        "title": "The same walk with your own stack",
+        "blocks": [
+          {
+            "text": "Recursion depth equals the length of the route being followed. On a graph shaped like one long chain of 100,000 nodes that is 100,000 nested calls, and the call stack overflows. The fix is to keep the pending nodes in a `Stack<int>` yourself:"
+          },
+          {
+            "code": "var seen = new bool[n];\nvar st = new Stack<int>();\nst.Push(0);\nseen[0] = true;\nwhile (st.Count > 0) {\n    int u = st.Pop();\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true;\n        st.Push(v);\n    }\n}"
+          },
+          {
+            "text": "`Push` puts a value on top, `Pop` removes and returns the top one (last in, first out), and `Pop` on an empty stack throws, hence the `Count` test. The top is on the right:"
+          },
+          {
+            "figure": "                 stack    seen\nstart            [0]      {0}\npop 0, push 1 2  [1, 2]   {0,1,2}\npop 2, push 3    [1, 3]   {0,1,2,3}\npop 3            [1]      {0,1,2,3}\npop 1            []       {0,1,2,3}"
+          },
+          {
+            "text": "A node is marked **when it is pushed**, not when it is popped. If you waited for the pop, node 1 would be pushed by 0 and pushed again by 3, because it is still sitting unmarked on the stack. Marking at the push means every node goes in once.\n\nThe pop order (0, 2, 3, 1) differs from the recursive order because the stack takes the last pushed neighbour first. The set of nodes reached is the same, and for reachability that is all that matters.\n\nThe stack version covers \"can it be reached\" and \"how many groups\". Pattern 3 below also needs the moment a node is **finished**, which recursion gives for free (the line after the loop), so it stays recursive."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 1: reachability and components",
+        "blocks": [
+          {
+            "text": "\"Can A reach B\" is one DFS from A that stops when it meets B. The answer has to travel back up through every call, so the method returns a `bool`:"
+          },
+          {
+            "code": "bool Reach(List<int>[] g, int u, int dst,\n           bool[] seen) {\n    if (u == dst) return true;\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        if (Reach(g, v, dst, seen)) return true;\n    }\n    return false;\n}"
+          },
+          {
+            "text": "Return `true` the moment one neighbour succeeds, and `false` only after the loop has tried them all. Writing `return Reach(g, v, dst, seen);` inside the loop is a common bug: it reports whatever the first neighbour says and never tries the others. On the graph above, 0 reaches 3 but not 5.\n\nOne DFS covers one component. To cover everything, loop over all nodes and start a new DFS from each node that is still unseen. Every start is a component nobody had reached before, so count the starts."
+          },
+          {
+            "figure": "i = 0   unseen   count 1   marks 0 1 2 3\ni = 1   seen     skip\ni = 2   seen     skip\ni = 3   seen     skip\ni = 4   unseen   count 2   marks 4 5\ni = 5   seen     skip\n\nanswer: 2 components"
+          },
+          {
+            "text": "The lesson's template is exactly this loop. The same shape answers every \"how many groups\" question: islands (groups of touching land cells on a map), provinces (groups of connected cities), circles of friends. Starting only from node 0 is the classic bug: nodes 4 and 5 would never be looked at."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 2: a cycle in an undirected graph",
+        "blocks": [
+          {
+            "text": "Running into an already seen node sounds like proof of a cycle. It is not, because every edge is stored twice: from node 1 you always see node 0, the node you just came from. That is the same edge backwards, not a second route.\n\nSo each call also receives its **parent**, the node it was entered from, and ignores it. Any **other** seen neighbour is a real second route, which means a cycle. The call is `HasCycle(g, v, u, seen)`, and the start node gets parent -1."
+          },
+          {
+            "figure": "at 0, parent -1   1 unseen: go\nat 1, parent 0    0 is parent: skip\n                  3 unseen: go\nat 3, parent 1    1 is parent: skip\n                  2 unseen: go\nat 2, parent 3    0 seen, not parent\n                  => cycle"
+          },
+          {
+            "text": "A graph is a tree exactly when this finds no cycle **and** the one DFS reached every node."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 3: a cycle in a directed graph",
+        "blocks": [
+          {
+            "text": "With one-way edges, seen twice is not a cycle either. Take the edges 0->1, 0->2, 1->3, 2->3. Node 3 is reached by two routes, but nothing leads back, so there is no cycle. A directed cycle exists only when an edge points at a node that is **still on the current route**, meaning its call has started and not yet returned.\n\nSo each node gets one of three states: 0 not visited, 1 on the current route, 2 finished. Set 1 on entry and 2 just before returning. An edge into a 1 is a cycle: the route from that node down to here, plus this edge, is the loop. An edge into a 2 is harmless: everything reachable from that node was already explored and no loop turned up."
+          },
+          {
+            "figure": "                 state of 0 1 2 3\nenter 0                   1 0 0 0\nenter 1                   1 1 0 0\nenter 3                   1 1 0 1\nfinish 3                  1 1 0 2\nfinish 1                  1 2 0 2\nenter 2                   1 2 1 2\n  2->3: 3 is finished, fine\nfinish 2                  1 2 2 2\nfinish 0                  2 2 2 2\nno cycle"
+          },
+          {
+            "text": "Add the edge 3->0 and the walk stops early:"
+          },
+          {
+            "figure": "enter 0                   1 0 0 0\nenter 1                   1 1 0 0\nenter 3                   1 1 0 1\n  3->0: 0 is on the route => cycle"
+          },
+          {
+            "text": "If recursion depth is a worry, Kahn's algorithm, taught in {{topological-sort}}, detects a directed cycle with a queue and no recursion: it keeps removing nodes that have no incoming edge left, and the nodes of a cycle can never be removed."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 4: copying a graph, and grids",
+        "blocks": [
+          {
+            "text": "Sometimes the graph is not an array of lists but a web of linked objects, and the task is to build an independent copy (Clone Graph). The copy must have the same shape, and nothing in it may point at an original node."
+          },
+          {
+            "code": "class Node {\n    public int val;\n    public List<Node> adj = new List<Node>();\n    public Node(int v) { val = v; }\n}\n\nNode Clone(Node u, Dictionary<Node, Node> copy) {\n    if (copy.TryGetValue(u, out Node c)) return c;\n    c = new Node(u.val);\n    copy[u] = c;\n    foreach (Node v in u.adj) {\n        c.adj.Add(Clone(v, copy));\n    }\n    return c;\n}"
+          },
+          {
+            "text": "The dictionary maps each original node to its copy, and it is also the visited set: a node that is already a key has been entered. For such a node `TryGetValue` returns `true` and hands back the existing copy, so every arrival at a node links to the **same** copy. Keys are compared by reference, so two nodes with equal `val` stay distinct. Start with `Clone(start, new Dictionary<Node, Node>())`. Three nodes that are all neighbours of each other:"
+          },
+          {
+            "figure": "Clone(1)  new 1'      copy has 1\n  Clone(2)  new 2'    copy has 1 2\n    Clone(1)  found, returns 1'\n    Clone(3)  new 3'  copy has 1 2 3\n      Clone(1)  found, returns 1'\n      Clone(2)  found, returns 2'\n  Clone(3)  found, returns 3'"
+          },
+          {
+            "text": "`copy[u] = c` comes **before** the loop, for the same reason as mark on entry. Node 2's first neighbour is node 1, whose call is still open. If node 1 were registered only after its loop, that lookup would miss, a second copy of 1 would be made, and the recursion would circle the triangle until the stack overflowed.\n\n**Flood fill** (recolour or measure a region of a grid) is the same DFS with no graph object at all: a cell is a node, the cells up, down, left and right are its neighbours, and overwriting the cell is the visited mark. The {{bfs-matrix}} lesson traces it step by step with a queue; a recursive DFS visits the same cells."
+          }
+        ]
+      },
+      {
+        "title": "DFS or something else?",
+        "blocks": [
+          {
+            "bullets": [
+              "Can A reach B, how many groups, is everything connected: DFS. Any route will do.",
+              "Fewest edges or fewest moves: breadth-first search (BFS), which spreads outward one step at a time ({{bfs-graph}}). DFS reached node 2 above by three edges when one was enough.",
+              "An order in which every prerequisite comes first: {{topological-sort|topological sort}}.",
+              "Edges keep arriving and you must answer \"connected?\" in between: {{union-find|union find}}, a structure that merges groups as edges arrive.",
+              "A tree given by child pointers: plain tree DFS ({{dfs-tree}}), with no visited set.",
+              "A grid of cells: the same DFS, where the neighbours are the cells up, down, left and right."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Costs",
+        "blocks": [
+          {
+            "figure": "build the adjacency list   O(V + E)\nDFS over the whole graph   O(V + E)\nseen array                 O(V)\ncall stack or Stack        O(V) worst\nsame DFS on a matrix       O(V^2)"
+          },
+          {
+            "text": "V is the number of nodes and E the number of edges. Marking guarantees each node is entered once, and its list is scanned once at that moment. All lists together hold 2E entries (E if directed), so the total is V entries plus 2E neighbour checks. The loop inside the recursion looks nested, but it is not V times E.\n\nThe outer loop of Pattern 1 does not multiply the cost. Its DFS calls share one `seen` array, so together they still enter each node once.\n\nWith an adjacency **matrix** (`m[u][v] == 1` means an edge), finding the neighbours of one node scans a whole row of V cells, which gives O(V^2) however few edges there are."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "You are given `n` nodes and an edge list and asked about reachability, groups, provinces (groups of connected cities) or connected pieces.",
+      "Any path will do: 'can you get from A to B', 'can every room be opened', not 'the fewest steps'.",
+      "Cycle detection: 'is this undirected graph a tree', 'are these prerequisites circular'.",
+      "You must copy or label a linked structure that has cycles (clone graph): keep a dictionary from each original node to its copy. A node already in the dictionary has been visited, and its copy is what you link to.",
+      "Enumerate every path in a DAG (a directed graph with no cycle), where backtracking (add a node to a shared `path` list before recursing and remove it afterwards, the pattern of {{backtracking-basic}}) replaces the visited set.",
+      "Flood fill: recolour or measure a region of connected cells. Cells are nodes and the 4 neighbours are edges."
+    ],
+    "notWhen": [
+      "If the question asks for the **fewest edges** between two nodes in an unweighted graph (every edge counts the same), use breadth-first search ({{bfs-graph}}): DFS finds a path, not the shortest one.",
+      "If edges arrive one at a time and you must answer connectivity after each, use union find ({{union-find}}): rerunning DFS costs O(V + E) per query.",
+      "If you must output an order that respects prerequisites, use topological sort, taught in {{topological-sort}} with both of its methods (Kahn's algorithm, and the reverse of the order in which a DFS finishes nodes): plain visit order is not a valid ordering.",
+      "If the input is a tree reached from its root through child pointers, plain tree DFS ({{dfs-tree}}) is enough: there is only one route to each node, so no visited set is needed."
+    ],
+    "template": "int CountComponents(int n, int[][] edges) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    foreach (var e in edges) {\n        g[e[0]].Add(e[1]);\n        g[e[1]].Add(e[0]);\n    }\n    var seen = new bool[n];\n    int count = 0;\n    for (int i = 0; i < n; i++) {\n        if (seen[i]) continue;\n        count++;\n        Dfs(g, i, seen);\n    }\n    return count;\n}\n\nvoid Dfs(List<int>[] g, int u, bool[] seen) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(g, v, seen);\n    }\n}",
+    "templateNotes": [
+      "`new List<int>[n]` creates an array of `n` **null** references; the first loop must create each list before any `Add`.",
+      "Undirected edges are added in both directions. For a directed graph keep only `g[e[0]].Add(e[1])`.",
+      "`seen[u] = true` is the first statement of `Dfs`: mark on entry, before looking at neighbours, so a cycle cannot re-enter `u`.",
+      "The outer `for` is what handles disconnected graphs. Each time it finds an unseen node, that node starts a new component.",
+      "To customise: return a size from `Dfs` for component sizes, pass a `parent` for undirected cycle detection, or swap `bool[]` for an `int[]` of three states (0 unvisited, 1 on the current path, 2 finished) for directed cycle detection."
+    ],
+    "walkthrough": "Take `n = 5`, `edges = [[0,1],[1,2],[3,4]]`. The lists become `0:[1]`, `1:[0,2]`, `2:[1]`, `3:[4]`, `4:[3]`.\n\n`i = 0`: unseen, so `count = 1` and `Dfs(0)` runs.\n`Dfs(0)`: mark 0. Neighbour 1 is unseen: go.\n`Dfs(1)`: mark 1. Neighbour 0 is seen: skip. Neighbour 2 is unseen: go.\n`Dfs(2)`: mark 2. Neighbour 1 is seen: skip. Return to 1, then to 0.\n`i = 1` and `i = 2`: already seen, skipped.\n\n`i = 3`: unseen, so `count = 2`. `Dfs(3)` marks 3, then `Dfs(4)` marks 4.\n`i = 4`: seen, skipped. The method returns 2.",
+    "time": "O(V + E)",
+    "space": "O(V + E)",
+    "complexityWhy": "Building the lists touches each edge once. Each node is marked once, so `Dfs` is entered V times in total, and the `foreach` loops together scan every adjacency list once: 2E entries for an undirected graph.\n\nThe adjacency list takes O(V + E) space; the traversal itself adds only O(V) for `seen` plus a recursion stack that reaches depth V on a path-shaped graph.\n\nAn adjacency **matrix** changes the time to O(V^2), because finding the neighbours of one node scans a whole row.",
+    "pitfalls": [
+      "Forgetting the outer loop and starting only from node 0: nodes in other components are never reached.",
+      "Marking a node after the recursive calls instead of on entry: a cycle sends the recursion round forever.",
+      "Undirected cycle detection without the parent check: the edge you just arrived by looks like a cycle.",
+      "Directed cycle detection with a plain visited set: a node reached by two different routes (a diamond) is reported as a cycle. You need three states, so that 'on the current path' can be told apart from 'finished'.",
+      "Recursing 100,000 levels deep on a path-shaped graph: the call stack overflows. Switch to an explicit `Stack<int>`.",
+      "Adding only one direction of an undirected edge, so half the neighbours are missing."
+    ],
+    "csharpTips": [
+      "`var g = new List<int>[n];` allocates the array only. Fill it with `g[i] = new List<int>();` or the first `g[a].Add(b)` throws `NullReferenceException`.",
+      "`HashSet<int>.Add` returns `false` when the item is already present, so `if (seen.Add(v))` tests and marks in one call.",
+      "`Stack<int>` has `Push`, `Pop`, `Peek` and `Count`. `Pop` and `Peek` on an empty stack throw `InvalidOperationException`, so loop on `st.Count > 0`.",
+      "For node labels that are not `0..n-1`, use `Dictionary<string, List<string>>` and create each list on first sight with `TryGetValue`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "dfs-graph-p1",
+      "title": "Keys and Rooms",
+      "difficulty": "Easy",
+      "prompt": "Rooms are numbered `0..n-1` and only room 0 starts unlocked. `rooms[i]` lists the keys found inside room `i`; key `k` opens room `k`. Return `true` if every room can be entered.\n\nExample: `rooms = [[1],[2],[3],[]]` gives `true` (0, then 1, then 2, then 3). `rooms = [[1,3],[3,0,1],[2],[0]]` gives `false`: no reachable room holds key 2.",
+      "insight": "**Key insight:** Rooms are nodes and each key is a directed edge, so the question is simply whether every node is reachable from node 0. Any traversal order works, so an explicit stack `st` does; mark `seen[v]` when a key is first pushed so each room is pushed once, and count `opened` as you go so the answer is `opened == n` with no final scan.\n\nEach room is a node and each key is a directed edge, so the question is whether every node is reachable from node 0. Any traversal order works, which makes an explicit stack the simplest choice and avoids deep recursion. Mark a room when its key is first pushed so it is pushed only once, and count the marks instead of rescanning `seen` at the end.",
+      "code": "bool CanVisitAllRooms(IList<IList<int>> rooms) {\n    int n = rooms.Count;\n    var seen = new bool[n];\n    var st = new Stack<int>();\n    st.Push(0);\n    seen[0] = true;\n    int opened = 1;\n    while (st.Count > 0) {\n        int u = st.Pop();\n        foreach (int v in rooms[u]) {\n            if (seen[v]) continue;\n            seen[v] = true;\n            opened++;\n            st.Push(v);\n        }\n    }\n    return opened == n;\n}",
+      "time": "O(n + k)",
+      "space": "O(n)",
+      "complexityWhy": "`n` is the number of rooms and `k` the total number of keys. Each room is pushed and popped at most once and each key is examined once. `seen` and the stack hold at most `n` entries."
+    },
+    {
+      "id": "dfs-graph-p2",
+      "title": "Graph Valid Tree",
+      "difficulty": "Medium",
+      "prompt": "Given `n >= 1` nodes labelled `0..n-1` and a list of undirected edges with no duplicates, decide whether the graph is a tree: connected and without cycles.\n\nExample: `n = 5`, `edges = [[0,1],[0,2],[0,3],[1,4]]` gives `true`. `edges = [[0,1],[1,2],[2,0],[3,4]]` gives `false` (a cycle, and two separate pieces).",
+      "insight": "**Key insight:** In an undirected graph each edge is stored twice, so during DFS the edge back to `parent` must be skipped; any **other** neighbour already in `seen` closes a cycle. A cycle-free walk from node 0 only proves the part it reached is a tree, so afterwards every entry of `seen` must be true, otherwise the graph is disconnected.\n\nRun one DFS from node 0, carrying the node you came from (`-1` for the start, a value no node has). In an undirected graph every edge appears in both lists, so the edge back to the parent must be skipped; any **other** neighbour that is already seen closes a cycle. Afterwards, any unseen node means the graph is disconnected.\n\nA shortcut worth saying aloud: a tree has exactly `n - 1` edges, so any other count can return `false` at once. With exactly `n - 1` edges a connected graph cannot contain a cycle, so the connectivity check alone would then be enough.",
+      "code": "bool ValidTree(int n, int[][] edges) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    foreach (var e in edges) {\n        g[e[0]].Add(e[1]);\n        g[e[1]].Add(e[0]);\n    }\n    var seen = new bool[n];\n    if (HasCycle(g, 0, -1, seen)) return false;\n    foreach (bool s in seen) {\n        if (!s) return false;\n    }\n    return true;\n}\n\nbool HasCycle(List<int>[] g, int u, int parent,\n              bool[] seen) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (v == parent) continue;\n        if (seen[v]) return true;\n        if (HasCycle(g, v, u, seen)) return true;\n    }\n    return false;\n}",
+      "time": "O(V + E)",
+      "space": "O(V + E)",
+      "complexityWhy": "V is `n` and E is `edges.Length`. Building the lists is O(V + E); the DFS enters each node once and scans each list once. The lists take O(V + E) space, `seen` takes O(V), and the recursion can be V frames deep when the tree is a single chain."
+    },
+    {
+      "id": "dfs-graph-p3",
+      "title": "Course Schedule (directed cycle)",
+      "difficulty": "Medium",
+      "prompt": "There are `n` courses `0..n-1`. Each pair `[a, b]` in `prereqs` means course `b` must be taken before course `a`. Return `true` if all courses can be finished, that is, if the prerequisite graph has no cycle.\n\nExample: `n = 2`, `prereqs = [[1,0]]` gives `true`. `prereqs = [[1,0],[0,1]]` gives `false`.",
+      "insight": "**Key insight:** Two visited states are not enough for a directed cycle: a diamond reaches a node twice without any cycle. Use three: `col[u] = 1` while `u` is on the current recursion path, 2 once it is fully explored. Only an edge into a state-1 node leads back into the path being walked, and that is a cycle; a state-2 node is just finished and skipped.\n\nModel `b` before `a` as a directed edge `b -> a` and look for a directed cycle. A plain visited flag is not enough: two courses sharing a prerequisite form a diamond, and the second arrival at the shared node is not a cycle. Use three states: 0 unvisited, 1 on the current recursion path, 2 fully explored. Only an edge into a state-1 node leads back into the current path, and so closes a cycle.\n\n`col[u] = 2` on the way out is what makes the diamond safe, and it also stops a finished node from being explored a second time. The outer loop starts a DFS from every course still at 0, because the courses need not all be connected.",
+      "code": "bool CanFinish(int n, int[][] prereqs) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    foreach (var p in prereqs) {\n        g[p[1]].Add(p[0]);\n    }\n    var col = new int[n];\n    for (int i = 0; i < n; i++) {\n        if (col[i] == 0 && HasCycle(g, i, col)) {\n            return false;\n        }\n    }\n    return true;\n}\n\nbool HasCycle(List<int>[] g, int u, int[] col) {\n    col[u] = 1;\n    foreach (int v in g[u]) {\n        if (col[v] == 1) return true;\n        if (col[v] == 0 && HasCycle(g, v, col)) {\n            return true;\n        }\n    }\n    col[u] = 2;\n    return false;\n}",
+      "time": "O(V + E)",
+      "space": "O(V + E)",
+      "complexityWhy": "V is `n` and E is `prereqs.Length`. Every node turns from 0 to 1 to 2 exactly once, so `HasCycle` runs V times in total and scans each adjacency list once. The lists take O(V + E); `col` and the recursion stack take O(V)."
+    },
+    {
+      "id": "dfs-graph-p4",
+      "title": "All Paths From Source to Target",
+      "difficulty": "Medium",
+      "prompt": "A directed **acyclic** graph (one-way edges and no cycle) has nodes `0..n-1`, and `graph[i]` lists the nodes that `i` points to. Return every path from node 0 to node `n - 1`, in any order.\n\nExample: `graph = [[1,2],[3],[3],[]]` gives `[[0,1,3],[0,2,3]]`.",
+      "insight": "**Key insight:** This is enumeration, not reachability, so a visited set would be wrong: node 3 must be entered once per path through it. The graph is acyclic, so a path can never revisit a node it already contains, and no visited set is needed at all. Keep one shared `path`, append before recursing and `RemoveAt` after, and add a **copy** to `res` at the target.\n\nThis is enumeration, not reachability, so a global visited set would be wrong: node 3 must be entered once for each path that passes through it. Because the graph has no cycles, a path can never return to a node it already contains, so no visited set is needed at all. Keep one shared `path`, append before recursing and remove after returning. It starts as `[0]` because each node is appended just before the call that enters it.\n\nAt the target, add a **copy**: `res.Add(path)` would store the same list object every time, and that list keeps changing.",
+      "code": "IList<IList<int>> AllPaths(int[][] graph) {\n    var res = new List<IList<int>>();\n    var path = new List<int> { 0 };\n    Dfs(graph, 0, path, res);\n    return res;\n}\n\nvoid Dfs(int[][] graph, int u, List<int> path,\n         List<IList<int>> res) {\n    if (u == graph.Length - 1) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    foreach (int v in graph[u]) {\n        path.Add(v);\n        Dfs(graph, v, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "time": "O(2^n * n)",
+      "space": "O(n) plus output",
+      "complexityWhy": "`n` is the number of nodes. In the densest DAG (an edge from every lower index to every higher one) any subset of the `n - 2` middle nodes forms a path, so there can be 2^(n-2) paths, and copying each costs up to O(n). Apart from the output, the space is the `path` list and the recursion stack, both at most `n` deep."
+    }
+  ],
+  "questions": [
+    {
+      "id": "dfs-graph-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An office has `n` computers and a list of cables, each joining two computers. You must report how many separate networks there are. The input is given once and never changes. Which approach fits?",
+      "options": [
+        "Topological sort, then count the nodes with indegree 0",
+        "DFS from every unvisited node, counting the launches",
+        "Dijkstra from computer 0, counting finite distances",
+        "Sort the cables, then count gaps between endpoints"
+      ],
+      "answer": 1,
+      "explanation": "Each DFS launched from an unvisited computer marks exactly one network, so the number of launches is the number of components, in O(V + E). {{topological-sort|Topological sort}} is for directed dependency graphs, not undirected cables. {{bfs-graph|Dijkstra's algorithm}} computes shortest distances from one start node when edges have different costs, so from computer 0 it only tells you which computers share a network with computer 0, and sorting endpoints says nothing about connectivity.",
+      "after": 10
+    },
+    {
+      "id": "dfs-graph-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "In a social network (undirected, unweighted) you must return the **smallest number of introductions** needed to connect user `a` to user `b`. Which approach fits?",
+      "options": [
+        "BFS from `a`, expanding level by level until `b`",
+        "DFS from `a`, returning the depth at which `b` is found",
+        "DFS with three colours, counting back edges to `b`",
+        "Union find, then compare the roots of `a` and `b`"
+      ],
+      "answer": 0,
+      "explanation": "Fewest edges in an unweighted graph (every edge counts the same) is the signal for breadth-first search ({{bfs-graph}}): BFS reaches nodes in order of distance, so the first arrival at `b` is the shortest. DFS dives down one route and may find `b` through a long detour first, so its depth is only the length of **a** path. {{union-find|Union find}} answers whether they are connected, not how far apart.",
+      "after": 10,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "dfs-graph-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A network starts with `n` isolated servers. Up to 10^5 links are added one at a time, and after **each** link you must report the current number of connected groups. Which approach fits?",
+      "options": [
+        "Rerun a DFS component count after every link",
+        "Keep one DFS visited array and extend it per link",
+        "Union find: decrement the count when a union merges",
+        "BFS from both endpoints of each new link"
+      ],
+      "answer": 2,
+      "explanation": "Connectivity under a stream of added edges is the signal for union find ({{union-find}}), a structure that keeps one root per group and merges two groups in near-constant time: each link is one such union, and the count drops by one only when the two ends had different roots. Rerunning DFS costs O(V + E) per link, about 10^10 steps in total here. A single visited array cannot be extended because it does not record which group each node belongs to.",
+      "after": 10,
+      "uses": "union-find"
+    },
+    {
+      "id": "dfs-graph-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A build tool knows, for each module, the modules it imports. Before building it must decide whether any chain of imports leads back to its starting module. Which approach fits?",
+      "options": [
+        "DFS with a visited set and a parent check",
+        "Union find, flagging an edge whose ends share a root",
+        "BFS from each module, flagging any revisited node",
+        "DFS with three states, flagging an edge to an on-stack node"
+      ],
+      "answer": 3,
+      "explanation": "Imports are **directed** edges, and a directed cycle exists exactly when DFS finds an edge into a node that is still on the recursion stack. The parent check and {{union-find|union find}} detect cycles in undirected graphs only: two modules importing the same library share a root or a visited node without forming a cycle. For the same reason, a revisited node during {{bfs-graph|BFS}} proves nothing in a directed graph.",
+      "after": 10
+    },
+    {
+      "id": "dfs-graph-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A directed graph with **no cycles** has nodes `0..n-1`. You must list every distinct route from node 0 to node `n - 1`. Which approach fits?",
+      "options": [
+        "DFS with a global visited set, saving the path at the target",
+        "Backtracking DFS over a shared path list, with no visited set",
+        "BFS with a parent map, then walk the parents back",
+        "Topological sort, then output the sorted order"
+      ],
+      "answer": 1,
+      "explanation": "Enumerating all paths means a node must be entered once per path through it, so a global visited set is wrong: it would allow only the first route through each shared node. With no cycles a path cannot revisit its own nodes, so backtracking (append a node to the path before recursing and remove it afterwards, the pattern of {{backtracking-basic}}) needs no visited set at all. A {{bfs-graph|BFS}} parent map stores one predecessor per node and so describes a single path, and a {{topological-sort|topological order}} is one ordering of nodes, not a list of routes.",
+      "after": 12
+    },
+    {
+      "id": "dfs-graph-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You have `n` tasks and pairs `[a, b]` meaning `b` must be done before `a`. Return one valid order in which to do all the tasks, or an empty list if none exists. Which approach fits?",
+      "options": [
+        "DFS with a visited set, listing nodes as first visited",
+        "Count components with DFS and list them in turn",
+        "Topological sort: Kahn's queue or reverse DFS postorder",
+        "BFS from task 0, listing nodes level by level"
+      ],
+      "answer": 2,
+      "explanation": "An order that respects prerequisites is a topological sort, a neighbouring pattern with its own lesson, {{topological-sort}}. Plain DFS visit order (preorder) is not valid: if the DFS starts at a task that has prerequisites, that task is listed before them. Only the **reverse of the finishing order**, or Kahn's algorithm from that lesson (repeatedly take a task that has no unfinished prerequisite), guarantees every edge points forward, and both also detect the cycle that makes the answer empty. BFS from task 0 misses tasks unreachable from it and ignores indegrees (how many prerequisites each task has).",
+      "after": 12,
+      "uses": "topological-sort"
+    },
+    {
+      "id": "dfs-graph-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A graph with `V` nodes and `E` edges is stored as adjacency lists. A DFS with a shared visited array is launched from every unvisited node. What is the tightest bound on the total time?",
+      "options": [
+        "O(V * E)",
+        "O(V^2)",
+        "O(E log V)",
+        "O(V + E)"
+      ],
+      "answer": 3,
+      "explanation": "Each node is marked once, so the DFS body runs V times, and the neighbour loops together read every adjacency list once: E entries directed, 2E undirected. That is O(V + E). O(V * E) would assume each launch rescans the whole graph, which the shared visited array prevents. O(V^2) is the cost with an adjacency matrix, not lists.",
+      "after": 11
+    },
+    {
+      "id": "dfs-graph-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Number of Provinces: the graph is an `n x n` matrix where `m[i][j] == 1` means cities `i` and `j` are directly connected. There are `E` direct connections. You count components with DFS, finding the neighbours of `u` by scanning row `u`. Time?",
+      "options": [
+        "O(n + E)",
+        "O(n^2)",
+        "O(n^3)",
+        "O(n log n)"
+      ],
+      "answer": 1,
+      "explanation": "Each city is entered once, and entering it scans its whole row of `n` cells whether or not they hold a 1, so the total is n rows times n cells: O(n^2). O(n + E) needs adjacency lists, where only real neighbours are stored. O(n^3) would require rescanning the matrix for every component, which the visited array rules out.",
+      "after": 11
+    },
+    {
+      "id": "dfs-graph-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Recursive flood fill runs on a `rows x cols` image, trying the four neighbours of each cell in a fixed order. What is the worst-case depth of the recursion stack?",
+      "options": [
+        "O(rows * cols)",
+        "O(rows + cols)",
+        "O(max(rows, cols))",
+        "O(log(rows * cols))"
+      ],
+      "answer": 0,
+      "explanation": "When the whole image is one colour, DFS does not spread out evenly: it runs down one column, steps sideways, runs back up the next column and so on, so a single chain of calls can pass through every cell. That is rows * cols frames, enough to overflow the stack on a large image. O(rows + cols) is the length of a shortest corner-to-corner route, but DFS does not take shortest routes.",
+      "after": 11
+    },
+    {
+      "id": "dfs-graph-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "An iterative DFS pushes **every unvisited neighbour** of the popped node, and marks a node visited only when it is **popped** (skipping it if it is already marked). On a graph with `V` nodes and `E` edges, how large can the stack get?",
+      "options": [
+        "O(V): each node is on the stack at most once",
+        "O(E): a node can be pushed once per incoming edge",
+        "O(log V): the stack only holds the current path",
+        "O(V * E): every pop can push all E edges"
+      ],
+      "answer": 1,
+      "explanation": "With marking deferred to the pop, a node that is waiting on the stack is still unmarked, so every neighbour popped in the meantime pushes it again: up to one push per edge, O(E) entries. A complete graph (every node joined to every other) shows it: popping node 0 pushes V - 1 nodes, the next pop pushes V - 2 more, and so on. Marking at **push** time is what restores the O(V) bound. All pushes together are bounded by the number of edge endpoints, so O(V * E) overstates it.",
+      "after": 11
+    },
+    {
+      "id": "dfs-graph-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "All Paths From Source to Target: backtracking DFS on a DAG with `n` nodes copies the current path into the result each time it reaches node `n - 1`. What is the worst-case time?",
+      "options": [
+        "O(n + E)",
+        "O(n^2)",
+        "O(2^n * n)",
+        "O(n! * n)"
+      ],
+      "answer": 2,
+      "explanation": "With an edge from every lower-numbered node to every higher one, each subset of the `n - 2` middle nodes is a distinct path, giving 2^(n-2) paths, and each copy costs up to O(n). O(n + E) is the cost of visiting nodes once, but here nodes are deliberately re-entered once per path. O(n!) counts orderings; in a DAG the nodes of a path can only appear in one topological order (an order in which every edge points forward), so paths are subsets, not permutations.",
+      "after": 18
+    },
+    {
+      "id": "dfs-graph-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Clone Graph: you copy a connected undirected graph of `V` nodes and `E` edges using DFS and a `Dictionary<Node, Node>` from original to copy. Besides the clone itself, what are the time and extra space?",
+      "options": [
+        "O(V + E) time, O(V) extra space",
+        "O(V) time, O(V) extra space",
+        "O(V * E) time, O(V) extra space",
+        "O(V + E) time, O(1) extra space"
+      ],
+      "answer": 0,
+      "explanation": "Each original node is copied once (the dictionary lookup stops repeats) and each neighbour list is walked once to wire up the copies, so the time is O(V + E), not just O(V). The dictionary holds V entries and the recursion can be V deep, so the extra space is O(V). O(1) extra space is impossible: without the dictionary you cannot find the existing copy of a node reached a second time.",
+      "after": 11
+    },
+    {
+      "id": "dfs-graph-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the adjacency list for an **undirected** graph with nodes `0..n-1`.",
+      "code": "var g = new List<int>[n];\nfor (int i = 0; i < n; i++) {\n    [[1]];\n}\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "g[i] = new List<int>[n]",
+            "g[i] = new List<int>()",
+            "g.Add(new List<int>())"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "g[e[1]].Add(e[1])",
+            "g[e[0]].Add(e[0])",
+            "g[e[1]].Add(e[0])"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`new List<int>[n]` only creates `n` null slots, so each slot needs its own `new List<int>()`. Assigning another array to `g[i]` does not type-check, and an array has no usable `Add`. An undirected edge must appear in **both** lists, so the second line adds `e[0]` to the list of `e[1]`. The other two options add a node to its own list, which creates a self-loop and leaves `e[1]` without its neighbour.",
+      "after": 2
+    },
+    {
+      "id": "dfs-graph-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the iterative DFS that returns whether `dst` is reachable from `src`. Each node must be pushed **at most once**.",
+      "code": "bool HasPath(List<int>[] g, int src, int dst) {\n    var seen = new bool[g.Length];\n    var st = new Stack<int>();\n    st.Push(src);\n    seen[src] = true;\n    while ([[1]]) {\n        int u = [[2]];\n        if (u == dst) return true;\n        foreach (int v in g[u]) {\n            if (seen[v]) continue;\n            [[3]];\n            st.Push(v);\n        }\n    }\n    return false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "st.Count > 1",
+            "st.Peek() != dst",
+            "st.Count > 0"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "st.Pop()",
+            "st.Peek()",
+            "st.Count"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "seen[u] = true",
+            "seen[v] = true",
+            "seen[v] = false"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The loop runs while work remains, so `st.Count > 0`. `st.Peek() != dst` throws on an empty stack when `dst` is unreachable and wrongly returns `false` when `src == dst`; `st.Count > 1` never even processes the start node. `Pop` removes the node being processed; `Peek` would leave it on top and the loop would never end. The neighbour `v` is marked as it is pushed so that it is pushed only once; marking `u` instead leaves `v` unmarked, so it can be pushed again by every other neighbour: the answer still comes out, but nodes are pushed repeatedly, which breaks the stated requirement and the O(V + E) bound.",
+      "after": 5
+    },
+    {
+      "id": "dfs-graph-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the DFS that reports a cycle in an **undirected** graph with no duplicate edges. `par` is the node we arrived from (`-1` on the first call).",
+      "code": "bool Cyc(List<int>[] g, int u, int par,\n         bool[] seen) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if ([[1]]) continue;\n        if (seen[v]) return true;\n        if ([[2]]) return true;\n    }\n    return false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "v == u",
+            "v == par",
+            "seen[par]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "Cyc(g, v, par, seen)",
+            "Cyc(g, u, v, seen)",
+            "Cyc(g, v, u, seen)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Every undirected edge is stored twice, so the list of `u` contains the node we just came from; `v == par` skips that one edge, and any other seen neighbour really closes a cycle. `seen[par]` indexes `-1` on the first call, and `v == u` skips nothing useful, so the parent would be reported as a cycle. The recursive call moves to `v` with `u` as its parent. Passing `par` unchanged makes `v` treat `u` as a cycle, and `Cyc(g, u, v, seen)` never moves off `u`, so no other node is ever marked.",
+      "after": 7
+    },
+    {
+      "id": "dfs-graph-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the three-colour DFS that reports a cycle in a **directed** graph. `col` uses 0 = unvisited, 1 = on the current path, 2 = finished.",
+      "code": "bool Cyc(List<int>[] g, int u, int[] col) {\n    [[1]];\n    foreach (int v in g[u]) {\n        if ([[2]]) return true;\n        if (col[v] == 0 && Cyc(g, v, col)) {\n            return true;\n        }\n    }\n    col[u] = 2;\n    return false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "col[u] = 2",
+            "col[u] = 0",
+            "col[u] = 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "col[v] != 0",
+            "col[v] == 1",
+            "col[v] == 2"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "On entry `u` joins the current path, so it becomes 1. Setting 2 straight away means no node is ever seen as on-path and no cycle is found, and leaving it 0 lets a cycle recurse forever. Only an edge into a state-1 node is a back edge, meaning one that returns to a node on the current path and so closes a cycle. `col[v] != 0` also fires on finished nodes, so a diamond (`0 -> 1 -> 3` and `0 -> 2 -> 3`) is misreported as a cycle, and `col[v] == 2` fires on exactly the wrong nodes.",
+      "after": 8
+    },
+    {
+      "id": "dfs-graph-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the flood fill that repaints the region of colour `oldC` containing `(r, c)` with colour `newC`. The caller has already checked that `oldC != newC`.",
+      "code": "void Fill(int[][] img, int r, int c,\n          int oldC, int newC) {\n    if (r < 0 || r >= img.Length) return;\n    if (c < 0 || c >= img[0].Length) return;\n    if ([[1]]) return;\n    [[2]];\n    Fill(img, r + 1, c, oldC, newC);\n    Fill(img, r - 1, c, oldC, newC);\n    Fill(img, r, c + 1, oldC, newC);\n    Fill(img, r, c - 1, oldC, newC);\n}",
+      "blanks": [
+        {
+          "options": [
+            "img[r][c] == oldC",
+            "img[r][c] != oldC",
+            "img[r][c] == newC"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "img[r][c] = oldC",
+            "oldC = newC",
+            "img[r][c] = newC"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A cell belongs to the region only while it still has the old colour, so anything else stops the recursion: `img[r][c] != oldC`. Stopping only on `newC` would spread through cells of every other colour. Repainting the cell **before** recursing is the visited mark: a painted cell no longer equals `oldC`, so it is never entered again. Writing `oldC` back leaves the cell unmarked, so two adjacent cells call each other forever, and assigning to the local variable paints nothing at all.",
+      "after": 9
+    },
+    {
+      "id": "dfs-graph-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines into the recursive DFS that marks every node reachable from `u`.",
+      "lines": [
+        "void Dfs(List<int>[] g, int u, bool[] seen) {",
+        "    seen[u] = true;",
+        "    foreach (int v in g[u]) {",
+        "        if (!seen[v]) Dfs(g, v, seen);",
+        "    }",
+        "}"
+      ],
+      "explanation": "The mark comes first, on entry, so that when a neighbour's list leads back to `u` the `!seen[v]` test stops it. Moving `seen[u] = true` after the loop still compiles, but two nodes joined by an undirected edge would then call each other until the stack overflows. The loop then recurses only into neighbours that are not yet marked.",
+      "after": 4
+    },
+    {
+      "id": "dfs-graph-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`st` is an empty `Stack<int>` and `seen` an empty `HashSet<int>`. Arrange the lines into an iterative DFS that visits every node reachable from `src`, pushing each node at most once.",
+      "lines": [
+        "st.Push(src); seen.Add(src);",
+        "while (st.Count > 0) {",
+        "    int u = st.Pop();",
+        "    foreach (int v in g[u]) {",
+        "        if (seen.Add(v)) st.Push(v);",
+        "    }",
+        "}"
+      ],
+      "explanation": "The start node is pushed and marked before the loop, the loop runs while the stack has work, and each pop is followed by a scan of that node's neighbours. `seen.Add(v)` returns `true` only the first time `v` is added, so it tests and marks in one step, at push time, which is what guarantees one push per node. Seeding the stack after the loop would leave the loop with nothing to do.",
+      "after": 14
+    },
+    {
+      "id": "dfs-graph-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Clone Graph, with `class Node { public int val; public List<Node> neighbors; }` whose constructor `Node(int v)` creates an empty list. Arrange the body of `Node Clone(Node node, Dictionary<Node, Node> map)` for a non-null `node`.",
+      "lines": [
+        "if (map.ContainsKey(node)) return map[node];",
+        "map[node] = new Node(node.val);",
+        "foreach (var nb in node.neighbors) {",
+        "    map[node].neighbors.Add(Clone(nb, map));",
+        "}",
+        "return map[node];"
+      ],
+      "explanation": "The dictionary is both the visited set and the lookup from original to copy. The copy must be registered **before** the loop: the graph has cycles, so a neighbour's recursion comes back to `node` and must find its copy already in the map instead of recursing forever. The lookup comes first; if the assignment ran before it, the lookup would always succeed and return a fresh copy with no neighbours.",
+      "after": 9
+    },
+    {
+      "id": "dfs-graph-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should return how many nodes are reachable from `u`, counting `u` itself. `seen` is all `false` on the first call. Tap the buggy line.",
+      "code": "int Reach(List<int>[] g, int u, bool[] seen) {\n    seen[u] = true;\n    int count = 1;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        count = Reach(g, v, seen);\n    }\n    return count;\n}",
+      "bugLine": 6,
+      "fix": "        count += Reach(g, v, seen);",
+      "explanation": "Each recursive call returns the number of nodes it newly marked, and those must be **added** to the running total. Plain assignment throws away `u` itself and every earlier subtree: on a star with centre 0 and three leaves the method returns 1 instead of 4. The mark on entry, the starting count of 1 and the `seen` check are all correct.",
+      "after": 6
+    },
+    {
+      "id": "dfs-graph-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should append every path from `u` to the last node of a DAG to `res`; `path` already ends with `u`. Tap the buggy line.",
+      "code": "void Dfs(int[][] g, int u, List<int> path,\n         List<IList<int>> res) {\n    if (u == g.Length - 1) {\n        res.Add(path);\n        return;\n    }\n    foreach (int v in g[u]) {\n        path.Add(v);\n        Dfs(g, v, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "bugLine": 4,
+      "fix": "        res.Add(new List<int>(path));",
+      "explanation": "`res.Add(path)` stores a reference to the one shared list, not a snapshot. Backtracking keeps mutating that list, so when the search ends every entry in `res` is the same object, shrunk back to what `path` held before the first call. Copying with `new List<int>(path)` freezes the path at the moment the target is reached. The add, recurse, remove sequence around the call is the correct backtracking pattern.",
+      "after": 18
+    },
+    {
+      "id": "dfs-graph-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "Number of Provinces: `m` is a symmetric `n x n` matrix with `m[i][j] == 1` when cities `i` and `j` are directly connected. A driver calls `Dfs` once for each still-unseen city, in increasing order, and counts the calls. `Dfs` should mark every city connected to `u`. Tap the buggy line.",
+      "code": "void Dfs(int[][] m, int u, bool[] seen) {\n    seen[u] = true;\n    for (int v = u + 1; v < m.Length; v++) {\n        if (m[u][v] == 0) continue;\n        if (seen[v]) continue;\n        Dfs(m, v, seen);\n    }\n}",
+      "bugLine": 3,
+      "fix": "    for (int v = 0; v < m.Length; v++) {",
+      "explanation": "Starting the scan at `u + 1` assumes any neighbour with a smaller index has already been handled, which is false in the middle of a traversal. With links 0-2 and 1-2, `Dfs(0)` reaches 2, but from 2 the scan starts at 3 and never looks back at 1, so city 1 is counted as a second province. The whole row must be scanned; the `seen` check already prevents repeats, and `v == u` is harmless because `u` is marked.",
+      "after": 13
+    },
+    {
+      "id": "dfs-graph-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Which body for `bool Has(List<int>[] g, int u, int dst, bool[] seen)` correctly returns whether `dst` is reachable from `u`?",
+      "optionsAreCode": true,
+      "options": [
+        "if (u == dst) return true;\nseen[u] = true;\nforeach (int v in g[u]) {\n    if (!seen[v]) return Has(g, v, dst, seen);\n}\nreturn false;",
+        "if (u == dst) return true;\nseen[u] = true;\nforeach (int v in g[u]) {\n    if (seen[v]) continue;\n    if (Has(g, v, dst, seen)) return true;\n}\nreturn false;",
+        "if (u == dst) return true;\nseen[u] = true;\nforeach (int v in g[u]) {\n    if (!seen[v]) Has(g, v, dst, seen);\n}\nreturn false;",
+        "if (u == dst) return true;\nseen[u] = true;\nforeach (int v in g[u]) {\n    if (!seen[v]) continue;\n    if (Has(g, v, dst, seen)) return true;\n}\nreturn false;"
+      ],
+      "answer": 1,
+      "explanation": "The result of a recursive call must be propagated only when it is `true`; a `false` from one neighbour means keep trying the others. `return Has(...)` inside the loop gives up after the first unvisited neighbour, so with `g[0] = [1, 2]` and `dst = 2` a dead end at 1 returns `false`. Calling `Has` without using its result always falls through to `return false`, and the version that skips **unseen** nodes never explores anything new.",
+      "after": 6
+    },
+    {
+      "id": "dfs-graph-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Nodes are city names, so the graph is `Dictionary<string, List<string>> g`. Which snippet correctly records the directed edge `a -> b`, whether or not `a` has been seen before?",
+      "optionsAreCode": true,
+      "options": [
+        "g[a].Add(b);",
+        "g.Add(a, new List<string>());\ng[a].Add(b);",
+        "g[a] = new List<string>();\ng[a].Add(b);",
+        "if (!g.TryGetValue(a, out var list)) {\n    list = new List<string>();\n    g[a] = list;\n}\nlist.Add(b);"
+      ],
+      "answer": 3,
+      "explanation": "`TryGetValue` fetches the existing list or reports that there is none, in which case a new list is created and stored; either way `b` is then appended. Reading `g[a]` for a missing key throws `KeyNotFoundException`. `g.Add(a, ...)` throws `ArgumentException` the second time `a` appears. Assigning `g[a] = new List<string>()` every time never throws but silently discards the neighbours recorded earlier.",
+      "after": 14
+    },
+    {
+      "id": "dfs-graph-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`st` is an empty `Stack<int>`, `seen` is all `false` and `cnt` is 0. Which snippet leaves `cnt` equal to the number of nodes reachable from `s` (including `s`) in an undirected graph?",
+      "optionsAreCode": true,
+      "options": [
+        "st.Push(s);\nwhile (st.Count > 0) {\n    int u = st.Pop(); cnt++;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true; st.Push(v);\n    }\n}",
+        "st.Push(s);\nwhile (st.Count > 0) {\n    int u = st.Pop(); cnt++;\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (!seen[v]) st.Push(v);\n    }\n}",
+        "st.Push(s); seen[s] = true;\nwhile (st.Count > 0) {\n    int u = st.Pop(); cnt++;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true; st.Push(v);\n    }\n}",
+        "st.Push(s); seen[s] = true;\nwhile (st.Count > 0) {\n    int u = st.Pop(); cnt++;\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[u] = true; st.Push(v);\n    }\n}"
+      ],
+      "answer": 2,
+      "explanation": "A node is counted once per pop, so it must be pushed exactly once: mark it at push time, **including the start node**. If `s` is pushed unmarked, its first neighbour pushes it again and it is counted twice. Marking only at pop time lets a node be pushed by several neighbours before it is popped, so a triangle gives 4, not 3. Marking `u` instead of `v` leaves the pushed node unmarked, so it too can be pushed more than once.",
+      "after": 5
+    },
+    {
+      "id": "dfs-graph-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The DFS below is called as `Dfs(g, 0, seen, order)` with `seen` all `false`. The lists are `g[0] = [1, 2]`, `g[1] = [0, 3]`, `g[2] = [0, 3]`, `g[3] = [1, 2, 4]`, `g[4] = [3]`. What does `order` contain afterwards?",
+      "code": "void Dfs(List<int>[] g, int u, bool[] seen,\n         List<int> order) {\n    seen[u] = true;\n    order.Add(u);\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(g, v, seen, order);\n    }\n}",
+      "options": [
+        "[0, 1, 2, 3, 4]",
+        "[0, 1, 3, 4, 2]",
+        "[0, 1, 3, 2, 4]",
+        "[0, 2, 3, 1, 4]"
+      ],
+      "answer": 2,
+      "explanation": "From 0 the DFS takes the first neighbour, 1, then from 1 skips 0 and goes to 3. At 3 the list is `[1, 2, 4]`: 1 is seen, so 2 comes next, and only after 2 returns (both its neighbours are seen) does 3 move on to 4. `[0, 1, 2, 3, 4]` is the BFS order, which finishes all of 0's neighbours first. `[0, 1, 3, 4, 2]` forgets that 2 comes before 4 in the list of 3.",
+      "after": 4
+    },
+    {
+      "id": "dfs-graph-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "The iterative DFS below runs with `src = 0` and `seen` all `false` on `g[0] = [1, 2, 3]`, `g[1] = [0, 4]`, `g[2] = [0, 4]`, `g[3] = [0]`, `g[4] = [1, 2]`. In what order are nodes appended to `order`?",
+      "code": "var st = new Stack<int>();\nst.Push(src); seen[src] = true;\nwhile (st.Count > 0) {\n    int u = st.Pop();\n    order.Add(u);\n    foreach (int v in g[u]) {\n        if (seen[v]) continue;\n        seen[v] = true; st.Push(v);\n    }\n}",
+      "options": [
+        "[0, 1, 4, 2, 3]",
+        "[0, 3, 2, 1, 4]",
+        "[0, 1, 2, 3, 4]",
+        "[0, 3, 2, 4, 1]"
+      ],
+      "answer": 3,
+      "explanation": "A stack is last in, first out, so after 0 pushes 1, 2, 3 the next pop is 3, then 2. Popping 2 pushes 4 **on top of** the waiting 1, so 4 is popped before 1. `[0, 1, 4, 2, 3]` is what the recursive version produces, because it takes neighbours in list order. `[0, 3, 2, 1, 4]` forgets that a newly pushed node jumps ahead of older entries.",
+      "after": 5
+    },
+    {
+      "id": "dfs-graph-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about cycle detection with DFS are true? Assume simple graphs (no self-loops or duplicate edges). Select all that apply.",
+      "options": [
+        "Undirected: reaching a visited neighbour that is not the parent proves a cycle",
+        "Directed: reaching any already-visited node proves a cycle",
+        "Directed: an edge to a node still on the recursion stack proves a cycle",
+        "The parent check is also sufficient for directed graphs",
+        "Undirected, connected, exactly n - 1 edges: there is no cycle"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "In an undirected graph the only innocent visited neighbour is the one you arrived from, so any other visited neighbour closes a cycle. In a directed graph a visited node may simply have been finished earlier by another route (a diamond), so only an edge back into the **current recursion path** is a cycle; that is why a plain visited set and the parent check both fail there. A connected undirected graph with exactly n - 1 edges is a tree, and it takes one more edge to create a cycle.",
+      "after": 16
+    },
+    {
+      "id": "dfs-graph-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "DFS from the root of a binary tree needs no visited set, but DFS on a general graph does. Why?",
+      "options": [
+        "A tree has fewer edges, so repeated visits are too cheap to matter",
+        "The recursion stack already acts as a visited set in any graph",
+        "Each tree node has exactly one route from the root; graph nodes can have many",
+        "Tree nodes are visited in sorted order, so repeats cannot occur"
+      ],
+      "answer": 2,
+      "explanation": "Following child pointers from the root, there is exactly one way to arrive at each node, so no node can be entered twice and nothing can loop. In a graph a node may be reachable through several neighbours and edges can lead back to earlier nodes, so without marks the traversal repeats work or never ends. The recursion stack only knows the current path, not nodes finished earlier, and sortedness has nothing to do with it.",
+      "after": 3
+    },
+    {
+      "id": "dfs-graph-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A graph has 10 nodes. Node A belongs to a piece of 4 nodes that are joined to each other but to nothing else. One DFS with a visited set is started at A and runs until it returns. How many nodes are marked?",
+      "options": [
+        "1",
+        "6",
+        "10",
+        "4"
+      ],
+      "answer": 3,
+      "explanation": "One DFS call reaches exactly the nodes that can be reached from its start: A and the 3 others in its piece, so 4. The other 6 nodes have no edge leading to them from that piece, so the walk never arrives there. Reaching all 10 takes a loop over every node that starts a fresh DFS from each one still unmarked, and the number of fresh starts is the number of pieces."
+    },
+    {
+      "id": "dfs-graph-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An undirected graph has nodes 0 to 4 and the edges 0-1, 1-2, 2-0 and 3-4. How many connected components does it have, and does it contain a cycle?",
+      "options": [
+        "2 components, and it contains a cycle",
+        "1 component, and it contains a cycle",
+        "3 components, and it has no cycle",
+        "2 components, and it has no cycle"
+      ],
+      "answer": 0,
+      "explanation": "Nodes 0, 1 and 2 can all reach each other, and so can 3 and 4, but no edge joins the two groups: 2 components. The path 0, 1, 2, 0 returns to its start, so it is a cycle. The edge 3-4 is not a cycle: walking it there and straight back uses the same edge twice, which is not a second route."
+    },
+    {
+      "id": "dfs-graph-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This builds the lists for a **directed** graph of 3 nodes from the edges {0, 1}, {0, 2}, {2, 1}, where {a, b} means an edge from a to b. What does `g[1]` hold afterwards?",
+      "code": "var g = new List<int>[3];\nfor (int i = 0; i < 3; i++) {\n    g[i] = new List<int>();\n}\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n}",
+      "options": [
+        "[0, 2]",
+        "[2]",
+        "null",
+        "An empty list"
+      ],
+      "answer": 3,
+      "explanation": "A directed edge is stored once, in the list of the node it leaves: `g[0]` gets 1 and 2, and `g[2]` gets 1. Nothing leaves node 1, so `g[1]` stays as the empty list that the first loop created. [0, 2] is what the undirected version would hold, where every edge is also added to the other end's list. It would be `null` only if the first loop were missing, and then the first `Add` would throw."
+    },
+    {
+      "id": "dfs-graph-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An undirected graph has only two edges, 0-1 and 1-2, so `g[0] = [1]`, `g[1] = [0, 2]` and `g[2] = [1]`. It has no cycle. A recursive DFS with **no** visited set starts at node 0 and always steps into every neighbour in list order. What happens?",
+      "options": [
+        "It stops at node 1, because 0 is where it came from",
+        "It visits 0, 1 and 2 once each and then stops",
+        "It visits 0, 1, 2 and then 1 again, and then stops",
+        "It bounces between 0 and 1 until the stack overflows"
+      ],
+      "answer": 3,
+      "explanation": "From 0 the walk steps to 1, and the first neighbour in the list of 1 is 0, so it steps straight back, then to 1 again, and so on for ever. No cycle is needed for this: an undirected edge is stored in both lists, so it can always be walked backwards. Nothing in the code remembers where it came from unless you add that memory, which is exactly what the visited set is."
+    },
+    {
+      "id": "dfs-graph-c05",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An undirected graph has `g[0] = [1]`, `g[1] = [0, 2, 3]`, `g[2] = [1, 3]` and `g[3] = [2, 1]`. A DFS cycle check skips the one neighbour it arrived from (its parent) and reports a cycle at any other neighbour that is already seen. It starts at node 0 with parent -1 and tries neighbours in list order. Where does it report the cycle?",
+      "options": [
+        "At node 2, on seeing neighbour 1",
+        "At node 1, on seeing neighbour 0",
+        "At node 3, on seeing neighbour 2",
+        "At node 3, on seeing neighbour 1"
+      ],
+      "answer": 3,
+      "explanation": "The walk goes 0, 1, 2, 3, and at each step the first seen neighbour is the node it came from, which is skipped: 0 at node 1, 1 at node 2, 2 at node 3. At node 3 the next neighbour is 1, which is seen and is **not** the parent (the parent is 2), so there is a second route to 1 and that is the cycle 1, 2, 3. The other three answers are all the edge the walk just arrived by, which is the same edge backwards and proves nothing."
+    },
+    {
+      "id": "dfs-graph-c06",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A directed graph has the edges 0->1, 1->2 and 0->2, so `g[0] = [1, 2]`, `g[1] = [2]` and `g[2]` is empty. The three-state DFS (0 not visited, 1 on the current route, 2 finished) starts at node 0. When it examines the edge 0->2, what is the state of node 2 and what follows?",
+      "options": [
+        "State 1 (on the route), so there is a cycle",
+        "State 2 (finished), so there is a cycle",
+        "State 0 (not visited), so it recurses into 2",
+        "State 2 (finished), so there is no cycle"
+      ],
+      "answer": 3,
+      "explanation": "The walk enters 0, then 1, then 2 through the edge 1->2. Node 2 has no outgoing edges, so it finishes (state 2), then 1 finishes. Back in node 0, the edge 0->2 points at a finished node: it was reached a second time, but nothing leads from it back to the current route, so this is not a cycle. Only an edge into a state-1 node closes a loop; here that would need an edge such as 2->0."
+    },
+    {
+      "id": "dfs-graph-c07",
+      "after": 12,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Two questions are asked about the same road network. First: can you drive from town A to town B at all? Second: what is the fewest roads you must use to get from A to B? Which statement is right?",
+      "options": [
+        "DFS suits both: its depth on reaching B is the fewest roads",
+        "BFS is needed for both, because DFS can miss B altogether",
+        "DFS suits the first question; the second one needs BFS",
+        "The first needs union find; DFS then answers the second"
+      ],
+      "answer": 2,
+      "explanation": "When any route will do, DFS is enough: it reaches every town that can be reached, so it never misses B. But it follows one route as far as it goes, so the depth at which it meets B is only the length of **a** route. The fewest roads needs breadth-first search, which reaches towns in order of distance. Union find is for roads that keep being added, which is not the case here."
+    },
+    {
+      "id": "dfs-graph-c08",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A component counter builds the adjacency lists of an undirected graph, then loops over all nodes `0..n-1`, starting a DFS from each node that is still unseen and counting those starts. What does it return for `n = 6` and `edges = [[0,1],[2,3],[3,4]]`?",
+      "options": [
+        "1",
+        "4",
+        "3",
+        "2"
+      ],
+      "answer": 2,
+      "explanation": "The outer loop starts a DFS at 0 (marks 0 and 1), at 2 (marks 2, 3 and 4) and at 5, so `count` ends at 3. Node 5 appears in no edge, but it is still a node: its list is empty, the loop finds it unseen, and it is a component of its own. Answering 2 counts only the groups that show up in the edge list."
+    },
+    {
+      "id": "dfs-graph-c09",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Keys and Rooms with `rooms = [[1], [2], [], [0]]`: room 0 starts open and `rooms[i]` lists the keys inside room `i`. The search starts in room 0, counts a room as opened the first time its key is found (room 0 counts as 1), and returns whether the count equals the number of rooms. What is the count, and what is returned?",
+      "options": [
+        "The count is 4 and it returns true",
+        "The count is 3 and it returns true",
+        "The count is 2 and it returns false",
+        "The count is 3 and it returns false"
+      ],
+      "answer": 3,
+      "explanation": "Room 0 holds key 1, room 1 holds key 2 and room 2 holds nothing, so rooms 0, 1 and 2 are opened: a count of 3 out of 4, and the result is false. Room 3 holds key 0, but that does not help: a key is a **directed** edge from the room it lies in to the room it opens, and no reachable room holds key 3. Treating the key in room 3 as a link in both directions is what gives the wrong answer 4."
+    },
+    {
+      "id": "dfs-graph-c10",
+      "after": 16,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An undirected graph has 5 nodes and 5 edges, with no duplicate edges. Can it be a tree (connected and without a cycle)?",
+      "options": [
+        "Yes, as long as every node can be reached from node 0",
+        "No: a tree with 5 nodes has exactly 4 edges",
+        "Yes, as long as the DFS with a parent check finds no cycle",
+        "It depends on which pairs of nodes the edges join"
+      ],
+      "answer": 1,
+      "explanation": "A tree with `n` nodes has exactly `n - 1` edges, so 5 nodes need exactly 4. Connecting 5 nodes already takes 4 edges, and a fifth can only join two nodes that are connected already, which closes a cycle; if the graph is not connected, it is not a tree either. So the edge count alone settles it, whatever the edges are, and the code can return false before running any DFS."
+    },
+    {
+      "id": "dfs-graph-c11",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Course Schedule with `n = 4` and `prereqs = [[1,0],[3,2],[2,3]]`, where `[a, b]` means course `b` must be taken before course `a`. Suppose the three-state DFS is started **only** from course 0 and the outer loop over all courses is left out. What does that version return, and what is the right answer?",
+      "options": [
+        "It returns true, but the right answer is false",
+        "It returns false, and that is the right answer",
+        "It returns true, and that is the right answer",
+        "It returns false, but the right answer is true"
+      ],
+      "answer": 0,
+      "explanation": "The edges are 0 -> 1, 2 -> 3 and 3 -> 2. From course 0 the DFS reaches only course 1, finds no cycle and reports true. But courses 2 and 3 each require the other, so they can never be taken: the right answer is false. Courses need not all be connected, which is why the solution starts a DFS from every course whose state is still 0."
+    }
+  ]
+}

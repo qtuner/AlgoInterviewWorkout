@@ -1,0 +1,151 @@
+{
+  "perDay": 6,
+  "daysWithoutDate": 14,
+  "blocks": [
+    {
+      "title": "Hash maps and two pointers",
+      "topics": [
+        "hash-tables",
+        "two-pointers-opposite",
+        "two-pointers-same"
+      ],
+      "picks": [
+        "hash-tables-p1",
+        "hash-tables-x04",
+        "hash-tables-p2",
+        "two-pointers-opposite-p1",
+        "two-pointers-opposite-p2",
+        "two-pointers-opposite-p3"
+      ]
+    },
+    {
+      "title": "Sliding window and prefix sums",
+      "topics": [
+        "sliding-window-longest",
+        "sliding-window-fixed",
+        "sliding-window-shortest",
+        "prefix-sum"
+      ],
+      "picks": [
+        "sliding-window-longest-p2",
+        "sliding-window-longest-p3",
+        "sliding-window-fixed-p2",
+        "sliding-window-shortest-x01",
+        "prefix-sum-x03",
+        "prefix-sum-x02"
+      ]
+    },
+    {
+      "title": "Binary search and intervals",
+      "topics": [
+        "binary-search",
+        "intervals-sweep",
+        "greedy-sort"
+      ],
+      "picks": [
+        "binary-search-x01",
+        "binary-search-p2",
+        "binary-search-p4",
+        "binary-search-x04",
+        "intervals-sweep-x01",
+        "intervals-sweep-p2",
+        "intervals-sweep-p4"
+      ]
+    },
+    {
+      "title": "Trees",
+      "topics": [
+        "dfs-tree",
+        "bfs-tree"
+      ],
+      "picks": [
+        "dfs-tree-x01",
+        "dfs-tree-x06",
+        "dfs-tree-p3",
+        "dfs-tree-p2",
+        "bfs-tree-x01",
+        "bfs-tree-p2"
+      ]
+    },
+    {
+      "title": "Linked lists, stacks and heaps",
+      "topics": [
+        "linked-list",
+        "mono-stack",
+        "heap"
+      ],
+      "picks": [
+        "linked-list-x01",
+        "linked-list-x02",
+        "linked-list-p2",
+        "mono-stack-x02",
+        "heap-x02",
+        "heap-p2"
+      ]
+    },
+    {
+      "title": "Graphs and grids",
+      "topics": [
+        "bfs-matrix",
+        "dfs-graph",
+        "bfs-graph",
+        "topological-sort"
+      ],
+      "picks": [
+        "bfs-matrix-p1",
+        "bfs-matrix-p3",
+        "dfs-graph-x02",
+        "topological-sort-p1",
+        "topological-sort-x01",
+        "bfs-graph-p4"
+      ]
+    },
+    {
+      "title": "Backtracking",
+      "topics": [
+        "backtracking-basic",
+        "backtracking-aggregation"
+      ],
+      "picks": [
+        "backtracking-basic-p1",
+        "backtracking-basic-p2",
+        "backtracking-basic-p3",
+        "backtracking-basic-x01",
+        "backtracking-basic-x02",
+        "backtracking-basic-x06"
+      ]
+    },
+    {
+      "title": "Dynamic programming",
+      "topics": [
+        "dp-1d",
+        "dp-knapsack",
+        "dp-grid-sequences"
+      ],
+      "picks": [
+        "dp-1d-x01",
+        "dp-1d-x02",
+        "dp-1d-p3",
+        "dp-1d-p4",
+        "dp-knapsack-x01",
+        "dp-grid-sequences-x03"
+      ]
+    },
+    {
+      "title": "Design and mixed",
+      "topics": [
+        "caches",
+        "trie",
+        "union-find",
+        "sorting-algorithms"
+      ],
+      "picks": [
+        "caches-x01",
+        "caches-x02",
+        "trie-x01",
+        "union-find-p1",
+        "heap-p4"
+      ]
+    }
+  ]
+}

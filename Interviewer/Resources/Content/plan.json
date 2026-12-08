@@ -1,0 +1,201 @@
+{
+  "time": "09:00",
+  "reviewDays": 2,
+  "order": [
+    {
+      "id": "csharp-basics",
+      "tier": 1,
+      "why": "Rebuild dictionary and lambda mechanics before combining them with an algorithm."
+    },
+    {
+      "id": "csharp-collections",
+      "tier": 1,
+      "why": "The containers every C# solution is built from, and exactly what each call does."
+    },
+    {
+      "id": "csharp-strings-sorting",
+      "tier": 1,
+      "why": "Lambdas, CompareTo and sorting are prerequisites for reading and writing interview solutions."
+    },
+    {
+      "id": "interview-craft",
+      "tier": 1,
+      "why": "How to run the round itself: clarify, brute force first, trace, state the cost. Short, and it lifts every other answer."
+    },
+    {
+      "id": "big-o",
+      "tier": 1,
+      "why": "You have to state time and space for every solution you write."
+    },
+    {
+      "id": "hash-tables",
+      "tier": 1,
+      "why": "The most used tool in interview answers, and \"how does a hash map work?\" is asked directly."
+    },
+    {
+      "id": "two-pointers-opposite",
+      "tier": 1,
+      "why": "Array and string staples: pair sums, 3Sum, container with most water."
+    },
+    {
+      "id": "sliding-window-longest",
+      "tier": 1,
+      "why": "Longest substring without repeats and its relatives are among the most reported questions."
+    },
+    {
+      "id": "linked-list",
+      "tier": 1,
+      "why": "Reverse, merge, cycle, add two numbers: a recurring interview topic, and the base of the LRU cache."
+    },
+    {
+      "id": "caches",
+      "tier": 1,
+      "why": "Practise combining a dictionary and linked list, with TTL and locking follow-ups."
+    },
+    {
+      "id": "dfs-tree",
+      "tier": 1,
+      "why": "Tree recursion: path sums, lowest common ancestor, binary search trees."
+    },
+    {
+      "id": "bfs-tree",
+      "tier": 1,
+      "why": "Level-order questions; reported in recent loops."
+    },
+    {
+      "id": "bfs-graph",
+      "tier": 1,
+      "why": "Shortest paths, including Dijkstra; graph questions appear in most loops."
+    },
+    {
+      "id": "dfs-graph",
+      "tier": 1,
+      "why": "Components, cycles and cloning a graph."
+    },
+    {
+      "id": "bfs-matrix",
+      "tier": 1,
+      "why": "Grid problems such as islands and rotting oranges, both reported."
+    },
+    {
+      "id": "dfs-matrix",
+      "tier": 1,
+      "why": "Islands, flood fill and surrounded regions: the recursive twin of grid BFS, reported often."
+    },
+    {
+      "id": "binary-search",
+      "tier": 1,
+      "why": "Search questions were reported in senior rounds; the boundary template prevents off-by-one bugs."
+    },
+    {
+      "id": "heap",
+      "tier": 1,
+      "why": "Top-k and scheduling questions, and candidates report being asked to write a heap by hand."
+    },
+    {
+      "id": "topological-sort",
+      "tier": 1,
+      "why": "Ordering by dependencies (Course Schedule II) was reported in a senior loop."
+    },
+    {
+      "id": "oop-solid",
+      "tier": 1,
+      "why": "\"Explain each SOLID principle\" is asked directly."
+    },
+    {
+      "id": "ood-round",
+      "tier": 1,
+      "why": "Practise modelling objects and implementing a main scenario; confirm the round format with your recruiter."
+    },
+    {
+      "id": "concurrency",
+      "tier": 1,
+      "why": "Thread-safe cache, producer-consumer and \"thread versus process\" were all reported."
+    },
+    {
+      "id": "trie",
+      "tier": 2,
+      "why": "Prefix search with a wildcard was reported once; otherwise less common."
+    },
+    {
+      "id": "sorting-algorithms",
+      "tier": 2,
+      "why": "Explaining or writing a sort, and quickselect for k-th element questions."
+    },
+    {
+      "id": "memory-model",
+      "tier": 2,
+      "why": "References versus values: the source of the aliasing bugs interviewers catch."
+    },
+    {
+      "id": "design-patterns",
+      "tier": 2,
+      "why": "Design rounds probe a handful of patterns; strategy, observer and factory cover most of it."
+    },
+    {
+      "id": "dp-1d",
+      "tier": 2,
+      "why": "The entry point to dynamic programming; medium DP questions do come up."
+    },
+    {
+      "id": "two-pointers-same",
+      "tier": 2,
+      "why": "In-place array edits and the fast and slow pointer tricks."
+    },
+    {
+      "id": "sliding-window-fixed",
+      "tier": 2,
+      "why": "The simplest window; quick to learn after the longest-window lesson."
+    },
+    {
+      "id": "sliding-window-shortest",
+      "tier": 2,
+      "why": "Minimum-window questions; the mirror image of the longest window."
+    },
+    {
+      "id": "prefix-sum",
+      "tier": 2,
+      "why": "Subarray-sum questions with a hash map."
+    },
+    {
+      "id": "intervals-sweep",
+      "tier": 2,
+      "why": "Merge intervals and meeting rooms."
+    },
+    {
+      "id": "backtracking-basic",
+      "tier": 2,
+      "why": "Subsets, permutations and grid word search."
+    },
+    {
+      "id": "greedy-sort",
+      "tier": 2,
+      "why": "Sort-then-scan answers, and knowing when greedy is wrong."
+    },
+    {
+      "id": "dp-grid-sequences",
+      "tier": 3,
+      "why": "Two-dimensional DP: edit distance and common subsequence."
+    },
+    {
+      "id": "dp-knapsack",
+      "tier": 3,
+      "why": "Subset-sum and coin-change style DP."
+    },
+    {
+      "id": "mono-stack",
+      "tier": 3,
+      "why": "Next-greater-element questions; a narrower pattern."
+    },
+    {
+      "id": "union-find",
+      "tier": 3,
+      "why": "Connectivity questions that DFS usually also solves."
+    },
+    {
+      "id": "backtracking-aggregation",
+      "tier": 3,
+      "why": "Counting and memoised search; overlaps with the DP lessons."
+    }
+  ]
+}

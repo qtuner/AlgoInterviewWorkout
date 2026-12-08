@@ -1,0 +1,1038 @@
+{
+  "id": "trie",
+  "title": "Trie",
+  "tagline": "A tree of characters in which every root-to-node path is a prefix, giving insert, lookup and prefix queries in O(L) however many words are stored.",
+  "lesson": {
+    "idea": "A `HashSet<string>` can tell you whether a word is stored, but to learn whether any stored word **starts with** \"ca\" it has to test every word. A trie (prefix tree) answers prefix questions directly, because it stores strings one character per edge. The root stands for the empty string; following the child for `'c'`, then `'a'`, then `'t'` reaches the node that represents the prefix \"cat\". Words that share a prefix share the nodes for that prefix, so the prefix is stored and walked once no matter how many words continue from it.\n\nReaching a node only proves that some stored word **starts with** that path. To know that the path itself was inserted as a word, each node carries an `isWord` flag that `Insert` sets on the last node. That one flag is the whole difference between `Search` (must end on `isWord`) and `StartsWith` (only needs the path to exist).\n\nEvery operation visits at most L nodes for a key of length L and does O(1) work at each, so the cost is O(L) and does not depend on the number of words. The price is memory: with array children every node owns 26 references whether it uses them or not.\n\nBecause a node knows everything stored below it, a trie is the natural partner for a letter-by-letter search such as a grid walk or a wildcard match: the search carries a node along and abandons a path the moment the child it needs is `null`.",
+    "deepDive": [
+      {
+        "title": "The problem: questions about prefixes",
+        "blocks": [
+          {
+            "text": "A **prefix** is the beginning of a string: \"te\" is a prefix of \"tea\" and of \"ten\". Some tasks are all about prefixes. Autocomplete: which stored words start with what the user typed? Validation: can the letters so far still become a word? Counting: how many words start with \"te\"?\n\nA `HashSet<string>` answers \"is exactly this word stored\" quickly, but it is blind to prefixes. A hash set finds a key through its hash, a number computed from the whole string (the {{hash-tables}} lesson), and the hash of \"te\" says nothing about \"tea\". To answer a prefix question it must test every stored word, which is O(n * L) for n words of length L, on every query.\n\nA **trie** (said \"try\", also called a prefix tree) answers the same question in O(L), where L is the length of the prefix. The number of stored words does not matter."
+          }
+        ]
+      },
+      {
+        "title": "What a trie looks like",
+        "blocks": [
+          {
+            "text": "A trie is a tree (nodes linked from parent to child, starting at one root; {{dfs-tree}} introduces the words) in which every step down uses up **one character**. The root stands for the empty string, and every other node stands for the string spelled by the path from the root to it. Here are the words tea, ten, to, in and inn:"
+          },
+          {
+            "figure": "          (root)\n          /    \\\n         t      i\n        / \\      \\\n       e   o*     n*\n      / \\          \\\n     a*  n*         n*\n\n* = a stored word ends at this node"
+          },
+          {
+            "text": "Walking root, t, e, n spells \"ten\". The five words have 13 letters between them but the trie has only 8 nodes below the root, because \"tea\" and \"ten\" share the nodes for t and e, and \"in\" and \"inn\" share i and n. A shared prefix is stored once.\n\nThe stars matter. The node for \"te\" exists, but nobody inserted \"te\": it is only on the way to other words. And \"in\" is a word although its node is not at the bottom. So a path existing does not make it a word, and each node needs a flag, `isWord`, that says \"a stored word ends exactly here\"."
+          }
+        ]
+      },
+      {
+        "title": "What is inside a node",
+        "blocks": [
+          {
+            "text": "A node does **not** store its letter. It holds an array of 26 links, one slot per letter, and the flag. The letter is implied by **which slot** of the parent points to the node."
+          },
+          {
+            "code": "class TrieNode {\n    public TrieNode[] next = new TrieNode[26];\n    public bool isWord;\n}"
+          },
+          {
+            "text": "A character becomes a slot number by subtracting `'a'`, because characters are numbers underneath: `'a' - 'a'` is 0, `'e' - 'a'` is 4, `'t' - 'a'` is 19."
+          },
+          {
+            "figure": "the root after the five inserts\n\nslot:    0  ...  8  ...  19  ...  25\nletter:  a       i       t        z\nlink:    -       *       *        -\n\n- is null: no word goes this way\n* is a link to a child node"
+          },
+          {
+            "text": "A `null` slot means no stored word continues with that letter. This layout is why each step costs O(1): there is no searching among the children, only one array index."
+          }
+        ]
+      },
+      {
+        "title": "Insert, traced",
+        "blocks": [
+          {
+            "text": "Start at the root. For each character: work out its slot, create a node there if the slot is `null`, then move into that child. After the last character, set `isWord` on the node you are standing on."
+          },
+          {
+            "figure": "Insert(\"tea\") into an empty trie\n t  slot 19  null: create  move down\n e  slot 4   null: create  move down\n a  slot 0   null: create  move down\n mark isWord            3 new nodes\n\nInsert(\"ten\")\n t  slot 19  exists        move down\n e  slot 4   exists        move down\n n  slot 13  null: create  move down\n mark isWord            1 new node"
+          },
+          {
+            "text": "\"to\" then adds 1 node, \"in\" adds 2 and \"inn\" adds 1: 8 in total, the picture above.\n\nTwo details carry all the bugs. Create a node **only when the slot is null**: replacing an existing child cuts off every word stored below it. And set the flag **after** the loop, on the last node only: setting it inside the loop would turn \"t\" and \"te\" into words."
+          }
+        ]
+      },
+      {
+        "title": "Search and prefix, traced",
+        "blocks": [
+          {
+            "text": "Both lookups do the same walk: follow one slot per character, and give up the moment a needed slot is `null`. They differ only in the final question. **Search** asks: did the walk finish, and is `isWord` set there? **StartsWith** asks only: did the walk finish?"
+          },
+          {
+            "figure": "query  walk             Search  Starts\nten    t e n, a word    true    true\nte     t e, no flag     false   true\nin     i n, a word      true    true\ntex    t e, x is null   false   false\nat     a is null        false   false"
+          },
+          {
+            "text": "\"te\" is the row to remember: the path exists, so it is a prefix, but the flag is off, so it is not a word. With the lesson's `Trie` class:"
+          },
+          {
+            "code": "var trie = new Trie();\ntrie.Insert(\"tea\");\ntrie.Insert(\"ten\");\ntrie.Insert(\"in\");\nbool a = trie.Search(\"ten\");      // true\nbool b = trie.Search(\"te\");       // false\nbool c = trie.StartsWith(\"te\");   // true\nbool d = trie.StartsWith(\"tex\");  // false"
+          }
+        ]
+      },
+      {
+        "title": "Pattern 1: every word with a prefix",
+        "blocks": [
+          {
+            "text": "Autocomplete. Walk to the node of the prefix. Every word that starts with the prefix lives in the subtree under that node, so explore it depth-first (DFS: go all the way down one child before trying the next, the walk taught in {{dfs-tree}}). A `StringBuilder` holds the letters of the current path: append one going down, remove it coming back up."
+          },
+          {
+            "code": "List<string> WithPrefix(TrieNode root,\n                        string prefix) {\n    var res = new List<string>();\n    var node = root;\n    foreach (char c in prefix) {\n        node = node.next[c - 'a'];\n        if (node == null) return res;\n    }\n    var sb = new StringBuilder(prefix);\n    Collect(node, sb, res);\n    return res;\n}\nvoid Collect(TrieNode node, StringBuilder sb,\n             List<string> res) {\n    if (node.isWord) res.Add(sb.ToString());\n    for (int i = 0; i < 26; i++) {\n        if (node.next[i] == null) continue;\n        sb.Append((char)('a' + i));\n        Collect(node.next[i], sb, res);\n        sb.Length--;\n    }\n}"
+          },
+          {
+            "figure": "WithPrefix(root, \"t\")\n\nvisit \"t\"     not a word\nvisit \"te\"    not a word\nvisit \"tea\"   word: add\nvisit \"ten\"   word: add\nvisit \"to\"    word: add\n\nresult: tea, ten, to"
+          },
+          {
+            "text": "`(char)('a' + i)` turns a slot number back into its letter, and `sb.Length--` removes the last character so the next sibling starts from the right path. The results come out in alphabetical order for free, because the slots are scanned from a to z."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 2: a count in every node",
+        "blocks": [
+          {
+            "text": "\"How many stored words start with te?\" Collecting them all just to count is wasteful. Add `public int count;` to the node and raise it on every node an insert moves into. (`??=` assigns only when the slot is `null`, so an existing child is kept.)"
+          },
+          {
+            "code": "foreach (char c in word) {\n    int i = c - 'a';\n    node.next[i] ??= new TrieNode();\n    node = node.next[i];\n    node.count++;\n}\nnode.isWord = true;"
+          },
+          {
+            "figure": "          (root)\n          /    \\\n        t:3    i:2\n        / \\       \\\n     e:2   o:1    n:2\n     / \\            \\\n  a:1   n:1         n:1"
+          },
+          {
+            "text": "Each node now knows how many words pass through it. Walk t, e and read 2: an O(L) answer with no exploring. The general idea: a node is the place to keep anything that is true of **all words sharing that prefix**. A count is one example. The complete word, stored at its end node, is another.\n\nThe counts also make deletion simple. For a word that is stored, walk it again and lower each count. A child whose count drops to 0 has no word left below it: set its slot to `null` and stop. If the walk reaches the end, clear `isWord` there."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 3: a node as search state",
+        "blocks": [
+          {
+            "text": "Harder problems walk the trie **in step with** another search. The search carries a trie node that means \"the letters chosen so far spell the path to here\". Taking the next letter moves to that child. A `null` child means no stored word starts this way, so the search drops that branch at once, for every word together.\n\nA wildcard is the smallest case: `.` matches any letter, so at a dot you try every child that exists and succeed if any one works."
+          },
+          {
+            "figure": "match \".o\" against the trie\n\n.  try child i: i has no o     fail\n   try child t: t has o, word  true"
+          },
+          {
+            "text": "The first child failed and the second succeeded. Returning after the first child would have been wrong: a dot must try them all. Finding words in a grid of letters (the last worked problem: trace each word through neighbouring cells) is the same idea in two dimensions: the grid walk carries the node, and one walk tests all the words at once."
+          }
+        ]
+      },
+      {
+        "title": "How to recognise it",
+        "blocks": [
+          {
+            "bullets": [
+              "Many prefix queries against a set of words: \"starts with\", autocomplete, suggestions.",
+              "\"The shortest or longest stored word that begins this string\".",
+              "A dictionary plus a letter-by-letter search (a grid, a wildcard) that should stop on dead prefixes."
+            ]
+          },
+          {
+            "text": "What it gets confused with. For exact membership only, a `HashSet<string>` does the same job with less memory and no code. For a word list that never changes, sorting it and doing a {{binary-search|binary search}} for the prefix also works. And a trie indexes words from their **first** character: it does not find a pattern in the middle of a long text."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "Insert                  O(L)\nSearch, StartsWith      O(L)\ncount under a prefix    O(L)\nwords under a prefix    O(L + subtree)\nnodes, worst case       T\nmemory per node         26 links"
+          },
+          {
+            "text": "L is the length of the key and T the total number of characters inserted. Each character costs one array index, so the basic operations are O(L) however many words are stored. Listing words also pays for the subtree it explores, 26 slots per node visited. With no shared prefixes every character gets its own node, hence T nodes at worst.\n\nMemory is the price. Every node owns 26 references, about 200 bytes on a 64-bit runtime, even when it has a single child. For a large or unknown alphabet, use a `Dictionary<char, TrieNode>` per node: it pays only for the children that exist, at the cost of hashing on every step."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Many prefix queries against a growing word set: autocomplete, search suggestions, 'does any word start with ...'.",
+      "Matching with a wildcard such as `.`, where a hash lookup cannot enumerate candidates but a DFS over the children can.",
+      "Backtracking ({{backtracking-basic}}) over a grid or building strings against a dictionary, where dead prefixes must be cut off early (the worked problem Word Search II).",
+      "Finding the shortest or longest stored word that is a prefix of a given string (the worked problem Replace words with the shortest root).",
+      "Counting how many stored words share a prefix: keep a counter in every node and read it in O(L).",
+      "Maximising the XOR of two numbers: a binary trie over the bits, walked from the top bit and choosing the opposite bit whenever it exists. A differing bit puts a 1 in the result, and a 1 in a higher position outweighs everything below it."
+    ],
+    "notWhen": [
+      "If you only need exact-match membership, use a `HashSet<string>`: the same O(L) per lookup, far less memory and no code to write.",
+      "If the word list never changes and you only need prefix ranges or counts, sort it once by raw character codes (ordinal order, see {{csharp-strings-sorting}}) and {{binary-search|binary search}} for the first and last match: O(L log n) per query with no extra structure.",
+      "If you are looking for a pattern **inside** one long string, use `IndexOf`, a sliding window ({{sliding-window-fixed}}) or a dedicated substring search such as KMP (Knuth-Morris-Pratt, which finds a pattern in one pass over the text): a trie indexes whole keys from their first character, not arbitrary substrings.",
+      "If keys are compared as whole values (ids, numbers by magnitude) and their prefixes carry no meaning, a dictionary or sorted set is simpler."
+    ],
+    "template": "class TrieNode {\n    public TrieNode[] next = new TrieNode[26];\n    public bool isWord;\n}\nclass Trie {\n    TrieNode root = new TrieNode();\n    public void Insert(string word) {\n        var node = root;\n        foreach (char c in word) {\n            int i = c - 'a';\n            node.next[i] ??= new TrieNode();\n            node = node.next[i];\n        }\n        node.isWord = true;\n    }\n    TrieNode Walk(string s) {\n        var node = root;\n        foreach (char c in s) {\n            node = node.next[c - 'a'];\n            if (node == null) return null;\n        }\n        return node;\n    }\n    public bool Search(string word) {\n        var node = Walk(word);\n        return node != null && node.isWord;\n    }\n    public bool StartsWith(string prefix) =>\n        Walk(prefix) != null;\n}",
+    "templateNotes": [
+      "`next[c - 'a']` turns a lower-case letter into an index 0..25; a `null` slot means no stored word continues with that letter.",
+      "`Insert` creates nodes only where they are missing (`??=`) and sets `isWord` on the **last** node, after the loop.",
+      "`Walk` is the shared core: it returns the node for the whole string, or `null` as soon as a child is missing.",
+      "`Search` needs `Walk` to succeed **and** `isWord` to be set; `StartsWith` only needs `Walk` to succeed. Mixing these up is the classic trie bug.",
+      "For a large or unknown alphabet replace the array with a `Dictionary<char, TrieNode>` so that a node pays only for the children it has.",
+      "Extra data in each node customises the trie: a `count` of the words passing through it (prefix counts), or the full `word` stored at its end node (Word Search II)."
+    ],
+    "walkthrough": "Insert \"car\": the root has no c child, so nodes for c, a and r are created in turn and the r node gets `isWord = true`.\n\nInsert \"cart\": c, a and r already exist and are reused; one new node for t is created under r and marked. The trie now has 4 nodes below the root and two of them (r and t) are word ends.\n\nInsert \"do\": a second branch d, o is created under the root, and o is marked.\n\n`Search(\"car\")`: walk c, a, r; the node exists and `isWord` is true, so the result is true.\n\n`Search(\"ca\")`: walk c, a; the node exists but `isWord` is false, so the result is false. `StartsWith(\"ca\")` walks the same two nodes and returns true, because it only needs the path.\n\n`Search(\"cab\")`: walk c, a, then the b slot is `null`, so `Walk` returns `null` and both `Search` and `StartsWith` return false.",
+    "time": "O(L) per operation",
+    "space": "O(T * A)",
+    "complexityWhy": "L is the length of the key being inserted or looked up: each character costs one array index, so every operation is O(L) no matter how many words are stored. T is the total number of characters inserted and A the alphabet size (26 here): in the worst case no prefixes are shared, giving T nodes with an A-slot array each. Shared prefixes reduce the node count, and dictionary children cut the cost of a node to the children actually present, at the price of hashing. Anything that enumerates results (autocomplete, wildcards) additionally pays for the part of the subtree it visits.",
+    "pitfalls": [
+      "Returning `true` from `Search` because the walk succeeded, without checking `isWord`: \"ca\" is then 'found' after inserting only \"car\".",
+      "Setting `isWord` inside the loop, which marks every prefix as a word, or forgetting to set it at all.",
+      "Overwriting an existing child with `new TrieNode()` during insert, which silently discards every word below it.",
+      "Dereferencing the child before the `null` check (`node.next[i].isWord`) and getting a `NullReferenceException` on a miss.",
+      "In a wildcard DFS, returning the result of the first child instead of trying every child until one succeeds.",
+      "Indexing with `c - 'a'` when the input may contain upper case, digits or a visited marker such as `'#'`: the index leaves the range 0..25."
+    ],
+    "csharpTips": [
+      "`c - 'a'` has type `int`, so it can index an array directly; going back needs a cast, `(char)('a' + i)`. Without the cast, `sb.Append('a' + i)` appends a number.",
+      "`node.next[i] ??= new TrieNode();` creates the child only when the slot is `null`.",
+      "Build result strings with one `StringBuilder` during a DFS: `sb.Append(ch)` on the way down and `sb.Length--` on the way back up.",
+      "With dictionary children, `if (!node.kids.TryGetValue(c, out var nxt))` does the lookup once, and `nxt` stays in scope after the `if`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "trie-p1",
+      "title": "Longest common prefix",
+      "difficulty": "Easy",
+      "prompt": "Given an array of lower-case words, return the longest string that is a prefix of **every** word (it may be empty).\n\nExample: `[\"flower\", \"flow\", \"flight\"]` gives `\"fl\"`, and `[\"ab\", \"abc\"]` gives `\"ab\"`.",
+      "insight": "**Key insight:** In a trie of all the words, the common prefix is the path from the root along which there is no choice. Walk down while the current node has exactly one child (`kids == 1`) and no word stops there (`!cur.isWord`); the first branch or word end is where the words disagree, and the letters passed so far are the answer.\n\nInsert every word, then walk down from the root while the path is forced: the current node has exactly one child (all words agree on the next letter) and is not the end of a word (no word stops here). The first branching node or word end is where the common prefix ends. A plain column-by-column scan also solves this; the trie version is worth knowing because 'walk while the path is unique' reappears in harder problems. Uses `TrieNode` from the lesson template.",
+      "code": "public string CommonPrefix(string[] words) {\n    var root = new TrieNode();\n    foreach (string w in words) {\n        var node = root;\n        foreach (char c in w) {\n            int i = c - 'a';\n            node.next[i] ??= new TrieNode();\n            node = node.next[i];\n        }\n        node.isWord = true;\n    }\n    var sb = new StringBuilder();\n    var cur = root;\n    while (!cur.isWord) {\n        int only = -1, kids = 0;\n        for (int i = 0; i < 26; i++) {\n            if (cur.next[i] != null) {\n                only = i;\n                kids++;\n            }\n        }\n        if (kids != 1) break;\n        sb.Append((char)('a' + only));\n        cur = cur.next[only];\n    }\n    return sb.ToString();\n}",
+      "time": "O(T)",
+      "space": "O(T * 26)",
+      "complexityWhy": "T is the total number of characters across all words. Building the trie touches each character once. The walk afterwards visits at most as many nodes as the shortest word has letters and scans 26 slots at each, which is no more than O(26 * T). Space is one node of 26 references per distinct prefix, at most T nodes; the column-scan alternative needs only O(1) extra space."
+    },
+    {
+      "id": "trie-p2",
+      "title": "Replace words with the shortest root",
+      "difficulty": "Medium",
+      "prompt": "You are given a list of lower-case `roots` and a `sentence` of lower-case words separated by single spaces. Replace every word that starts with some root by the **shortest** such root, and leave the other words unchanged.\n\nExample: roots `[\"cat\", \"bat\", \"rat\"]` and sentence `\"the cattle was rattled by the battery\"` give `\"the cat was rat by the bat\"`.",
+      "insight": "**Key insight:** The shortest root that prefixes a word is the first node with `isWord` set on that word's path, so walking the trie letter by letter and stopping at the first `isWord` finds it with no comparison against other roots. If the path dies (`node == null`) before any `isWord`, no root applies and `end` keeps the full length.\n\nPut the roots in a trie and walk each word from its first letter. The first node on the path with `isWord` set is the shortest root that prefixes the word, so stop there; if the path runs out (`null`) first, no root applies. The `null` check must come before the `isWord` test, and `end` stays at the full length when nothing matches. Uses `TrieNode` from the lesson template.",
+      "code": "public string ReplaceWords(\n        string[] roots, string sentence) {\n    var trie = new TrieNode();\n    foreach (string r in roots) {\n        var node = trie;\n        foreach (char c in r) {\n            int i = c - 'a';\n            node.next[i] ??= new TrieNode();\n            node = node.next[i];\n        }\n        node.isWord = true;\n    }\n    string[] words = sentence.Split(' ');\n    for (int w = 0; w < words.Length; w++) {\n        string word = words[w];\n        var node = trie;\n        int end = word.Length;\n        for (int j = 0; j < word.Length; j++) {\n            node = node.next[word[j] - 'a'];\n            if (node == null) break;\n            if (node.isWord) {\n                end = j + 1;\n                break;\n            }\n        }\n        words[w] = word.Substring(0, end);\n    }\n    return string.Join(\" \", words);\n}",
+      "time": "O(T + S)",
+      "space": "O(T * 26 + S)",
+      "complexityWhy": "T is the total length of the roots and S the length of the sentence. Building the trie is O(T). Each word is walked at most once from its first letter and the walk stops at the first root, so the scan is O(S); `Split`, `Substring` and `Join` are O(S) as well. The trie holds at most T nodes of 26 references, and the word array and the output take O(S). A `HashSet` of roots would need every prefix of every word built and hashed, O(L^2) for a word of length L."
+    },
+    {
+      "id": "trie-p3",
+      "title": "Word dictionary with a wildcard",
+      "difficulty": "Medium",
+      "prompt": "Design a dictionary with `AddWord(word)` and `Search(pattern)`, where a `.` in the pattern matches any single letter. Words are lower-case.\n\nExample: after adding \"bad\", \"dad\" and \"mad\", `Search(\"pad\")` is false, `Search(\"bad\")` is true, `Search(\".ad\")` is true and `Search(\"b..\")` is true.",
+      "insight": "**Key insight:** A `.` cannot be followed to one child, so it branches: try **every** child in `node.next` and succeed if any branch matches the rest of the pattern. That turns `Search` into a DFS over the trie where the pattern index `i` is the depth; letting a `null` child fall into `Match` and rejecting it on the first line keeps the code short.\n\n`AddWord` is the template's `Insert`. For `Search`, a letter follows one child as usual, but a `.` must try **every** child and succeed if any of them matches the rest: a DFS over the trie with the pattern index as the depth. Passing a possibly `null` child into the recursion and rejecting it on the first line keeps the code short. A match only counts if the pattern ends on a node with `isWord` set.",
+      "code": "public bool Search(string pattern) {\n    return Match(root, pattern, 0);\n}\nbool Match(TrieNode node, string w, int i) {\n    if (node == null) return false;\n    if (i == w.Length) return node.isWord;\n    if (w[i] != '.') {\n        var child = node.next[w[i] - 'a'];\n        return Match(child, w, i + 1);\n    }\n    foreach (var kid in node.next) {\n        if (Match(kid, w, i + 1)) return true;\n    }\n    return false;\n}",
+      "time": "O(L) without dots, O(N) worst case",
+      "space": "O(L)",
+      "complexityWhy": "L is the pattern length and N the number of nodes in the trie. With no `.` the search follows a single path: O(L). Each `.` fans out to as many as 26 children, so a pattern made of dots can visit every node down to depth L, which is O(min(26^L, N)) nodes with a 26-slot scan at each. The recursion is at most L + 1 frames deep; the trie itself takes O(T * 26) for T inserted characters."
+    },
+    {
+      "id": "trie-p4",
+      "title": "Word Search II",
+      "difficulty": "Hard",
+      "prompt": "Given a `char[][] grid` of lower-case letters and a list of distinct `words`, return every word that can be traced in the grid by moving between horizontally or vertically adjacent cells, using each cell at most once per word.\n\nExample: for the 2 x 2 grid with rows `ab` and `cd` and the words `[\"ab\", \"abd\", \"ca\", \"ad\"]`, the answer is `[\"ab\", \"abd\", \"ca\"]` in any order; \"ad\" fails because those two cells touch only diagonally.",
+      "insight": "**Key insight:** Words share prefixes, so put them all in one trie and search the grid once for every word at the same time: the DFS carries a trie `node`, stepping onto a letter moves to `node.next[ch - 'a']`, and a `null` child prunes that path for every word at once. Storing the whole word at its end node (`nxt.word`) and clearing it after a hit reports each word once with no path rebuilding.\n\nSearching the grid once per word repeats the same paths again and again. Instead put all the words in one trie and run a single DFS from each cell that carries a trie node along: stepping onto a letter moves to that child, and a `null` child prunes the branch for every word at once.\n\nHere each node stores the complete word at its end instead of a flag, `class Node { public Node[] next = new Node[26]; public string word; }`, so a hit needs no path rebuilding. Clearing `word` after reporting prevents duplicates when the same word can be traced along two routes. The search does not stop at a hit, because a longer word may continue from it (\"ab\", then \"abd\").\n\nA cell on the current path is overwritten with `'#'` so the path cannot step on it again, and restored once its four neighbours have been tried, so that other paths can use it. That mark-then-undo is **backtracking**, which the {{backtracking-basic}} lesson covers. The `'#'` test must come before `ch - 'a'`, which is a negative index for `'#'`.\n\nThe trace shows every step of the search on the example: the start cell, the cells on the current path, the trie node that path reaches (none when the child is `null`), and what happens. Nothing spells \"ad\", because the only neighbours of `a` are `c` and `b`.",
+      "code": "List<string> res = new List<string>();\npublic List<string> FindWords(\n        char[][] grid, string[] words) {\n    var root = new Node();\n    foreach (string w in words) {\n        var node = root;\n        foreach (char c in w) {\n            node.next[c - 'a'] ??= new Node();\n            node = node.next[c - 'a'];\n        }\n        node.word = w;\n    }\n    for (int r = 0; r < grid.Length; r++)\n        for (int c = 0; c < grid[0].Length; c++)\n            Dfs(grid, r, c, root);\n    return res;\n}\nvoid Dfs(char[][] g, int r, int c, Node node) {\n    if (r < 0 || r >= g.Length) return;\n    if (c < 0 || c >= g[0].Length) return;\n    char ch = g[r][c];\n    if (ch == '#') return;\n    var nxt = node.next[ch - 'a'];\n    if (nxt == null) return;\n    if (nxt.word != null) {\n        res.Add(nxt.word);\n        nxt.word = null;\n    }\n    g[r][c] = '#';\n    Dfs(g, r + 1, c, nxt);\n    Dfs(g, r - 1, c, nxt);\n    Dfs(g, r, c + 1, nxt);\n    Dfs(g, r, c - 1, nxt);\n    g[r][c] = ch;\n}",
+      "time": "O(R * C * 4 * 3^(L-1))",
+      "space": "O(T * 26 + L)",
+      "complexityWhy": "R x C is the grid, L the length of the longest word and T the total number of characters in all words. Building the trie is O(T). From each of the R * C start cells the DFS has 4 first moves and at most 3 afterwards (it cannot step back), and it never goes deeper than L because the trie has no deeper nodes. The number of words does not multiply the search: they all share one traversal. Space is the trie plus a recursion depth of at most L.",
+      "trace": "grid  a b    words: ab abd ca ad\n      c d\n\nstart  path     trie node  result\na      a        a\n       a c      none       cut\n       a b      ab         found ab\n       a b d    abd        found abd\n       a b d c  none       cut\nb      b        none       cut\nc      c        c\n       c a      ca         found ca\n       c a b    none       cut\n       c d      none       cut\nd      d        none       cut"
+    }
+  ],
+  "questions": [
+    {
+      "id": "trie-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A search box holds a vocabulary that grows as users add terms. On every keystroke it must tell whether **any** stored term starts with the text typed so far. Which structure fits?",
+      "options": [
+        "A `HashSet<string>` of the terms, calling `Contains` on the typed text",
+        "KMP, run over all the terms concatenated into one long string",
+        "A trie: walk the typed characters and succeed if the path exists",
+        "A min-heap of the terms, ordered alphabetically"
+      ],
+      "answer": 2,
+      "explanation": "A prefix query is exactly a walk from the trie's root: O(L) for L typed characters, independent of how many terms are stored, and adding a new term is the same walk. A `HashSet` answers only exact matches, so `Contains(\"ca\")` is false even when \"cat\" is stored. KMP (Knuth-Morris-Pratt, a substring search that scans a text once for a pattern) over a concatenation costs time proportional to the whole vocabulary on every keystroke and also matches in the middle of terms. A min-heap ({{heap}}) exposes only its smallest element.",
+      "after": 9
+    },
+    {
+      "id": "trie-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A service keeps a blocklist of a million exact user names. Each request asks only: is this **whole** name on the list? Prefix or wildcard queries are never needed. Which is the best fit?",
+      "options": [
+        "A `HashSet<string>` with `Contains`",
+        "A trie with `Search`, because lookups cost O(L)",
+        "A trie with `StartsWith`, because it can stop early",
+        "A sorted array, scanned linearly from the first letter"
+      ],
+      "answer": 0,
+      "explanation": "For exact membership a `HashSet<string>` is the right tool: one hash of the name (O(L)) and an expected O(1) lookup, with nothing stored beyond the names. A trie's `Search` is also O(L) but buys nothing here and spends 26 references on every node. `StartsWith` would be wrong as well as wasteful: it reports true for a name that is merely a prefix of a blocked one. Reach for a trie only when prefixes matter.",
+      "after": 9,
+      "uses": "hash-tables"
+    },
+    {
+      "id": "trie-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given one text `t` of length 10^6 and one pattern `p`, report whether `p` occurs anywhere **inside** `t`, in O(|t| + |p|) time and O(|p|) extra space. Which approach fits?",
+      "options": [
+        "Insert every suffix of `t` into a trie, then walk `p` from the root",
+        "Insert `p` into a trie and call `StartsWith(t)`",
+        "Insert `t` into a trie and call `StartsWith(p)`",
+        "KMP (or another linear-time substring search) over `t`"
+      ],
+      "answer": 3,
+      "explanation": "Finding a pattern at an arbitrary offset in a single string is substring search. KMP (Knuth-Morris-Pratt) is the standard algorithm for it: it precomputes a table of |p| numbers from the pattern, which is the O(|p|) space, and then scans the text once in O(|t|). A trie indexes keys from their **first** character, so inserting `t` and calling `StartsWith(p)` only detects `p` at position 0. A trie of all suffixes (every ending of `t`) does answer the question but stores O(|t|^2) characters, far beyond the space bound. `StartsWith(t)` on a trie holding `p` asks the reverse question.",
+      "after": 11
+    },
+    {
+      "id": "trie-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A letter grid and a list of 30,000 words are given; report all words that can be traced through adjacent cells. Which approach shares work across the words and abandons a path as soon as no word can continue it?",
+      "options": [
+        "A `HashSet` of the words; DFS every path up to the longest length and test each string",
+        "Trie of the words; a DFS from each cell advances a trie node and stops on a null child",
+        "A separate backtracking DFS over the whole grid for each of the words",
+        "BFS from each cell, because BFS reaches the shortest words before the longer ones"
+      ],
+      "answer": 1,
+      "explanation": "Carrying a trie node through the grid DFS means each step asks 'does any word continue with this letter?' in O(1), so dead paths are cut immediately and all the words are matched in one traversal. A `HashSet` of whole words cannot say whether a partial path is still a prefix of something, so nothing is pruned. One DFS per word works but repeats the grid search 30,000 times. BFS ({{bfs-matrix}}) does not fit because 'cells already used' is a property of each individual path, not of the search as a whole.",
+      "after": 9
+    },
+    {
+      "id": "trie-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given up to 10^5 non-negative 31-bit integers, return the maximum value of `a ^ b` over all pairs, in O(n * 31) time. Which approach fits?",
+      "options": [
+        "Binary trie of the bits, top bit first; for each number walk towards the opposite bit",
+        "Sort the numbers and XOR the smallest with the largest",
+        "Sort the numbers and take the best XOR of two adjacent elements",
+        "Prefix XOR array with a `HashSet`, as used for subarray XOR problems"
+      ],
+      "answer": 0,
+      "explanation": "Store each number as a 31-level path of bits, most significant first. For a number x, walking down and choosing the child with the **opposite** bit whenever it exists secures the highest possible bits of the XOR first, which is optimal because one higher bit outweighs all the lower ones together. Smallest XOR largest is not the maximum: for 4, 5, 6 it gives 2, but 5 ^ 6 = 3. Adjacent elements in sorted order give the **minimum** pairwise XOR. Prefix XOR (a running XOR of the array, the {{prefix-sum}} idea with `^` in place of `+`) answers questions about contiguous subarrays, not about pairs.",
+      "after": 11
+    },
+    {
+      "id": "trie-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A read-only list of 10^6 product names is loaded once. Queries ask how many names start with a prefix `p`, and each should cost about O(|p| log n). Memory is tight: nothing beyond the array of names itself may be stored. Which approach fits?",
+      "options": [
+        "Build a trie with a count in each node and read the count at the end of `p`",
+        "Build a `Dictionary<string, int>` from every prefix of every name to its count",
+        "Sort the array once (ordinal), then binary search for both ends of the range starting with `p`",
+        "Run KMP with `p` over each of the names on every query"
+      ],
+      "answer": 2,
+      "explanation": "In ordinal sorted order (by raw character codes, see {{csharp-strings-sorting}}) all names sharing a prefix sit next to each other, so two binary searches from the {{binary-search}} lesson (the first name >= `p`, and the first name past the prefix range) give the count as a difference of indices, with no extra structure. A counting trie answers in O(|p|) and is the right choice when names are inserted over time, but a node per character with 26 references each is exactly the memory that is not available. A dictionary of all prefixes is larger still. Scanning every name on each query costs O(total characters), far over the time bound.",
+      "after": 11,
+      "uses": "binary-search"
+    },
+    {
+      "id": "trie-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A trie holds `n` words. What does `Search` cost for a key of length `L`?",
+      "options": [
+        "O(L log n)",
+        "O(L), independent of n",
+        "O(n), one comparison per stored word",
+        "O(n * L)"
+      ],
+      "answer": 1,
+      "explanation": "`Search` follows one child pointer per character of the key and then reads `isWord`, so the work is proportional to the key length only. The number of stored words affects how many nodes exist, not how many are visited. O(L log n) is what a {{binary-search|binary search}} over a sorted array of words would cost, and O(n * L) is a linear scan comparing the key against every word.",
+      "after": 10
+    },
+    {
+      "id": "trie-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`n` words totalling `T` characters, over an alphabet of size `A`, are inserted into a trie whose nodes each hold an `A`-slot child array. What is the worst-case space?",
+      "options": [
+        "O(T)",
+        "O(T + A)",
+        "O(n * A)",
+        "O(T * A)"
+      ],
+      "answer": 3,
+      "explanation": "If no two words share a prefix, every inserted character creates its own node, and each node allocates an array of A references whether it has one child or many: O(T * A). O(T) counts the nodes but forgets the array inside each one, which matters once A is large (bytes, Unicode). The number of words n is the wrong measure because a single long word creates many nodes. Dictionary children bring the space back to O(T), at the cost of hashing on every step.",
+      "after": 10
+    },
+    {
+      "id": "trie-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Autocomplete walks the prefix `p` (length `P`) and then runs a DFS below that node to list every stored word that starts with `p`. Which statement about the cost of one query is right?",
+      "options": [
+        "O(P) to reach the node, plus work proportional to the subtree below it",
+        "O(P) in total, since trie operations never depend on the number of words",
+        "O(P log n), a binary search among the n stored words",
+        "O(n * P) always, since every stored word is compared with the prefix"
+      ],
+      "answer": 0,
+      "explanation": "Reaching the prefix node is the usual O(P) walk, but listing the results means visiting every node underneath it (and building each output string), so the cost grows with the amount of output: a one-letter prefix can cover most of the trie. The 'O(L) regardless of word count' rule applies to `Insert`, `Search` and `StartsWith`, not to enumeration. No binary search is involved, and words outside the subtree are never touched. Capping the results or caching the top suggestions in each node is how real systems bound this.",
+      "after": 10
+    },
+    {
+      "id": "trie-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Wildcard search (`.` matches any one letter) is run with a pattern of `L` dots on a trie with `N` nodes. What is the worst-case number of nodes visited?",
+      "options": [
+        "O(L): one node per pattern character",
+        "O(26 * L): 26 children tried once per level",
+        "O(N): every node down to depth L can be visited",
+        "O(L log N): the trie is searched like a balanced tree"
+      ],
+      "answer": 2,
+      "explanation": "A dot forces the DFS into **every** child, and with dots at all positions the branching compounds: level 1 has up to 26 nodes, level 2 up to 26^2, and so on, bounded only by the nodes that actually exist down to depth L. If no stored word has length exactly L, nothing stops the search early and all of them are visited. O(26 * L) is the trap: it assumes the 26 alternatives are tried once per level rather than under each surviving node. O(L) holds only for patterns without dots. O(L log N) borrows the cost of a balanced {{dfs-tree|binary search tree}}, where each step discards half of what is left; a dot discards nothing.",
+      "after": 16
+    },
+    {
+      "id": "trie-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Word Search II on an `R` x `C` grid with `W` words of length at most `L`, using one trie-guided DFS from every cell. What is the tightest worst-case bound on the search phase?",
+      "options": [
+        "O(R * C * L)",
+        "O(R * C * 4 * 3^(L-1))",
+        "O(W * R * C * 4 * 3^(L-1))",
+        "O(R * C * 4^(R * C))"
+      ],
+      "answer": 1,
+      "explanation": "From each of the R * C start cells the DFS has 4 choices for the first move and at most 3 for each later one, because it cannot step back onto the cell it came from. Depth is capped at L, since the trie has no nodes deeper than the longest word. Removing the factor W is the point of the trie: all words share one traversal, so their number affects only the O(total characters) build. O(R * C * L) ignores the branching, and 4^(R * C) ignores the depth cap.",
+      "after": 17
+    },
+    {
+      "id": "trie-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Each trie node stores a `count` that `Insert` increments on every node it passes through. How much does 'how many stored words start with `p`?' cost, for `|p| = P` and `k` matching words?",
+      "options": [
+        "O(P + k): walk the prefix, then visit each match",
+        "O(P * k): each match is walked again from the root",
+        "O(P + size of the subtree below the prefix node)",
+        "O(P): walk the prefix and read one counter"
+      ],
+      "answer": 3,
+      "explanation": "Because every insert already bumped the counter on each node along its path, the node at the end of `p` holds exactly the number of words that pass through it, which is the number that start with `p`. The query is just the O(P) walk plus one read; no DFS is needed. O(P + subtree) is the cost when you count by exploring below the node, which is what the stored counter avoids. The trade-off is one extra `int` per node and slightly more work in `Insert`.",
+      "after": 10
+    },
+    {
+      "id": "trie-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `Insert` for lower-case words in a 26-way array trie.",
+      "code": "void Insert(string word) {\n    var node = root;\n    foreach (char c in word) {\n        int i = [[1]];\n        if (node.next[i] == null) {\n            node.next[i] = new TrieNode();\n        }\n        [[2]];\n    }\n    [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "c",
+            "c - 'a'",
+            "'a' - c"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "node = node.next[i]",
+            "node = root",
+            "node.next[i] = node"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "root.isWord = true",
+            "node.isWord = false",
+            "node.isWord = true"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`c - 'a'` maps 'a'..'z' to 0..25; using `c` itself gives 97 or more and runs off the 26-slot array, and `'a' - c` is zero or negative. After making sure the child exists, the walk must step into it with `node = node.next[i]`; `node.next[i] = node` would make the node its own child. When the loop ends `node` is the node for the whole word, and that is the one to mark: flagging the root would claim that the empty string was inserted.",
+      "after": 7
+    },
+    {
+      "id": "trie-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `Search`, which must return true only if `word` itself was inserted (not merely a prefix of an inserted word).",
+      "code": "bool Search(string word) {\n    var node = root;\n    foreach (char c in word) {\n        node = node.next[c - 'a'];\n        if ([[1]]) return false;\n    }\n    return [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "node.isWord",
+            "node == null",
+            "!node.isWord"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "true",
+            "node != null",
+            "node.isWord"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A `null` child means no stored word continues along this path, so the search fails at once. Testing `isWord` at that point would dereference `null` on a miss and would also reject valid longer words. After the loop the path exists, which only proves that some word **starts with** `word`. Returning `true` (or `node != null`, which is always true by then) turns the method into `StartsWith`; `Search` must return `node.isWord`.",
+      "after": 12
+    },
+    {
+      "id": "trie-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Each `Node` has `Node[] next` and `int count`. Complete the code so that `CountPrefix(p)` returns how many inserted words start with the non-empty prefix `p`.",
+      "code": "void Insert(string word) {\n    var node = root;\n    foreach (char c in word) {\n        int i = c - 'a';\n        node.next[i] ??= new Node();\n        node = node.next[i];\n        [[1]];\n    }\n}\nint CountPrefix(string p) {\n    var node = root;\n    foreach (char c in p) {\n        node = node.next[c - 'a'];\n        if (node == null) return [[2]];\n    }\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "root.count++",
+            "node.count++",
+            "node.count = 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "-1",
+            "1",
+            "0"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "node.count",
+            "node.count + 1",
+            "root.count"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Incrementing `node.count` right after stepping into each child makes a node's counter the number of inserted words whose path goes through it, which is precisely the number of words with that prefix (duplicates included). `node.count = 1` would forget earlier words, and `root.count` would only count insertions. If the walk for `p` hits `null`, no word has that prefix, so the answer is 0. Otherwise the counter at the last node is already the answer: no subtree walk and no adjustment.",
+      "after": 7
+    },
+    {
+      "id": "trie-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Collect(node, sb, res)` appends to `res` every word in the subtree of `node`, treating `sb` as the characters on the path from the root to `node`. Complete `Suggest` so that it returns all stored words starting with `prefix`, or an empty list if there are none.",
+      "code": "List<string> Suggest(string prefix) {\n    var res = new List<string>();\n    var node = root;\n    foreach (char c in prefix) {\n        node = node.next[c - 'a'];\n        if (node == null) return [[1]];\n    }\n    var sb = new StringBuilder([[2]]);\n    Collect(node, sb, res);\n    return res;\n}",
+      "blanks": [
+        {
+          "options": [
+            "null",
+            "res",
+            "new List<string> { prefix }"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "prefix",
+            "prefix.Length",
+            "\"\""
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The walk leaves `node` at the end of the prefix, and `Collect` only appends the characters **below** that node, so the builder must already contain the prefix itself: `new StringBuilder(prefix)`. `new StringBuilder(prefix.Length)` compiles, but that overload sets the initial **capacity** and leaves the text empty, so every suggestion would lose its leading letters; starting from an empty string has the same effect. When the path does not exist there are no matches, and the still-empty `res` is what the contract asks for.",
+      "after": 6
+    },
+    {
+      "id": "trie-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Word Search II: each trie `Node` has `next` and a `word` field holding the full word at its end node (otherwise `null`). `'#'` marks the cells on the current path. Complete the DFS so that every word found is added to `res` exactly once.",
+      "code": "void Dfs(char[][] g, int r, int c, Node node) {\n    if (r < 0 || r >= g.Length) return;\n    if (c < 0 || c >= g[0].Length) return;\n    char ch = g[r][c];\n    if (ch == '#') return;\n    var nxt = node.next[ch - 'a'];\n    if ([[1]]) return;\n    if (nxt.word != null) {\n        res.Add(nxt.word);\n        [[2]];\n    }\n    g[r][c] = '#';\n    Dfs(g, r + 1, c, nxt);\n    Dfs(g, r - 1, c, nxt);\n    Dfs(g, r, c + 1, nxt);\n    Dfs(g, r, c - 1, nxt);\n    [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "node == null",
+            "nxt.word == null",
+            "nxt == null"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "nxt.word = null",
+            "node.word = null",
+            "return"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "g[r][c] = '#'",
+            "g[r][c] = ch",
+            "g[r][c] = 'a'"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`nxt == null` is the prune: no word continues with this letter, so the branch ends for every word at once. Testing `nxt.word == null` instead would stop at every prefix that is not itself a word. After reporting, `nxt.word = null` ensures that a word reachable by several paths is added only once; `return` there would also cut off longer words that extend the one just found (\"abd\" after \"ab\"). Finally the cell must get its original letter back (`g[r][c] = ch`) so that other paths can use it; leaving `'#'` would block the cell for good.",
+      "after": 17
+    },
+    {
+      "id": "trie-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the body of `bool StartsWith(string prefix)` for a 26-way array trie.",
+      "lines": [
+        "var node = root;",
+        "foreach (char c in prefix) {",
+        "    node = node.next[c - 'a'];",
+        "    if (node == null) return false;",
+        "}",
+        "return true;"
+      ],
+      "explanation": "The walk starts at the root and, for each character, first steps to the child and **then** checks whether that child exists. Checking before stepping would test the node from the previous iteration, so a missing child for the last character would go unnoticed and the method would return true. Reaching the end of the loop means the whole path exists, which is all that `StartsWith` requires: there is no `isWord` test.",
+      "after": 12
+    },
+    {
+      "id": "trie-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Collect(TrieNode node, StringBuilder sb)` must add every word in the subtree of `node` to `res` in **alphabetical** order; `sb` holds the path to `node`. Arrange its body.",
+      "lines": [
+        "if (node.isWord) res.Add(sb.ToString());",
+        "for (int i = 0; i < 26; i++) {",
+        "    if (node.next[i] == null) continue;",
+        "    sb.Append((char)('a' + i));",
+        "    Collect(node.next[i], sb);",
+        "    sb.Length--;",
+        "}"
+      ],
+      "explanation": "A word must be emitted **before** its extensions to get alphabetical order (\"car\" before \"cart\"), so the `isWord` check comes ahead of the loop; the children are then visited in index order a..z. Inside the loop the null test has to come first, otherwise a character is appended for a child that does not exist and `Collect` is called on `null`. Append, recurse, then `sb.Length--` is the backtracking sandwich (change, recurse, undo, as in {{backtracking-basic}}): the builder must look the same after the call as it did before.",
+      "after": 6
+    },
+    {
+      "id": "trie-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "This trie keeps a `Dictionary<char, Node> kids` in each node so that it can hold any characters. `node` starts at the root. Arrange the loop of `Insert(string word)` that walks or creates the path (marking the end comes afterwards).",
+      "lines": [
+        "foreach (char c in word) {",
+        "    if (!node.kids.TryGetValue(c, out var nxt)) {",
+        "        nxt = node.kids[c] = new Node();",
+        "    }",
+        "    node = nxt;",
+        "}"
+      ],
+      "explanation": "`TryGetValue` looks the child up once; when it is missing `nxt` is `null`, so a new node is created, stored under `c` and kept in `nxt` in one statement. Stepping with `node = nxt` belongs after the `if` block so that it happens whether the child was found or just created; placed inside the block, the walk would stall on every existing child. An `out var` declared in an `if` condition stays in scope for the rest of the enclosing block, which is what makes this shape work.",
+      "after": 13
+    },
+    {
+      "id": "trie-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should add `word` to a trie that may already contain other words, keeping all of them. Tap the buggy line.",
+      "code": "void Insert(string word) {\n    var node = root;\n    foreach (char c in word) {\n        int i = c - 'a';\n        node.next[i] = new TrieNode();\n        node = node.next[i];\n    }\n    node.isWord = true;\n}",
+      "bugLine": 5,
+      "fix": "        node.next[i] ??= new TrieNode();",
+      "explanation": "The child is replaced unconditionally. Inserting \"car\" and then \"cat\" recreates the c and a nodes, so the old r node, and with it the word \"car\", is no longer reachable. A child must be created only when the slot is empty: `node.next[i] ??= new TrieNode();` or an explicit `if (node.next[i] == null)`. The index computation, the step into the child and the final `isWord` are all correct.",
+      "after": 7
+    },
+    {
+      "id": "trie-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`root` is a trie of dictionary roots. This should return the shortest root that is a prefix of `w`, or `w` itself if there is none. Tap the buggy line.",
+      "code": "string Shorten(TrieNode root, string w) {\n    var node = root;\n    for (int j = 0; j < w.Length; j++) {\n        node = node.next[w[j] - 'a'];\n        if (node == null) break;\n        if (node.isWord) {\n            return w.Substring(0, j);\n        }\n    }\n    return w;\n}",
+      "bugLine": 7,
+      "fix": "            return w.Substring(0, j + 1);",
+      "explanation": "When `node.isWord` is true the root consists of the characters at indices 0..j inclusive, which is `j + 1` characters. The second argument of `Substring` is a **length**, so `Substring(0, j)` drops the root's last letter: with the root \"cat\" and the word \"cattle\" it returns \"ca\". The null check before the `isWord` test is in the right order, and falling out of the loop correctly returns the unchanged word.",
+      "after": 15
+    },
+    {
+      "id": "trie-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`OnlyChild(node)` returns the index (0..25) of `node`'s single child, or -1 if it has no children or more than one. This should return the longest common prefix of all the words in the trie. Tap the buggy line.",
+      "code": "string Lcp(TrieNode root) {\n    var sb = new StringBuilder();\n    var node = root;\n    while (!node.isWord) {\n        int only = OnlyChild(node);\n        if (only == -1) break;\n        sb.Append('a' + only);\n        node = node.next[only];\n    }\n    return sb.ToString();\n}",
+      "bugLine": 7,
+      "fix": "        sb.Append((char)('a' + only));",
+      "explanation": "In C# `'a' + only` is an `int`, so `sb.Append` picks its `int` overload and appends digits: for the letter c the builder receives \"99\" instead of \"c\". Casting back with `(char)('a' + only)` appends the letter. The loop logic is sound: it stops at a word end (a shorter word limits the prefix), at a branching node or at a leaf, and otherwise follows the only child.",
+      "after": 14
+    },
+    {
+      "id": "trie-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Insert` runs `node.next[i] ??= new TrieNode();` and then steps into `node.next[i]`. Select the node class that works with it.",
+      "optionsAreCode": true,
+      "options": [
+        "class TrieNode {\n    public TrieNode[] next;\n    public bool isWord;\n}",
+        "class TrieNode {\n    public TrieNode[] next = new TrieNode[26];\n    public bool isWord;\n}",
+        "class TrieNode {\n    public static TrieNode[] next =\n        new TrieNode[26];\n    public bool isWord;\n}",
+        "class TrieNode {\n    public TrieNode[] next = new TrieNode[26];\n    public bool isWord;\n    public TrieNode() {\n        for (int i = 0; i < 26; i++)\n            next[i] = new TrieNode();\n    }\n}"
+      ],
+      "answer": 1,
+      "explanation": "Each node needs its **own** 26-slot array, allocated when the node is created and holding `null` until a child is really needed. Declaring the field without an initialiser leaves `next` itself `null`, so the first `node.next[i]` throws `NullReferenceException`. A `static` array would be one array shared by every node, and C# does not even allow a static member to be reached through an instance. Creating all 26 children in the constructor recurses without end: each child's constructor creates 26 more, until the stack overflows.",
+      "after": 7
+    },
+    {
+      "id": "trie-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "A trie holds non-empty lower-case words. Select the code that returns true exactly when **some stored word is a prefix of** `s` (for example \"app\" is stored and `s` is \"apple\"; a stored word equal to `s` also counts).",
+      "optionsAreCode": true,
+      "options": [
+        "var node = root;\nforeach (char c in s) {\n    node = node.next[c - 'a'];\n    if (node == null) return false;\n}\nreturn node.isWord;",
+        "var node = root;\nforeach (char c in s) {\n    node = node.next[c - 'a'];\n    if (node == null) return false;\n}\nreturn true;",
+        "var node = root;\nforeach (char c in s) {\n    node = node.next[c - 'a'];\n    if (node == null) return false;\n    if (node.isWord) return true;\n}\nreturn false;",
+        "var node = root;\nforeach (char c in s) {\n    node = node.next[c - 'a'];\n    if (node.isWord) return true;\n    if (node == null) return false;\n}\nreturn false;"
+      ],
+      "answer": 2,
+      "explanation": "The stored word must end somewhere **along** the walk of `s`, so `isWord` is tested at every step and the first hit answers true; running off the trie, or finishing `s` without a hit, means no stored word is a prefix of it. Returning `node.isWord` only at the end is exact-match `Search`: it misses \"app\" inside \"apple\". Returning true at the end is `StartsWith`, the reverse relation (`s` is a prefix of a stored word). Testing `isWord` before the null check throws `NullReferenceException` as soon as a child is missing.",
+      "after": 15
+    },
+    {
+      "id": "trie-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Match` implements a search in which `.` matches any one letter. Select the code for the `.` branch that replaces the comment.",
+      "code": "bool Match(TrieNode node, string w, int i) {\n    if (node == null) return false;\n    if (i == w.Length) return node.isWord;\n    if (w[i] != '.') {\n        var child = node.next[w[i] - 'a'];\n        return Match(child, w, i + 1);\n    }\n    // the '.' branch goes here\n}",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (var kid in node.next) {\n    return Match(kid, w, i + 1);\n}\nreturn false;",
+        "foreach (var kid in node.next) {\n    if (kid != null)\n        return Match(kid, w, i + 1);\n}\nreturn false;",
+        "foreach (var kid in node.next) {\n    if (!Match(kid, w, i + 1)) return false;\n}\nreturn true;",
+        "foreach (var kid in node.next) {\n    if (Match(kid, w, i + 1)) return true;\n}\nreturn false;"
+      ],
+      "answer": 3,
+      "explanation": "A dot succeeds if **any** child can match the rest of the pattern, so every child is tried: return true on the first success and false only after all 26 have failed (a null child fails at once on the first line of `Match`). Returning the first child's result means that only the letter a is ever tried. Skipping nulls but still returning the first real child's result commits to one branch: with \"ax\" and \"by\" stored, the pattern `.y` follows only the a branch and returns false. Requiring every child to match fails as soon as one slot is null.",
+      "after": 16
+    },
+    {
+      "id": "trie-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A trie has had \"app\", \"apple\" and \"apt\" inserted. What do `Search(\"ap\")`, `StartsWith(\"ap\")`, `Search(\"app\")` and `Search(\"appl\")` return, in that order?",
+      "options": [
+        "false, true, true, false",
+        "true, true, true, true",
+        "false, true, true, true",
+        "false, false, true, false"
+      ],
+      "answer": 0,
+      "explanation": "`Search` needs the walk to end on a node flagged `isWord`. The node for \"ap\" exists (it leads on to both p and t) but no word ends there, so `Search(\"ap\")` is false while `StartsWith(\"ap\")` is true. \"app\" was inserted, so its node is flagged even though \"apple\" continues past it. \"appl\" is only a prefix of \"apple\": the node exists but the flag is not set, so `Search` is false.",
+      "after": 5
+    },
+    {
+      "id": "trie-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "A trie holds \"cat\", \"car\" and \"dog\". A wildcard search runs a DFS: a letter follows that one child, while a `.` tries the existing children in order a..z and returns true as soon as one branch matches the whole pattern. For the pattern `.a.`, how many trie nodes does the search enter, counting the root?",
+      "options": [
+        "3",
+        "5",
+        "4",
+        "6"
+      ],
+      "answer": 2,
+      "explanation": "The search enters the root, then for the first dot the c child (c comes before d), then the a child of c, and then for the last dot the children of \"ca\" in order: r comes before t, so the node for \"car\" is entered first. That node is at the end of the pattern and is a word, so the search returns true and every caller returns at once. That makes 4 nodes: root, c, ca, car. The t node and the whole d branch are never entered; 5 or 6 come from carrying on after the first success.",
+      "after": 8
+    },
+    {
+      "id": "trie-q29",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A trie must index file paths that can contain any Unicode character, and most nodes have only one or two children. Which child layout is the sensible choice?",
+      "options": [
+        "`TrieNode[26]` in each node, indexed with `c - 'a'`",
+        "`Dictionary<char, TrieNode>` in each node, holding only the children that exist",
+        "`TrieNode[65536]` in each node, indexed with the `char` value itself",
+        "`List<TrieNode>` in each node, indexed with `c - 'a'`"
+      ],
+      "answer": 1,
+      "explanation": "With a large alphabet and sparse nodes, a dictionary keeps memory proportional to the children that actually exist, at the cost of a hash on every step. A 26-slot array cannot index arbitrary characters: anything outside a..z gives an index out of range. A 65,536-slot array per node works but spends about half a megabyte of references on every node. A `List` indexed with `c - 'a'` has the same range problem as the small array and throws for any index at or beyond its count.",
+      "after": 10
+    },
+    {
+      "id": "trie-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Compared with a `HashSet<string>` holding the same words, which statements about a trie are true? Select all that apply.",
+      "options": [
+        "It can answer 'does any word start with p?' without scanning all the words.",
+        "A pre-order DFS that visits children in index order lists the words in sorted order.",
+        "It always uses less memory, because shared prefixes are stored once.",
+        "It lets a backtracking search drop a path as soon as no word continues it.",
+        "Its exact-match lookup is asymptotically faster for a key of length L."
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "Prefix queries, ordered enumeration and early pruning all come from the same property: a node represents a prefix and everything below it shares that prefix, which a hash set of whole words cannot express. Memory is usually **worse**, not better: each node carries 26 references, which outweighs the sharing unless the prefixes overlap heavily. Exact-match lookup is O(L) for both, since hashing a string reads all L characters; the trie wins on capability, not on exact-lookup speed.",
+      "after": 10
+    },
+    {
+      "id": "trie-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Only the words \"card\" and \"care\" have been inserted into a trie. Which statement about \"car\" is true?",
+      "options": [
+        "`Search(\"car\")` is true, because the walk c, a, r reaches a node",
+        "The path c, a, r exists but `isWord` is off there: a prefix, not a word",
+        "`StartsWith(\"car\")` is false, because \"car\" was never inserted",
+        "The node for \"car\" has `isWord` on, because two words pass through it"
+      ],
+      "answer": 1,
+      "explanation": "Reaching a node only proves that some stored word starts with that path, so `StartsWith(\"car\")` is true. `Insert` sets `isWord` on the **last** node of the word it inserts, and nobody inserted \"car\", so `Search(\"car\")` is false. How many words pass through a node has no effect on its flag."
+    },
+    {
+      "id": "trie-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A letter-by-letter search carries a trie node along. It has spelled \"qz\" so far and finds that the node for \"q\" has no child for `'z'`. What does that tell the search?",
+      "options": [
+        "\"qz\" is not a stored word, but longer words starting with \"qz\" may exist",
+        "No stored word starts with \"qz\", so this path can be abandoned at once",
+        "The word list has to be scanned once to see what could follow \"qz\"",
+        "Only that no stored word of exactly two letters begins with a q"
+      ],
+      "answer": 1,
+      "explanation": "Every stored word that starts with \"qz\" would have to pass through a z child of the q node. A `null` child therefore rules out all of them together, however long, and the search can drop the path without looking further. That early cut is what a set of whole words cannot give: it can say that \"qz\" is not a word, but not that nothing continues from it."
+    },
+    {
+      "id": "trie-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A `HashSet<string>` holds \"tea\", \"ten\" and \"to\". What does `set.Contains(\"te\")` return, and why?",
+      "options": [
+        "true: \"te\" is the beginning of both \"tea\" and \"ten\"",
+        "true, but only after every stored word has been tested",
+        "false: it finds whole stored strings only, and \"te\" was never added",
+        "false: the string \"te\" is shorter than every stored word"
+      ],
+      "answer": 2,
+      "explanation": "A hash set locates a key through a hash computed from the **whole** string, and the hash of \"te\" says nothing about \"tea\". `Contains` therefore answers exact membership only. To learn whether any stored word starts with \"te\" you would have to test every word yourself, and avoiding that scan is the reason a trie exists. Length is not the issue: `Contains(\"to\")` is true."
+    },
+    {
+      "id": "trie-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The words \"car\", \"cat\" and \"do\" are inserted into an empty trie. How many nodes does it have below the root?",
+      "options": [
+        "3",
+        "5",
+        "6",
+        "8"
+      ],
+      "answer": 2,
+      "explanation": "\"car\" needs c, a, r. \"cat\" shares c and a and adds only t. \"do\" shares nothing and adds d and o: 6 nodes. Answering 8 counts every letter of every word and forgets that a shared prefix is stored once; 3 counts words, not nodes."
+    },
+    {
+      "id": "trie-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A trie holds exactly the words \"an\", \"ant\" and \"at\". Which nodes are marked as the end of a stored word?",
+      "options": [
+        "The nodes for \"ant\" and \"at\" only",
+        "The nodes for \"a\", \"an\", \"ant\" and \"at\"",
+        "The nodes for \"an\" and \"at\" only",
+        "The nodes for \"an\", \"ant\" and \"at\""
+      ],
+      "answer": 3,
+      "explanation": "A node is marked exactly when a stored word ends there, wherever it sits in the tree. \"an\" is marked although \"ant\" continues below it, so marking only the bottom nodes would lose a word. The node for \"a\" exists because all three words pass through it, but \"a\" was never inserted, so it stays unmarked: a path existing does not make it a word."
+    },
+    {
+      "id": "trie-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "A node's children are in `TrieNode[] next = new TrieNode[26]`. Which slot of `next` is used for the letter `'d'`?",
+      "options": [
+        "Slot 3",
+        "Slot 4",
+        "Slot 100",
+        "Slot 26"
+      ],
+      "answer": 0,
+      "explanation": "The slot is `'d' - 'a'`, and since `'a'` maps to 0 the letters b, c, d map to 1, 2, 3. Slot 4 counts from 1, which the array does not. 100 is the character code of `'d'` itself: using `c` without subtracting `'a'` runs far off the end of a 26-slot array, whose last slot is 25."
+    },
+    {
+      "id": "trie-c07",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In some trie node, `next[4]` holds a link and the other 25 slots are `null`. What does that tell you?",
+      "options": [
+        "The node itself stands for the letter e",
+        "Exactly four stored words pass through this node",
+        "At least one stored word continues from this node with the letter e",
+        "A stored word ends at this node, because it has only one child"
+      ],
+      "answer": 2,
+      "explanation": "Slot 4 is `'e' - 'a'`, and a link in a slot means some stored word goes on with that letter; the 25 nulls mean no word continues with anything else. A node does not store its own letter: that is implied by which slot of its **parent** points at it, so `next[4]` describes the child. Whether a word ends here is recorded only by `isWord`, and a slot number is not a count."
+    },
+    {
+      "id": "trie-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A trie holds only \"tea\" and \"ten\". What does `Insert(\"te\")` do?",
+      "options": [
+        "It creates two nodes: a second t and e next to the old ones",
+        "It creates one node: a new end node below the node for e",
+        "It creates no node and changes nothing, since the path exists",
+        "It creates no node and sets `isWord` on the existing node for \"te\""
+      ],
+      "answer": 3,
+      "explanation": "Both slots on the way already hold a child, and a node is created only when the slot is `null`, so the walk reuses t and e. After the last character the flag is set on the node the walk stands on. That flag is the only change, and it is what makes \"te\" a word. Skipping it because the path exists would leave `Search(\"te\")` false."
+    },
+    {
+      "id": "trie-c09",
+      "after": 4,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "A buggy `Insert` sets `isWord` on every node it moves into, instead of only once after the last character. After `Insert(\"ten\")` into an empty trie, for which of \"t\", \"te\" and \"ten\" does `Search` return true?",
+      "options": [
+        "For \"ten\" only",
+        "For \"t\" only",
+        "For \"t\", \"te\" and \"ten\"",
+        "For none of the three"
+      ],
+      "answer": 2,
+      "explanation": "The walk moves into the nodes for \"t\", \"te\" and \"ten\", and the bug flags each one, so all three are reported as stored words. Only the last node of an insert may be flagged; that is why the assignment belongs after the loop. The correct version would answer true for \"ten\" only."
+    },
+    {
+      "id": "trie-c10",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A trie holds only \"to\" and \"tea\". What do `StartsWith(\"tea\")`, `Search(\"te\")` and `StartsWith(\"ten\")` return, in that order?",
+      "options": [
+        "true, false, false",
+        "false, false, false",
+        "true, false, true",
+        "true, true, false"
+      ],
+      "answer": 0,
+      "explanation": "`StartsWith` only asks whether the walk finished, so a complete stored word counts as a prefix too: true. `Search(\"te\")` finishes its walk but the flag is off there: false. For \"ten\" the walk reaches the node for \"te\" and then needs the n slot, which is `null`, so it gives up: false. The path existing for \"te\" says nothing about \"ten\"."
+    },
+    {
+      "id": "trie-c11",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A trie holds only \"at\" and \"on\". A wildcard search for the pattern `.n` tries the root's children in the order a, then o. What happens?",
+      "options": [
+        "It returns false: the first child tried, a, has no n below it",
+        "It returns true: the a branch fails, then the o branch matches \"on\"",
+        "It returns true at once: a dot matches any letter, so no child is checked",
+        "It returns false: the string `.n` was never inserted as a word"
+      ],
+      "answer": 1,
+      "explanation": "A dot stands for any one letter, so the search must try every existing child and succeed if any of them can match the rest. Under a there is no n, so that branch fails; under o there is an n that ends a word, so the answer is true. Giving up after the first child is the classic bug. The remaining pattern still has to be matched below the chosen child, so the dot alone proves nothing."
+    },
+    {
+      "id": "trie-c12",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The longest-common-prefix walk runs on a trie holding \"tea\", \"team\" and \"teammate\". No node on the path branches. Where does the walk stop?",
+      "options": [
+        "At \"te\"",
+        "At \"tea\"",
+        "At \"team\"",
+        "At \"teammate\""
+      ],
+      "answer": 1,
+      "explanation": "The loop continues only while the current node is **not** the end of a word. The node for \"tea\" has `isWord` set, so the walk stops there even though exactly one child follows it: the word \"tea\" itself has no further letters, so nothing longer can be a prefix of every word. Following the single-child path to \"teammate\" forgets that test. \"te\" is too short, because all three words continue with a."
+    },
+    {
+      "id": "trie-c13",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A wildcard dictionary holds \"cat\" and \"cot\". What do `Search(\"c.t\")` and `Search(\"c.\")` return, in that order?",
+      "options": [
+        "true, true",
+        "true, false",
+        "false, true",
+        "false, false"
+      ],
+      "answer": 1,
+      "explanation": "For `c.t` the dot tries the children of c: the a branch continues with t and ends on a word, so the result is true. For `c.` the pattern ends on the node for \"ca\" (and then \"co\"); both nodes exist, but neither has `isWord` set, so every branch fails: false. A match counts only when the pattern ends exactly on a stored word, the same rule that separates `Search` from `StartsWith`."
+    },
+    {
+      "id": "trie-c14",
+      "after": 17,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Word Search II runs on the grid with rows `to` and `an`, and the words are \"to\" and \"ton\". Starting at the t, the DFS steps onto the o and adds \"to\" to `res`. What does it do next?",
+      "options": [
+        "It returns, because the path has matched a complete word",
+        "It starts again from the trie root at the o cell to look for other words",
+        "It restores the t cell so that \"ton\" is free to use it again",
+        "It marks the o cell and tries its neighbours, finding \"ton\" via the n below"
+      ],
+      "answer": 3,
+      "explanation": "A hit does not end the search, because a longer word may continue from the same node: \"ton\" extends \"to\". The code clears `nxt.word`, marks the cell with `'#'` and explores the four neighbours with the node for \"to\"; the n below the o leads to the node for \"ton\". Returning at the hit would lose \"ton\". The t cell stays marked, since it is still part of the current path."
+    }
+  ]
+}

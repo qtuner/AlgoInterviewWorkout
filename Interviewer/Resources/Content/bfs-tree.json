@@ -1,0 +1,1048 @@
+{
+  "id": "bfs-tree",
+  "title": "BFS on Tree",
+  "tagline": "Level-order traversal with a queue: visit a tree one depth at a time in O(n) time, holding only the widest level in memory.",
+  "lesson": {
+    "idea": "Breadth-first search (BFS) visits a tree **level by level**: the root, then its children, then their children, and so on. A `Queue<TreeNode>` makes this happen: dequeue a node from the front, enqueue its children at the back. Because the queue is first-in first-out, all nodes of one depth leave before any node of the next depth.\n\nThe queue alone does not tell you where one level ends. The trick is the **level-size snapshot**: at the top of the outer loop the queue holds exactly one complete level, so read `int n = q.Count` and dequeue exactly `n` nodes. Children enqueued during that inner loop belong to the next level and are not touched until the next round.\n\nThe invariant (the fact that is true again every time round the loop): at the start of every outer iteration the queue contains all the nodes of one depth, in left-to-right order, and nothing else. Almost every level problem is this loop plus one line: collect the level, keep its last node (right side view), take a max or an average, link neighbours, or return as soon as a leaf appears (minimum depth).\n\nUnlike the graph version of this walk ({{bfs-graph}}), a tree needs no `visited` set recording which nodes have been seen, because each node is reachable only from its parent. Never enqueue null: guard the root once and check each child before enqueuing it.",
+    "deepDive": [
+      {
+        "title": "Visiting a tree level by level",
+        "blocks": [
+          {
+            "text": "A **level** of a tree is all the nodes at the same distance from the root. The root alone is level 1, its children are level 2, and so on. A node's level number is also called its **depth**. (Some problems number the root 0 instead. Check the example.)"
+          },
+          {
+            "figure": "        5          level 1\n      /   \\\n     9     2       level 2\n    / \\     \\\n   4   7     8     level 3\n      /\n     6             level 4"
+          },
+          {
+            "text": "Many questions are about levels: list the values row by row, give the rightmost node of each row, find the leaf closest to the root. Recursion (depth-first search, DFS, taught in {{dfs-tree}} along with the tree words root, child and leaf) is the wrong shape for these. It dives down one branch and visits 5, 9, 4, 7, 6, 2, 8: it reaches the deepest node, 6, before it has even seen 2.\n\n**Breadth-first search** (BFS) visits in the order 5, then 9 2, then 4 7 8, then 6: every node of one level before any node of the next. It uses no recursion. It uses a loop and a queue."
+          }
+        ]
+      },
+      {
+        "title": "A queue: first in, first out",
+        "blocks": [
+          {
+            "text": "A **queue** is a line of people. You join at the back and leave from the front, so items come out in the order they went in. Compare a stack, where the newest item comes out first."
+          },
+          {
+            "code": "var q = new Queue<int>();\nq.Enqueue(4);          // joins at the back\nq.Enqueue(7);\nq.Enqueue(1);\nint a = q.Peek();      // 4, stays in line\nint b = q.Dequeue();   // 4, removed\nint c = q.Dequeue();   // 7\nint left = q.Count;    // 1"
+          },
+          {
+            "text": "`Enqueue`, `Dequeue`, `Peek` and `Count` are all O(1). `Dequeue` and `Peek` throw `InvalidOperationException` on an empty queue, so loops run on `q.Count > 0`."
+          }
+        ]
+      },
+      {
+        "title": "How a queue produces level order",
+        "blocks": [
+          {
+            "text": "The rule is one sentence: take the node at the front, visit it, and put its children at the back, left child first. Start with only the root in the queue and repeat until the queue is empty."
+          },
+          {
+            "figure": "queue, front on left  take  add at back\n[5]                   5     9, 2\n[9, 2]                9     4, 7\n[2, 4, 7]             2     8\n[4, 7, 8]             4     nothing\n[7, 8]                7     6\n[8, 6]                8     nothing\n[6]                   6     nothing\n\nvisit order: 5 9 2 4 7 8 6"
+          },
+          {
+            "text": "Why this gives levels: a child always joins **behind** everything that is already waiting. Level 3 nodes are only added while a level 2 node is being taken out, so each of them stands behind every level 2 node still in line. First in, first out then guarantees that all of level 2 leaves before any of level 3. The same argument repeats for every level.\n\nPut a stack in place of the queue and the same loop becomes depth-first: the newest child is taken first, so the walk dives. The container decides the order."
+          }
+        ]
+      },
+      {
+        "title": "Where does one level end?",
+        "blocks": [
+          {
+            "text": "Look at the row `[2, 4, 7]` in the trace. The queue holds one node of level 2 and two nodes of level 3, with nothing marking the border. The visit order is right, but the grouping into levels is lost.\n\nThe fix rests on one fact: **at the moment a level is about to start, the queue holds exactly that level and nothing else**. It is true at the beginning, when the queue holds only the root. And if the queue holds exactly one level, then taking those nodes out and adding their children leaves exactly the next level.\n\nSo at that moment, read the size once, `int n = q.Count`, and take out exactly `n` nodes. This is the **level-size snapshot**. Children added in the meantime stand behind those `n` nodes and are left for the next round."
+          },
+          {
+            "figure": "round  queue at start  n  queue at end\n1      [5]             1  [9, 2]\n2      [9, 2]          2  [4, 7, 8]\n3      [4, 7, 8]       3  [6]\n4      [6]             1  []"
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "text": "This version reports the largest value on each level. The structure is the same for every level problem."
+          },
+          {
+            "code": "List<int> LevelMax(TreeNode root) {\n    var res = new List<int>();\n    if (root == null) return res;\n    var q = new Queue<TreeNode>();\n    q.Enqueue(root);\n    while (q.Count > 0) {\n        int n = q.Count;\n        int best = int.MinValue;\n        for (int i = 0; i < n; i++) {\n            TreeNode node = q.Dequeue();\n            best = Math.Max(best, node.val);\n            if (node.left != null) {\n                q.Enqueue(node.left);\n            }\n            if (node.right != null) {\n                q.Enqueue(node.right);\n            }\n        }\n        res.Add(best);\n    }\n    return res;\n}"
+          },
+          {
+            "text": "On the tree above it returns `[5, 9, 8, 6]`."
+          },
+          {
+            "bullets": [
+              "The `null` test on the root and on each child keeps `null` out of the queue, so `node.val` is always safe.",
+              "The outer `while` runs once per level. The inner `for` runs once per node of that level.",
+              "Code before the `for` sets up one level, code inside it sees one node, code after it finishes one level."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Why the snapshot must come first",
+        "blocks": [
+          {
+            "text": "A tempting shortcut is to drop `n` and write the bound as `i < q.Count`. The count is not fixed during the loop: it falls by one at every `Dequeue` and rises with every `Enqueue`, while `i` keeps climbing. The loop then stops at an arbitrary place."
+          },
+          {
+            "figure": "bound i < q.Count, same tree\n\nround  takes     should take\n1      5 9 2     5\n2      4 7       9 2\n3      8         4 7 8\n4      6         6"
+          },
+          {
+            "text": "In round 1 the queue grows as fast as `i` does, so the loop runs straight on into level 2. The result still has four groups, which makes the bug easy to miss on a quick test. Reading `q.Count` into `n` once, before the loop, freezes the size of the level."
+          }
+        ]
+      },
+      {
+        "title": "Three patterns from one changed line",
+        "blocks": [
+          {
+            "text": "**One value per level.** Sum, maximum, average or count: start it before the `for`, update it inside, store it after. `LevelMax` above is this pattern.\n\n**The last node of each level.** Inside the `for`, the node at `i == n - 1` is the rightmost node of its level. Collecting those gives the view of the tree from the right: `[5, 2, 8, 6]`. Following only `right` links from the root gives 5, 2, 8 and misses the 6, which hangs under the left side.\n\n**Stop at the first hit.** BFS meets nodes in order of depth, so the first node with some property is also the shallowest one with it. To find the depth of the nearest leaf, keep a `depth` counter that starts at 1 and goes up after each round, and return it at the first leaf:"
+          },
+          {
+            "figure": "depth 1   take 5      not a leaf\ndepth 2   take 9, 2   not leaves\ndepth 3   take 4      leaf: return 3\n\n7 and 8 are still queued, 6 never was"
+          },
+          {
+            "text": "A leaf has **no** children. Node 2 has one child, so it is not a leaf, even though its left side is `null`. A depth-first walk must look down every branch before it can be sure which leaf is nearest. BFS can stop."
+          }
+        ]
+      },
+      {
+        "title": "Carrying extra data in the queue",
+        "blocks": [
+          {
+            "text": "Sometimes each node needs a companion value: its depth, its column, its position within the level. Put a tuple in the queue."
+          },
+          {
+            "code": "var q = new Queue<(TreeNode node, int d)>();\nq.Enqueue((root, 1));\nvar (node, d) = q.Dequeue();\n// a child is enqueued as (node.left, d + 1)"
+          },
+          {
+            "text": "With the depth travelling next to each node you can even drop the snapshot, but then you find the end of a level by watching `d` change. The snapshot loop is usually the cleaner choice and is the standard form."
+          }
+        ]
+      },
+      {
+        "title": "BFS or DFS?",
+        "blocks": [
+          {
+            "bullets": [
+              "BFS words: level, row, layer, nearest, shallowest, closest to the root, rightmost or leftmost of each row.",
+              "DFS words: height, diameter (the longest path between two nodes), subtree sum, root-to-leaf path. A node's answer is built from its children or its ancestors.",
+              "Either works: visit every node, count nodes, find a value. Pick the one you write fastest."
+            ]
+          },
+          {
+            "text": "Memory differs. BFS holds a level, DFS holds a path. A wide, shallow tree is cheap for DFS and costly for BFS. A deep, thin tree is the reverse, and BFS cannot overflow the call stack (the limited memory that holds unfinished recursive calls).\n\nOn a general graph (things connected in any pattern, not only parent to child; see {{bfs-graph}}) the same queue loop needs a `visited` set, a record of the nodes already queued, because a node can be reached by several routes. In a tree each node is reached only through its parent, so it enters the queue once and no set is needed."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "time                     O(n)\nqueue, widest level w    O(w)\nqueue, perfect tree      O(n)\nqueue, chain             O(1)\nEnqueue, Dequeue, Peek   O(1)"
+          },
+          {
+            "text": "Time is O(n) although the loops are nested: each node is enqueued once and dequeued once, so the inner loop runs n times in total across all rounds. The queue never holds more than one level plus the part of the next level built so far. In a **perfect** tree (every level full) the last level has about n / 2 nodes, which is the worst case. Do not fake the queue with a `List` and `RemoveAt(0)`: that call shifts every item and costs O(n) each time."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The output is grouped by depth: level order, zigzag order (every other level reversed), bottom-up levels.",
+      "You need one value per level: the rightmost node, the largest value, the average, a count.",
+      "You want the **shallowest** node with some property, such as the nearest leaf, and can stop at the first hit.",
+      "Nodes must be related to their neighbours on the same level: linking each node to the node on its right, measuring how wide a level is, testing whether two nodes are cousins (same level, different parents). Inside the `for`, while `i < n - 1` the node's right neighbour is `q.Peek()`.",
+      "The tree may be very deep on one side and recursion depth is a concern."
+    ],
+    "notWhen": [
+      "If the answer depends on root-to-leaf paths (path sum, all paths), use DFS ({{dfs-tree}}) because it carries the path state down the recursion; a BFS queue mixes nodes from different paths.",
+      "If a node's answer is built from its subtrees (height, the longest path between two nodes, whether every node's two sides have similar heights, subtree sums), use postorder DFS, which finishes both children before their parent, because BFS reaches parents before their children.",
+      "If the input is a general graph, use graph BFS with a `visited` set ({{bfs-graph}}) because nodes can be reached by several routes and a cycle would keep the queue from ever draining.",
+      "If only a per-depth value is needed and the tree is wide, consider DFS with a `depth` parameter because it uses an O(h) stack instead of an O(w) queue. Pass an index `d` into the result, 0 for the root: when `d == res.Count` this is the first node seen on that level, so add a new entry; then update `res[d]`. Visiting left before right keeps each level in left-to-right order."
+    ],
+    "template": "List<List<int>> LevelOrder(TreeNode root) {\n    var res = new List<List<int>>();\n    if (root == null) return res;\n    var q = new Queue<TreeNode>();\n    q.Enqueue(root);\n    while (q.Count > 0) {\n        int n = q.Count;\n        var level = new List<int>(n);\n        for (int i = 0; i < n; i++) {\n            TreeNode node = q.Dequeue();\n            level.Add(node.val);\n            if (node.left != null) {\n                q.Enqueue(node.left);\n            }\n            if (node.right != null) {\n                q.Enqueue(node.right);\n            }\n        }\n        res.Add(level);\n    }\n    return res;\n}",
+    "templateNotes": [
+      "`if (root == null) return res;` is the only null guard the root needs; without it `node.val` throws on an empty tree.",
+      "`int n = q.Count` is read **once**, before the inner loop. The loop bound must not be `q.Count` itself, which changes as children are enqueued.",
+      "Enqueue left before right so that every level comes out left to right, and check each child for null before enqueuing it.",
+      "`level.Add(node.val)` is the line you customise: keep only the node at `i == n - 1`, track a max or a sum, or return early.",
+      "`res.Add(level)` runs once per outer iteration, so the number of outer iterations equals the number of levels. For bottom-up output, run the same loop and call `res.Reverse()` once at the end."
+    ],
+    "walkthrough": "Tree: root 3 with left 9 and right 20; 20 has children 15 and 7.\n\nStart: queue = [3]. Round 1: `n` = 1. Dequeue 3, record it, enqueue 9 and 20. Level [3], queue = [9, 20].\n\nRound 2: `n` = 2. Dequeue 9 (no children), then dequeue 20 and enqueue 15 and 7. The loop stops after two nodes even though the queue is not empty. Level [9, 20], queue = [15, 7].\n\nRound 3: `n` = 2. Dequeue 15 and 7; there is nothing to enqueue. Level [15, 7], the queue is empty and the outer loop ends. Result: [[3], [9, 20], [15, 7]].",
+    "time": "O(n)",
+    "space": "O(w)",
+    "complexityWhy": "Every node is enqueued once and dequeued once with O(1) work, so the nested loops still total O(n): the inner loop's iterations across all rounds add up to n. The queue holds at most the rest of one level plus the part of the next level built so far, so space is O(w) for the widest level w. In a perfect tree the last level has about n/2 nodes, so the worst case is O(n); in a chain the queue never holds more than one node.",
+    "pitfalls": [
+      "Using `i < q.Count` as the inner loop bound: the count changes while children are enqueued, so levels run into each other.",
+      "Forgetting the null root guard, or enqueuing null children and dereferencing them after `Dequeue`.",
+      "Minimum depth: returning at the first node that is missing **a** child. A leaf has no children at all, so test both.",
+      "Zigzag: alternating the order in which children are enqueued. That scrambles later levels; keep the queue order fixed and reverse (or index-fill) the output of every other level.",
+      "Level averages: summing in an `int` can overflow, and dividing two integers truncates. Sum in a `long` and divide as `double`.",
+      "Maximum width: position indices double on every level and overflow on deep sparse trees unless they are re-based on each level."
+    ],
+    "csharpTips": [
+      "`Queue<T>` uses `Enqueue`, `Dequeue` and `Peek`. `Dequeue` and `Peek` throw `InvalidOperationException` on an empty queue, so loop on `q.Count > 0`.",
+      "Do not use a `List<T>` as a queue: `RemoveAt(0)` shifts every remaining element and costs O(n) per call.",
+      "A queue of tuples carries extra state per node: `new Queue<(TreeNode node, long idx)>()`, then `var (node, idx) = q.Dequeue();`.",
+      "When the required return type is `IList<IList<int>>`, declare `var res = new List<IList<int>>();`. A `List<List<int>>` does not convert to `IList<IList<int>>`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "bfs-tree-p1",
+      "title": "Minimum depth of a binary tree",
+      "difficulty": "Easy",
+      "prompt": "Return the minimum depth of a binary tree: the number of nodes on the shortest path from the root down to the nearest **leaf**. An empty tree has depth 0. Example: root 1 with left 2 and right 3, where 3 has children 4 and 5. The nearest leaf is 2, so the answer is 2. For a root 1 whose only child is 2 the answer is also 2, because the root is not a leaf.",
+      "insight": "**Key insight:** BFS hands out nodes in order of depth, so the **first leaf** dequeued is a nearest leaf and `depth` at that moment is the answer; return right there and never touch deeper levels. A leaf means both children are null: a node with one child is not a leaf, and the path must continue through that child.\n\nBFS dequeues nodes in order of depth, so the **first leaf** to come out of the queue is a nearest leaf and its level number is the answer. Return right there: deeper levels are never visited. A counter that starts at 1 and goes up after each completed level tracks the current depth. The leaf test must check both children; a node with one child is not a leaf.",
+      "code": "int MinDepth(TreeNode root) {\n    if (root == null) return 0;\n    var q = new Queue<TreeNode>();\n    q.Enqueue(root);\n    int depth = 1;\n    while (q.Count > 0) {\n        int n = q.Count;\n        for (int i = 0; i < n; i++) {\n            TreeNode node = q.Dequeue();\n            if (node.left == null\n                && node.right == null) {\n                return depth;\n            }\n            if (node.left != null) {\n                q.Enqueue(node.left);\n            }\n            if (node.right != null) {\n                q.Enqueue(node.right);\n            }\n        }\n        depth++;\n    }\n    return depth;\n}",
+      "time": "O(n)",
+      "space": "O(w)",
+      "complexityWhy": "In the worst case the nearest leaf is on the last level and each of the n nodes is dequeued once: O(n). With the early exit the work is bounded by the number of nodes on the levels down to the answer. The queue holds about one level at a time, O(w), which is up to n/2 nodes for a perfect tree."
+    },
+    {
+      "id": "bfs-tree-p2",
+      "title": "Right side view",
+      "difficulty": "Medium",
+      "prompt": "Imagine standing to the right of a binary tree. Return the values you can see from top to bottom: the rightmost node of every level. Example: root 1 with left 2 and right 3; 2 has a right child 5. The answer is [1, 3, 5]: node 5 is visible because nothing on its level is further right.",
+      "insight": "**Key insight:** From the right you see exactly one node per level: the **last** one in left-to-right order. The level loop already dequeues each level left to right, so the node at `i == n - 1` is the visible one. Following only right pointers fails when the right subtree is shorter and left-subtree nodes become visible lower down.\n\nThe visible node of a level is simply the **last** node of that level in left-to-right order. Run the level loop and record the node when `i == n - 1`. Following only `right` pointers from the root is wrong: when the right side is shorter, nodes from the left subtree become visible on the deeper levels.",
+      "code": "List<int> RightSideView(TreeNode root) {\n    var res = new List<int>();\n    if (root == null) return res;\n    var q = new Queue<TreeNode>();\n    q.Enqueue(root);\n    while (q.Count > 0) {\n        int n = q.Count;\n        for (int i = 0; i < n; i++) {\n            TreeNode node = q.Dequeue();\n            if (i == n - 1) res.Add(node.val);\n            if (node.left != null) {\n                q.Enqueue(node.left);\n            }\n            if (node.right != null) {\n                q.Enqueue(node.right);\n            }\n        }\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(w)",
+      "complexityWhy": "Each of the n nodes is enqueued and dequeued once, so time is O(n). The queue holds up to the widest level, O(w), which is about n/2 in a perfect tree, while the output has only one entry per level, O(h)."
+    },
+    {
+      "id": "bfs-tree-p3",
+      "title": "Zigzag level order",
+      "difficulty": "Medium",
+      "prompt": "Return the level order of a binary tree with alternating direction: the first level left to right, the second right to left, the third left to right, and so on. Example: root 3 with left 9 and right 20; 9 has a left child 4; 20 has children 15 and 7. The answer is [[3], [20, 9], [4, 15, 7]].",
+      "insight": "**Key insight:** Do not zigzag the traversal, zigzag the **output**. The queue keeps every level left to right as usual; only where each value lands changes. Because `n` is known before the inner loop, write the i-th value at index `i` on left-to-right levels and `n - 1 - i` on the others. Enqueuing children in a different order would break later levels.\n\nLeave the traversal itself unchanged: the queue always holds each level left to right. Only the **output** of a level changes direction. Since the level size `n` is known up front, allocate an array of that size and write the i-th dequeued value at index `i` or at `n - 1 - i`. Changing the order in which children are enqueued instead would corrupt the order of all later levels.",
+      "code": "List<List<int>> Zigzag(TreeNode root) {\n    var res = new List<List<int>>();\n    if (root == null) return res;\n    var q = new Queue<TreeNode>();\n    q.Enqueue(root);\n    bool ltr = true;\n    while (q.Count > 0) {\n        int n = q.Count;\n        var level = new int[n];\n        for (int i = 0; i < n; i++) {\n            TreeNode node = q.Dequeue();\n            int pos = ltr ? i : n - 1 - i;\n            level[pos] = node.val;\n            if (node.left != null) {\n                q.Enqueue(node.left);\n            }\n            if (node.right != null) {\n                q.Enqueue(node.right);\n            }\n        }\n        res.Add(new List<int>(level));\n        ltr = !ltr;\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(w)",
+      "complexityWhy": "Each node is enqueued, dequeued and written into its level's array once, and each array is copied once into a list, so time is O(n). Beyond the output, the queue and one level buffer hold O(w) items. Reversing with `Insert(0, x)` on a list instead would make a level of width w cost O(w^2)."
+    },
+    {
+      "id": "bfs-tree-p4",
+      "title": "Maximum width of a binary tree",
+      "difficulty": "Medium",
+      "prompt": "The width of a level is the distance from its leftmost node to its rightmost node, counting the positions where nodes are missing between them. Return the maximum width over all levels. Example: root 1 with left 3 and right 2; 3 has a left child 5; 2 has a right child 9. The last level reads 5, gap, gap, 9, so the answer is 4.",
+      "insight": "**Key insight:** Number nodes as if the tree were complete: root 0, left child `2 * idx`, right child `2 * idx + 1`. Missing nodes then still consume positions, so a level's width is `last - first + 1` with the gaps counted for free. Subtracting the level's `first` before doubling keeps the numbers small, because every node on the next level shifts by the same amount.\n\nGive every node a position as if no node were missing on its level: the root is 0, and a node at position `p` has its left child at `2p` and its right child at `2p + 1`. The width of a level is then last position minus first position plus 1, and the gaps are counted for free.\n\nThe trace gives every node's position on the example, written as value(position). 5 is the left child of position 0, so 2 * 0 = 0. 9 is the right child of position 1, so 2 * 1 + 1 = 3.\n\nPositions double on every level, so a deep sparse tree overflows any integer type: a chain of right children passes the range of a `long` after about 64 levels. The fix is to subtract the level's first position before doubling, `k = 2 * (idx - first)`. Every node of the next level shifts left by the same amount, so no width changes, and positions stay below twice the level's width.\n\n`q.Peek().idx` reads the first position without removing the node, and `last` ends as the position of the final node dequeued.",
+      "code": "int MaxWidth(TreeNode root) {\n    if (root == null) return 0;\n    var q =\n        new Queue<(TreeNode node, long idx)>();\n    q.Enqueue((root, 0L));\n    long best = 0;\n    while (q.Count > 0) {\n        int n = q.Count;\n        long first = q.Peek().idx;\n        long last = first;\n        for (int i = 0; i < n; i++) {\n            var (node, idx) = q.Dequeue();\n            last = idx;\n            long k = 2 * (idx - first);\n            if (node.left != null) {\n                q.Enqueue((node.left, k));\n            }\n            if (node.right != null) {\n                q.Enqueue((node.right, k + 1));\n            }\n        }\n        best = Math.Max(best, last - first + 1);\n    }\n    return (int)best;\n}",
+      "time": "O(n)",
+      "space": "O(w)",
+      "complexityWhy": "Every node is enqueued and dequeued once with O(1) arithmetic, so time is O(n) for n nodes. The queue stores one (node, index) pair per node of the current level, so space is O(w), where w is the largest number of nodes actually present on a level (not the width being measured).",
+      "trace": "level  value(position)  width\n1      1(0)             1\n2      3(0) 2(1)        1 - 0 + 1 = 2\n3      5(0) 9(3)        3 - 0 + 1 = 4"
+    }
+  ],
+  "questions": [
+    {
+      "id": "bfs-tree-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Return the values of a binary tree grouped by depth, top level first, each group left to right. Which approach fits best?",
+      "options": [
+        "BFS with a queue, taking a snapshot of the queue size for each level",
+        "Inorder DFS, starting a new group whenever the value decreases",
+        "Postorder DFS returning each subtree's height to its parent",
+        "Binary search for the first node of each level"
+      ],
+      "answer": 0,
+      "explanation": "Grouping by depth is the definition of level order. A queue releases nodes in depth order, and reading `q.Count` before each round tells you exactly how many nodes belong to the current level. Inorder and postorder (two depth-first visiting orders, taught in {{dfs-tree}}) visit nodes in an order unrelated to depth, and inorder values falling says nothing about a level boundary. Nothing here is sorted, so {{binary-search|binary search}} has nothing to work with.",
+      "after": 9
+    },
+    {
+      "id": "bfs-tree-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Replace every node's value with the sum of all values in its subtree (itself included). Which approach fits best?",
+      "options": [
+        "Level-order BFS, updating each node as it is dequeued",
+        "Postorder DFS that returns each subtree's sum to its parent",
+        "BFS with a level-size snapshot, carrying each level's total forward",
+        "Preorder DFS passing the running sum of the ancestors down"
+      ],
+      "answer": 1,
+      "explanation": "This is a look-alike: every node is visited, but a node's new value depends on its **subtrees**, so the children must be finished before the parent. Postorder DFS (the depth-first walk of {{dfs-tree}} that finishes both children before their parent) does exactly that by returning each subtree's sum upward. BFS dequeues a parent before its descendants have been seen, so the totals it needs do not exist yet, and level totals mix unrelated subtrees. Passing ancestor sums down computes sums along paths from the root, which is the opposite direction.",
+      "after": 11,
+      "uses": "dfs-tree"
+    },
+    {
+      "id": "bfs-tree-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Each node has an extra `next` field. Make every node's `next` point to the node immediately to its right on the **same level**, or null if it is the last one on that level. Which approach fits best?",
+      "options": [
+        "Inorder DFS, linking each node to the next node visited",
+        "Postorder DFS returning the rightmost node of each subtree",
+        "Level-order BFS, linking each dequeued node to the next in its level",
+        "Binary search on node values to locate each right neighbour"
+      ],
+      "answer": 2,
+      "explanation": "Right neighbours on the same level are exactly the nodes that sit next to each other in a BFS queue. Inside the level loop, each node except the last of its level (`i < n - 1`) is linked to the node now at the front of the queue. Neighbours in inorder (a depth-first visiting order, taught in {{dfs-tree}}) are usually on different levels. A subtree's rightmost node does not identify same-level neighbours that belong to different parents, and node values play no part in the layout.",
+      "after": 9
+    },
+    {
+      "id": "bfs-tree-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A city map is given as `List<int>[] g` (two-way streets, loops possible). Find the fewest streets needed to drive from junction `s` to junction `t`. Which approach fits?",
+      "options": [
+        "Tree-style BFS with a level-size snapshot and no other bookkeeping",
+        "BFS with a `visited` set, marking each junction when it is enqueued",
+        "Recursive DFS returning the first route that reaches `t`",
+        "Postorder DFS returning the shorter of the children's distances"
+      ],
+      "answer": 1,
+      "explanation": "Fewest edges, where every edge counts the same, means BFS, but this is a **graph** (see {{bfs-graph}}): a junction can be reached by several routes and every two-way street leads straight back. Without a `visited` set the queue fills with repeats and never drains. Tree BFS skips that bookkeeping only because each node has a single parent. DFS finds **a** route, not necessarily the shortest, and 'children' are not even well defined in a graph with cycles.",
+      "after": 11,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "bfs-tree-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Return the value of the leftmost node on the **deepest** level of a binary tree. Which approach is correct?",
+      "options": [
+        "Follow `left` pointers from the root until there is no left child",
+        "Inorder DFS, returning the first node visited",
+        "Level-order BFS, remembering the first node of each level",
+        "Postorder DFS, returning the last node visited"
+      ],
+      "answer": 2,
+      "explanation": "The target is defined by its **level**, so process the tree level by level and overwrite the answer with the first node of each level; after the last round it holds the leftmost node of the deepest level. Following `left` pointers fails when the deepest level lies in a right subtree: for root 1 with left 2 and right 3, where 3 has a left child 4, the answer is 4 but the left chain stops at 2. The first inorder node is that same end of the left chain, and the last postorder node is always the root (inorder and postorder are the depth-first visiting orders taught in {{dfs-tree}}).",
+      "after": 9
+    },
+    {
+      "id": "bfs-tree-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Decide whether a binary tree is **complete**: every level is full except possibly the last, and the last level's nodes are packed to the left. Which approach is correct?",
+      "options": [
+        "Postorder DFS checking that subtree heights differ by at most 1 at every node",
+        "BFS checking that the level at depth d holds exactly 2^d nodes, for every level",
+        "Preorder DFS checking that no node has a right child without a left child",
+        "BFS that also enqueues null children and fails if a real node follows a null"
+      ],
+      "answer": 3,
+      "explanation": "In level order a complete tree lists all its nodes with no gap, so once a null position has been dequeued no real node may follow. Enqueuing null children makes the gaps visible. Height differences of at most 1 describe a **balanced** tree, which can still have holes on the left of its last level. Requiring 2^d nodes on every level describes a perfect tree and rejects a legitimately partial last level. The 'no right child without a left' rule is necessary but not sufficient: the gap can lie between the children of two different parents.",
+      "after": 17
+    },
+    {
+      "id": "bfs-tree-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The level-order template has a `for` loop nested inside a `while` loop. For a tree of n nodes and height h, what is its total running time?",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n * h)",
+        "O(n^2)"
+      ],
+      "answer": 0,
+      "explanation": "Count the work per node, not per loop: every node is enqueued exactly once and dequeued exactly once, with O(1) work each time. The inner loop's iterations summed over all rounds equal n, so the total is O(n). O(n * h) and O(n^2) come from multiplying the two loop bounds as if the inner loop ran over the whole tree for every level. Nothing is sorted or halved, so there is no log factor.",
+      "after": 10
+    },
+    {
+      "id": "bfs-tree-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Level order runs on a **perfect** binary tree with n nodes (every level full). What is the peak size of the queue?",
+      "options": [
+        "O(log n)",
+        "O(sqrt(n))",
+        "O(n)",
+        "O(1)"
+      ],
+      "answer": 2,
+      "explanation": "The queue has to hold a whole level at once, and the last level of a perfect tree contains (n + 1) / 2 nodes, about half the tree. So the peak is O(n). O(log n) is the **height**, which bounds a DFS call stack, not a BFS queue; mixing the two up is the common error. O(1) is right only for a chain, where each level has a single node.",
+      "after": 10
+    },
+    {
+      "id": "bfs-tree-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A tree is a chain of n nodes, each with only a left child. Compare the peak auxiliary space of level-order BFS with that of a recursive DFS on this tree.",
+      "options": [
+        "BFS queue O(1), DFS call stack O(n)",
+        "BFS queue O(n), DFS call stack O(1)",
+        "BFS queue O(n), DFS call stack O(n)",
+        "BFS queue O(log n), DFS call stack O(log n)"
+      ],
+      "answer": 0,
+      "explanation": "BFS space follows the **width** of the tree and DFS space follows its **height**. A chain has one node per level, so the queue never holds more than one node, while the recursion goes n frames deep. On a perfect tree the picture flips: the queue reaches about n/2 nodes and the stack only log n. O(log n) for either one applies only to balanced shapes, where the two sides of every node have similar heights.",
+      "after": 10
+    },
+    {
+      "id": "bfs-tree-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A zigzag traversal builds each right-to-left level by calling `level.Insert(0, node.val)` on a `List<int>` for every node of that level. What is the worst-case total time for n nodes?",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n * h), with h the height"
+      ],
+      "answer": 2,
+      "explanation": "`Insert(0, x)` shifts every element already in the list, so building a level of width w this way costs 1 + 2 + ... + w, which is O(w^2). The widest level of a perfect tree has about n/2 nodes and can be a right-to-left level, so the worst case is **O(n^2)**. The traversal itself is O(n); the hidden cost is the shifting, and on that perfect tree n * h is only n log n, so it is not a bound. Appending and calling `Reverse()` once, or writing into an array at index `n - 1 - i`, keeps every level at O(w).",
+      "after": 16
+    },
+    {
+      "id": "bfs-tree-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Minimum depth by BFS returns as soon as it dequeues a leaf. If the answer is `d` (the root is at depth 1), which is the tightest bound on the number of nodes dequeued in a tree of n nodes?",
+      "options": [
+        "O(d): one node is dequeued on each level",
+        "O(min(n, 2^d)): only levels 1 to d are touched",
+        "O(n) always: the early exit does not reduce the work",
+        "O(d^2): each level is one node larger than the last"
+      ],
+      "answer": 1,
+      "explanation": "BFS only ever dequeues nodes on levels 1 to d, and a binary tree has at most 2^d - 1 nodes on those levels (and never more than n in total). So the work is O(min(n, 2^d)), which can be tiny compared with n when a leaf sits near the root of a huge tree. It is not O(d) or O(d^2): levels can double in size, so the shallow part can already be wide. A DFS solution has no such guarantee, because it may dive into a deep branch first.",
+      "after": 14
+    },
+    {
+      "id": "bfs-tree-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "In a **perfect** binary tree every node has a `next` field. Each level's `next` pointers are set by walking the level above through its already-linked `next` pointers, starting from that level's leftmost node, with no queue and no recursion. What are the time and the extra space?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n log n) time, O(1) space",
+        "O(n) time, O(log n) space",
+        "O(n) time, O(1) space"
+      ],
+      "answer": 3,
+      "explanation": "The finished `next` pointers of one level act as a ready-made queue for the level below: walking along them visits each node once, so the total is O(n), and only a couple of pointer variables are needed, which is O(1) extra space. The queue-based BFS is also O(n) time but stores up to n/2 nodes. There is no log n factor in the time because each level is walked exactly once, and no O(log n) stack because nothing recurses.",
+      "after": 17
+    },
+    {
+      "id": "bfs-tree-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the level-order loop so that each pass of the `while` loop processes exactly one level. The root is not null and is already in `q`.",
+      "code": "while (q.Count > 0) {\n    int n = [[1]];\n    var level = new List<int>();\n    for (int i = 0; i < n; i++) {\n        TreeNode node = [[2]];\n        level.Add(node.val);\n        if (node.left != null)\n            q.Enqueue(node.left);\n        if (node.right != null)\n            q.Enqueue(node.right);\n    }\n    res.Add(level);\n}",
+      "blanks": [
+        {
+          "options": [
+            "q.Count - 1",
+            "q.Count",
+            "res.Count + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "q.Peek()",
+            "root",
+            "q.Dequeue()"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "At the top of the `while` loop the queue holds exactly one level, so `int n = q.Count` captures the level size before any children are added. `q.Count - 1` gives 0 for the root level, so nothing is ever dequeued and the loop never ends; `res.Count + 1` is the level number, not its size. Each node must be **removed** with `Dequeue()`: `Peek()` returns the front without removing it, so the same node would be processed again and again and the queue would never drain.",
+      "after": 5
+    },
+    {
+      "id": "bfs-tree-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the loop that appends the largest value of each level to `res`. Node values can be negative.",
+      "code": "while (q.Count > 0) {\n    int n = q.Count;\n    int best = [[1]];\n    for (int i = 0; i < n; i++) {\n        TreeNode node = q.Dequeue();\n        best = [[2]];\n        if (node.left != null)\n            q.Enqueue(node.left);\n        if (node.right != null)\n            q.Enqueue(node.right);\n    }\n    res.Add(best);\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "int.MinValue",
+            "int.MaxValue"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "Math.Max(best, node.val)",
+            "Math.Min(best, node.val)",
+            "node.val"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`best` must start at or below every possible value, so `int.MinValue`; starting at 0 reports 0 for a level whose values are all negative. Each dequeued node then raises it with `Math.Max(best, node.val)`. Because `best` is declared inside the `while` loop it is reset for every level. Assigning `node.val` directly would just keep the last (rightmost) value of the level, and the `int.MaxValue` with `Math.Min` pairing computes the smallest value instead.",
+      "after": 5
+    },
+    {
+      "id": "bfs-tree-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the minimum-depth BFS. `root` is not null and is already in `q`. Depth counts nodes, so a single-node tree has depth 1.",
+      "code": "int depth = 1;\nwhile (q.Count > 0) {\n    int n = q.Count;\n    for (int i = 0; i < n; i++) {\n        TreeNode x = q.Dequeue();\n        bool leaf = x.left == null\n            [[1]] x.right == null;\n        if (leaf) return [[2]];\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n    [[3]];\n}\nreturn depth;",
+      "blanks": [
+        {
+          "options": [
+            "||",
+            "&&",
+            "^"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "depth + 1",
+            "depth - 1",
+            "depth"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "depth++",
+            "depth += n",
+            "depth = n"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A leaf has **both** children missing, so the test is `&&`; with `||` a node with one child would end the search too early, and `^` is true only for one-child nodes. `depth` already equals the level being processed (it starts at 1 for the root), so the first leaf returns `depth` unchanged; `depth + 1` would report 2 for a single-node tree. The counter goes up by exactly one after each complete level, so `depth++` sits after the inner loop; adding `n` would count nodes rather than levels.",
+      "after": 14
+    },
+    {
+      "id": "bfs-tree-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the zigzag loop. The root level is emitted left to right, the next level right to left, and so on. Children are always enqueued left then right.",
+      "code": "bool ltr = true;\nwhile (q.Count > 0) {\n    int n = q.Count;\n    var level = new int[n];\n    for (int i = 0; i < n; i++) {\n        TreeNode x = q.Dequeue();\n        int pos = ltr ? [[1]] : [[2]];\n        level[pos] = x.val;\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n    res.Add(new List<int>(level));\n    [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "n - 1 - i",
+            "i",
+            "n - i"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i",
+            "n - i",
+            "n - 1 - i"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "ltr = false",
+            "ltr = !ltr",
+            "ltr = n % 2 == 0"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The queue always delivers a level left to right, so the i-th dequeued node goes to index `i` on a left-to-right level and to the mirrored index `n - 1 - i` on a right-to-left level (`n - i` is out of range when `i` is 0). Swapping the two would reverse the wrong levels: the second level would come out left to right. After each level the direction must **toggle** with `ltr = !ltr`; setting it to false flips only once, and the size of a level says nothing about whether its depth is odd or even.",
+      "after": 16
+    },
+    {
+      "id": "bfs-tree-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the maximum-width loop. `q` is a `Queue<(TreeNode node, long idx)>` that starts with the root at index 0, and `best` is a `long`. The width of a level is the number of positions from its leftmost node to its rightmost node, counting both ends and any gaps between them.",
+      "code": "while (q.Count > 0) {\n    int n = q.Count;\n    long first = [[1]];\n    long last = first;\n    for (int i = 0; i < n; i++) {\n        var (x, idx) = q.Dequeue();\n        last = idx;\n        long k = idx - first;\n        if (x.left != null)\n            q.Enqueue((x.left, [[2]]));\n        if (x.right != null)\n            q.Enqueue((x.right, 2 * k + 1));\n    }\n    best = Math.Max(best, [[3]]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "q.Peek().idx",
+            "q.Dequeue().idx",
+            "0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "k + 1",
+            "2 * k",
+            "2 * k - 1",
+            "k"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "last - first",
+            "n",
+            "last - first + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`first` is the index of the level's leftmost node, read with `q.Peek().idx` so that the node stays in the queue; `Dequeue()` would remove it before the loop could process it, and assuming 0 is wrong whenever the leftmost node is not at position 0. With positions numbered as in a complete tree (one with no empty position on any level before its last node), the children of position `k` are `2 * k` and `2 * k + 1`. The width includes both ends, `last - first + 1`; `n` counts only the nodes that exist and ignores the gaps between them.",
+      "after": 17
+    },
+    {
+      "id": "bfs-tree-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "At this point `q` holds exactly the nodes of one level, left to right. Arrange the lines that move this level's values into `level` and leave `q` holding the next level, also left to right.",
+      "lines": [
+        "int n = q.Count;",
+        "for (int i = 0; i < n; i++) {",
+        "    var node = q.Dequeue(); level.Add(node.val);",
+        "    if (node.left != null) q.Enqueue(node.left);",
+        "    if (node.right != null) q.Enqueue(node.right);",
+        "}"
+      ],
+      "explanation": "The level size is captured **before** the loop, because `q.Count` changes as soon as children are enqueued. Inside the loop a node is dequeued first (everything else uses it), then its left child is enqueued before its right child so that the next level is also stored left to right. After exactly `n` iterations the current level is gone and the queue contains only the next one.",
+      "after": 5
+    },
+    {
+      "id": "bfs-tree-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the body of `while (q.Count > 0) { ... }` so that `res` receives the **leftmost** value of every level (the left side view). At the top of each pass the queue holds one full level, left to right.",
+      "lines": [
+        "res.Add(q.Peek().val);",
+        "for (int i = q.Count; i > 0; i--) {",
+        "    var node = q.Dequeue();",
+        "    if (node.left != null) q.Enqueue(node.left);",
+        "    if (node.right != null) q.Enqueue(node.right);",
+        "}"
+      ],
+      "explanation": "At the top of each pass the front of the queue **is** the leftmost node of the level, so it is read with `Peek()` before anything is removed. The `for` loop then takes its snapshot of `q.Count` in the initialiser, which is evaluated once, and counts down while dequeuing exactly one level. Children go in left before right so that the next level's leftmost node ends up at the front. Peeking after the loop would look at the next level, and would throw on the empty queue after the last one.",
+      "after": 7
+    },
+    {
+      "id": "bfs-tree-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "The right side view can also be built without a queue. Arrange `Dfs` so that `res` (a `List<int>`) receives the **rightmost** value of each depth when called as `Dfs(root, 0)`.",
+      "lines": [
+        "void Dfs(TreeNode node, int depth) {",
+        "    if (node == null) return;",
+        "    if (depth == res.Count) res.Add(node.val);",
+        "    Dfs(node.right, depth + 1);",
+        "    Dfs(node.left, depth + 1);",
+        "}"
+      ],
+      "explanation": "The null check comes first. `res.Count` is the number of depths already recorded, so `depth == res.Count` is true exactly when this is the **first** node reached at its depth; it must be recorded before recursing, otherwise the deeper calls find the counts out of step and record nothing. Visiting the right child before the left guarantees that the first node reached at each depth is the rightmost one. Swapping the two recursive calls produces the left side view.",
+      "after": 11
+    },
+    {
+      "id": "bfs-tree-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should fill `res` with one list per level (level order). `root` is not null and `res` is an empty `List<List<int>>`. Tap the buggy line.",
+      "code": "var q = new Queue<TreeNode>();\nq.Enqueue(root);\nwhile (q.Count > 0) {\n    var level = new List<int>();\n    for (int i = 0; i < q.Count; i++) {\n        var x = q.Dequeue();\n        level.Add(x.val);\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n    res.Add(level);\n}\nreturn res;",
+      "bugLine": 5,
+      "fix": "    for (int i = q.Count; i > 0; i--) {",
+      "explanation": "The loop bound `i < q.Count` is re-evaluated on every iteration, while the body both removes a node and adds its children, so the loop no longer stops at the end of the level. For a root with two children it dequeues the root, sees a count of 2 and carries on into the next level. The level size must be fixed **before** the loop: either with `int n = q.Count;` on its own line, or as in the fix, in the initialiser, which runs only once. Every other line is the standard template.",
+      "after": 6
+    },
+    {
+      "id": "bfs-tree-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should fill `res` with the exact average of each level as a `double` (for a level holding 1 and 2 the average is 1.5). `root` is not null. Tap the buggy line.",
+      "code": "var res = new List<double>();\nvar q = new Queue<TreeNode>();\nq.Enqueue(root);\nwhile (q.Count > 0) {\n    int n = q.Count;\n    long sum = 0;\n    for (int i = 0; i < n; i++) {\n        var x = q.Dequeue();\n        sum += x.val;\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n    res.Add(sum / n);\n}",
+      "bugLine": 13,
+      "fix": "    res.Add((double)sum / n);",
+      "explanation": "`sum` is a `long` and `n` is an `int`, so `sum / n` is **integer** division: the fraction is discarded before the result is converted to `double`, and a level holding 1 and 2 yields 1 instead of 1.5. Casting one operand first, `(double)sum / n`, forces floating-point division. The `long` on line 6 is deliberate and correct: a wide level of large `int` values would overflow an `int` sum. The snapshot on line 5 is needed both as the loop bound and as the divisor.",
+      "after": 13
+    },
+    {
+      "id": "bfs-tree-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`Node` is a tree node with an extra `next` field, initially null, and `root` is not null. This should set each node's `next` to the node on its right **on the same level**, leaving the last node of every level pointing to null. Tap the buggy line.",
+      "code": "var q = new Queue<Node>();\nq.Enqueue(root);\nwhile (q.Count > 0) {\n    int n = q.Count;\n    for (int i = 0; i < n; i++) {\n        Node x = q.Dequeue();\n        if (q.Count > 0) x.next = q.Peek();\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n}\nreturn root;",
+      "bugLine": 7,
+      "fix": "        if (i < n - 1) x.next = q.Peek();",
+      "explanation": "A non-empty queue does not mean the front node is on the same level: by the time the **last** node of a level is dequeued, the queue already holds the children of the earlier nodes, so `q.Count > 0` links it to the first node of the next level. The level-size snapshot is what marks the boundary: only nodes with `i < n - 1` have a right neighbour, and for those the front of the queue is exactly that neighbour. The last node of each level keeps its null `next`.",
+      "after": 11
+    },
+    {
+      "id": "bfs-tree-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Minimum depth is the number of nodes on the shortest root-to-**leaf** path (0 for an empty tree). BFS is the usual choice, but it can be done recursively. Select the correct recursive version.",
+      "optionsAreCode": true,
+      "options": [
+        "int MinDepth(TreeNode n) {\n    if (n == null) return 0;\n    int l = MinDepth(n.left);\n    int r = MinDepth(n.right);\n    return 1 + Math.Min(l, r);\n}",
+        "int MinDepth(TreeNode n) {\n    if (n == null) return 0;\n    int l = MinDepth(n.left);\n    int r = MinDepth(n.right);\n    if (l == 0 || r == 0) return 1 + l + r;\n    return 1 + Math.Min(l, r);\n}",
+        "int MinDepth(TreeNode n) {\n    if (n == null) return 0;\n    int l = MinDepth(n.left);\n    int r = MinDepth(n.right);\n    if (l == 0 && r == 0) return 1;\n    return 1 + Math.Min(l, r);\n}",
+        "int MinDepth(TreeNode n) {\n    if (n == null) return 0;\n    int l = MinDepth(n.left);\n    int r = MinDepth(n.right);\n    if (n.left == null) return 1 + r;\n    return 1 + Math.Min(l, r);\n}"
+      ],
+      "answer": 1,
+      "explanation": "A missing child is not a leaf, so its 0 must not win the `Math.Min`. The correct version notices when either side is empty and uses `1 + l + r`, which is 1 for a real leaf and 1 plus the existing side for a one-child node; only with two children does it take the minimum. The plain `1 + Math.Min(l, r)` returns 1 for a root with a single child, where the answer is 2. Special-casing only `l == 0 && r == 0` changes nothing for one-child nodes, and handling only a missing **left** child still fails when the right child is the one missing.",
+      "after": 14
+    },
+    {
+      "id": "bfs-tree-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`res` is an empty `List<List<int>>`. Select the DFS that, called as `Dfs(root, 0)`, fills `res` exactly as a level-order BFS would (each level left to right).",
+      "optionsAreCode": true,
+      "options": [
+        "void Dfs(TreeNode n, int d) {\n    if (n == null) return;\n    if (d > res.Count) res.Add(new List<int>());\n    res[d].Add(n.val);\n    Dfs(n.left, d + 1);\n    Dfs(n.right, d + 1);\n}",
+        "void Dfs(TreeNode n, int d) {\n    if (n == null) return;\n    if (d == res.Count) res.Add(new List<int>());\n    res[d].Add(n.val);\n    Dfs(n.right, d + 1);\n    Dfs(n.left, d + 1);\n}",
+        "void Dfs(TreeNode n, int d) {\n    if (n == null) return;\n    if (d == res.Count) res.Add(new List<int>());\n    res[d].Add(n.val);\n    Dfs(n.left, d + 1);\n    Dfs(n.right, d + 1);\n}",
+        "void Dfs(TreeNode n, int d) {\n    if (n == null) return;\n    if (d == res.Count) res.Add(new List<int>());\n    res[d].Add(n.val);\n    Dfs(n.left, ++d);\n    Dfs(n.right, ++d);\n}"
+      ],
+      "answer": 2,
+      "explanation": "A DFS that goes left before right reaches the nodes of any one depth in left-to-right order, so appending each node to `res[d]` reproduces level order; `d == res.Count` creates a level's list the first time that depth is reached. With `d > res.Count` the root gets no list (0 > 0 is false) and `res[0]` throws. Recursing right first fills every level right to left. `++d` changes the local variable, so the left child receives `d + 1` but the right child receives `d + 2`.",
+      "after": 11
+    },
+    {
+      "id": "bfs-tree-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Inside the level loop `for (int i = 0; i < n; i++)`, with `n` snapshotted from `q.Count`, select the body that adds the **rightmost** value of each level to `res`.",
+      "optionsAreCode": true,
+      "options": [
+        "var x = q.Dequeue();\nif (i == n - 1) res.Add(x.val);\nif (x.left != null) q.Enqueue(x.left);\nif (x.right != null) q.Enqueue(x.right);",
+        "var x = q.Dequeue();\nif (i == 0) res.Add(x.val);\nif (x.left != null) q.Enqueue(x.left);\nif (x.right != null) q.Enqueue(x.right);",
+        "var x = q.Dequeue();\nif (i == n - 1) res.Add(x.val);\nif (x.right != null) q.Enqueue(x.right);\nif (x.left != null) q.Enqueue(x.left);",
+        "var x = q.Dequeue();\nif (q.Count == 0) res.Add(x.val);\nif (x.left != null) q.Enqueue(x.left);\nif (x.right != null) q.Enqueue(x.right);"
+      ],
+      "answer": 0,
+      "explanation": "With children enqueued left then right, each level sits in the queue left to right, so its rightmost node is the **last** one dequeued: `i == n - 1`. Testing `i == 0` with the same enqueue order gives the left side view. Keeping `i == n - 1` but enqueuing right before left stores every level right to left, so the last node dequeued is the leftmost one. `q.Count == 0` fails because, when the last node of a level is dequeued, the queue usually already holds children of earlier nodes.",
+      "after": 15
+    },
+    {
+      "id": "bfs-tree-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with left 2 and right 3; 2 has a right child 5; 5 has a left child 7. The queue starts with the root and `res` is empty. What does `res` hold when the loop ends?",
+      "code": "while (q.Count > 0) {\n    int n = q.Count;\n    for (int i = 0; i < n; i++) {\n        var x = q.Dequeue();\n        if (i == n - 1) res.Add(x.val);\n        if (x.left != null) q.Enqueue(x.left);\n        if (x.right != null) q.Enqueue(x.right);\n    }\n}",
+      "options": [
+        "[1, 3]",
+        "[1, 2, 5, 7]",
+        "[1, 3, 5]",
+        "[1, 3, 5, 7]"
+      ],
+      "answer": 3,
+      "explanation": "The code records the last node of every level. The levels are [1], [2, 3], [5] and [7], so the result is **[1, 3, 5, 7]**. [1, 3] is the classic misconception that the right side view just follows `right` pointers: node 3 has no children, but 5 and 7 are the only nodes on their levels and are therefore recorded. [1, 2, 5, 7] takes the first node of each level, and [1, 3, 5] forgets the final level.",
+      "after": 7
+    },
+    {
+      "id": "bfs-tree-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Maximum width gives the root index 0 and gives a node at index `k` children at `2k` (left) and `2k + 1` (right); a level's width is last index - first index + 1. Tree: root 1 with left 3 and right 2; 3 has a left child 5; 2 has a right child 9; 5 has a left child 6; 9 has a left child 7. What is the maximum width?",
+      "options": [
+        "2",
+        "4",
+        "7",
+        "8"
+      ],
+      "answer": 2,
+      "explanation": "Indices by level: the root at 0; then 3 at 0 and 2 at 1 (width 2); then 5 at 0 and 9 at 3 (width 4); then 6 at 0 and 7 at 6, because 7 is the **left** child of index 3. The last level's width is 6 - 0 + 1 = **7**. 2 is the largest number of nodes actually present on a level, which ignores the gaps. 4 stops one level early, and 8 is the full capacity of the last level, which would need node 7 to be a right child at index 7.",
+      "after": 17
+    },
+    {
+      "id": "bfs-tree-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about level-order BFS on a binary tree are true? Select all that apply.",
+      "options": [
+        "Reading `q.Count` before the inner loop is what separates one level from the next",
+        "The queue never holds more than h + 1 nodes, where h is the tree's height",
+        "No `visited` set is needed, because each node can be reached only through its parent",
+        "Minimum depth can return at the first leaf dequeued, because nodes leave the queue in order of depth",
+        "Swapping the queue for a stack still gives level order as long as the size snapshot is kept",
+        "The right side view can also be built by a DFS that visits right children first and keeps the first node seen at each depth"
+      ],
+      "answers": [
+        0,
+        2,
+        3,
+        5
+      ],
+      "explanation": "The snapshot fixes how many nodes belong to the current level before any children are added; without it levels run together. A tree has one route to each node, so nothing can be enqueued twice. Nodes are dequeued in non-decreasing depth, so the first leaf out is a shallowest leaf. A right-first DFS with a depth parameter records the rightmost node of each depth. The queue is bounded by the **width**, not the height: a perfect tree's last level holds about n/2 nodes. A stack hands back the most recently pushed children first, so the n nodes popped are not the current level.",
+      "after": 12
+    },
+    {
+      "id": "bfs-tree-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "For zigzag order, a candidate keeps the plain level loop but, instead of reversing any output, enqueues children right-then-left on every other level. Why does this fail?",
+      "options": [
+        "It works, but only on perfect trees where every level is completely full",
+        "Parents still leave the queue in stored order, so children arrive in blocks such as 6, 7, 4, 5",
+        "Changing the enqueue order makes the `q.Count` snapshot wrong, so neighbouring levels merge",
+        "It gives the right order but costs O(n log n) because of the extra reordering"
+      ],
+      "answer": 1,
+      "explanation": "A FIFO (first in, first out) queue hands out parents in the order they were stored. Take root 1 with children 2 and 3, whose children are 4, 5 and 6, 7. After the right-to-left level 3, 2, the children are produced parent by parent: 3's children first, then 2's. Enqueuing left-then-right gives 6, 7, 4, 5 and right-then-left gives 7, 6, 5, 4; neither is the required 4, 5, 6, 7. This is a perfect tree, so fullness does not rescue the idea, and the level sizes are unaffected. Keep the queue order fixed and reverse (or index-fill) the **output** of alternate levels.",
+      "after": 16
+    },
+    {
+      "id": "bfs-tree-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In a binary tree the root has two children, and those two children have three children between them. A level-by-level BFS has just dequeued the second of the root's children and enqueued its children. What does the queue hold now?",
+      "options": [
+        "The root's two children followed by the three grandchildren",
+        "The three grandchildren, with the newest one at the front",
+        "Only the leftmost grandchild; the others are added later",
+        "The three grandchildren, left to right, and nothing else"
+      ],
+      "answer": 3,
+      "explanation": "Once every node of one level has been dequeued and its children enqueued, the queue holds exactly the next level, in left-to-right order. The root's two children are gone: dequeuing removes them. All three grandchildren are present, because each one was added at the back when its parent left, and a queue keeps arrival order, so the oldest is at the front, not the newest."
+    },
+    {
+      "id": "bfs-tree-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with left child 2 and right child 3; node 2 has a left child 4; node 4 has a left child 5; node 3 has a right child 6. In which order does breadth-first search visit the nodes?",
+      "options": [
+        "1 2 3 4 6 5",
+        "1 2 3 4 5 6",
+        "1 2 4 5 3 6",
+        "5 4 6 2 3 1"
+      ],
+      "answer": 0,
+      "explanation": "The levels are 1, then 2 3, then 4 6, then 5, and BFS finishes each level before starting the next: 1 2 3 4 6 5. Node 6 is on level 3 and node 5 on level 4, so 6 comes first even though 5 is the smaller number and hangs on the left. 1 2 4 5 3 6 is the depth-first order, which dives down the left branch to 5 before it has seen 3."
+    },
+    {
+      "id": "bfs-tree-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `b` and `c` after this code runs?",
+      "code": "var q = new Queue<int>();\nq.Enqueue(3);\nq.Enqueue(8);\nint a = q.Dequeue();\nq.Enqueue(5);\nint b = q.Peek();\nint c = q.Dequeue();",
+      "options": [
+        "b = 8, c = 8",
+        "b = 8, c = 5",
+        "b = 5, c = 5",
+        "b = 3, c = 8"
+      ],
+      "answer": 0,
+      "explanation": "After 3 and 8 join, `Dequeue` removes 3 from the front, so 8 is now first and the 5 that joins next stands behind it. `Peek` returns the front item, 8, **without** removing it, so the following `Dequeue` returns 8 again. `c = 5` would be right only if `Peek` had removed the 8. `b = 5` treats the queue like a stack, where the newest item comes out first."
+    },
+    {
+      "id": "bfs-tree-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The values 4, 9, 6 are added in that order to a `Queue<int>` and, separately, pushed in that order onto a `Stack<int>`. Then one item is removed from each. Which values come out?",
+      "options": [
+        "Queue gives 4, stack gives 6",
+        "Queue gives 6, stack gives 6",
+        "Queue gives 4, stack gives 4",
+        "Queue gives 6, stack gives 4"
+      ],
+      "answer": 0,
+      "explanation": "A queue is first in, first out: items leave from the front in the order they joined, so `Dequeue` returns 4. A stack hands back the newest item, so `Pop` returns 6. Mixing the two up matters for trees: the queue's oldest-first order is what will make nodes come out level by level."
+    },
+    {
+      "id": "bfs-tree-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with left child 2 and right child 3; node 2 has only a right child, 4; node 3 has children 5 and 6. The loop takes the front node and adds its children at the back, left child first. What does the queue hold, front first, right after node 2 has been taken and its child added?",
+      "options": [
+        "[3]",
+        "[3, 4]",
+        "[3, 4, 5, 6]",
+        "[4, 3]"
+      ],
+      "answer": 1,
+      "explanation": "After the root is taken the queue is [2, 3]. Taking 2 leaves [3], and its child 4 joins at the **back**: [3, 4]. Writing [4, 3] puts the newcomer in front, which is what a stack would do and is exactly what would break level order. 5 and 6 are not in the queue yet: they are added only when their parent 3 is taken."
+    },
+    {
+      "id": "bfs-tree-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Suppose the loop adds the **right** child before the left child for every node. Tree: root 1 with left child 2 and right child 3; node 2 has children 4 and 5; node 3 has a left child 6. In which order are the nodes visited?",
+      "options": [
+        "1 2 3 6 5 4",
+        "1 3 2 6 5 4",
+        "1 3 2 4 5 6",
+        "1 2 3 4 5 6"
+      ],
+      "answer": 1,
+      "explanation": "The queue goes [1], then [3, 2], then taking 3 adds 6 and taking 2 adds 5 and 4: [6, 5, 4]. So the visit order is 1 3 2 6 5 4: still one level at a time, but every level right to left. A parent that leaves earlier puts its children in line earlier, so the order of one level decides the order of the next. That is why 6 (child of 3) comes before 5 and 4 (children of 2)."
+    },
+    {
+      "id": "bfs-tree-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with children 2 and 3; node 2 has only a left child, 4; node 3 has children 5 and 6; node 5 has a left child 7. The loop reads `int n = q.Count` at the start of every round. Which values does `n` take, round by round?",
+      "options": [
+        "1, 3, 6, 7",
+        "1, 2, 4, 8",
+        "1, 2, 2, 1",
+        "1, 2, 3, 1"
+      ],
+      "answer": 3,
+      "explanation": "At the start of a round the queue holds exactly one level, so `n` is the size of that level. The levels are [1], [2, 3], [4, 5, 6] and [7], which gives 1, 2, 3, 1. Doubling (1, 2, 4, 8) would be right only if every node had two children. 1, 3, 6, 7 is the running total of nodes seen, but nodes already taken out are no longer in the queue."
+    },
+    {
+      "id": "bfs-tree-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A round starts with the queue holding one whole level: [6, 1, 8]. Node 6 has two children, node 1 has none and node 8 has one. The round reads `n = q.Count` once and takes out exactly `n` nodes. How many nodes does it take out, and how many are in the queue when it ends?",
+      "options": [
+        "It takes out 3 and 6 are left",
+        "It takes out 3 and 3 are left",
+        "It takes out 6 and none are left",
+        "It takes out 2 and 4 are left"
+      ],
+      "answer": 1,
+      "explanation": "`n` is read once, as 3, so the round takes out 6, 1 and 8 and then stops. The three children added in the meantime (two from 6, one from 8) stand behind those nodes and are left for the next round, where they are exactly the next level. Taking out 6 nodes is what happens when the loop keeps going until the queue is empty: the visit order is the same, but the border between the levels is lost."
+    },
+    {
+      "id": "bfs-tree-c09",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The inner loop is written with the bound `i < q.Count` and no snapshot, as shown. Tree: root 1 with children 2 and 3; node 2 has children 4 and 5. `q` starts with the root. Which groups end up in `res`?",
+      "code": "while (q.Count > 0) {\n    var level = new List<int>();\n    for (int i = 0; i < q.Count; i++) {\n        var x = q.Dequeue();\n        level.Add(x.val);\n        if (x.left != null)\n            q.Enqueue(x.left);\n        if (x.right != null)\n            q.Enqueue(x.right);\n    }\n    res.Add(level);\n}",
+      "options": [
+        "[1], [2, 3], [4, 5]",
+        "[1, 2], [3, 4], [5]",
+        "[1, 2, 3, 4, 5]",
+        "[1, 2, 3], [4], [5]"
+      ],
+      "answer": 3,
+      "explanation": "Round 1: taking 1 leaves a count of 2, taking 2 leaves 3, taking 3 leaves 2, and now `i` is 3, so the loop stops with [1, 2, 3]. Round 2 starts with [4, 5]: taking 4 drops the count to 1 while `i` rises to 1, so it stops after one node, and 5 gets a round of its own. The count falls with every `Dequeue` and rises with every `Enqueue`, so it is not the size of the level. [1], [2, 3], [4, 5] is what the snapshot version produces."
+    },
+    {
+      "id": "bfs-tree-c10",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Each queue entry is a tuple `(node, d)`, where `d` is the node's depth. The root is enqueued as `(root, 1)` and every child as its parent's `d` plus 1. Tree: root 1 with left child 2 and right child 3; node 3 has a left child 4. Which tuple is dequeued last?",
+      "options": [
+        "(node 4, 2)",
+        "(node 3, 2)",
+        "(node 4, 3)",
+        "(node 4, 4)"
+      ],
+      "answer": 2,
+      "explanation": "Node 4 is on the deepest level, so it leaves the queue last. Its depth is its parent's depth plus 1: the root has 1, node 3 has 2, so node 4 carries 3. Answering 4 counts the nodes dequeued so far, but `d` is not a counter shared by the whole loop: each entry carries its own value, copied from its parent's entry and raised by one."
+    },
+    {
+      "id": "bfs-tree-c11",
+      "after": 8,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the loop so that every node travels through the queue together with its depth (the root has depth 1).",
+      "code": "var q = new Queue<(TreeNode node, int d)>();\nq.Enqueue((root, 1));\nwhile (q.Count > 0) {\n    var (node, d) = [[1]];\n    if (node.left != null) {\n        q.Enqueue([[2]]);\n    }\n    if (node.right != null) {\n        q.Enqueue((node.right, d + 1));\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "q.Peek()",
+            "q.Count",
+            "q.Dequeue()"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "(node.left, d + 1)",
+            "(node, d + 1)",
+            "(node.left, d)",
+            "node.left"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`q.Dequeue()` removes the front tuple and the `var (node, d)` pattern splits it into its two parts; `q.Peek()` would leave it in place, so the same entry would be read for ever. A child is one level below its parent, so it is enqueued as `(node.left, d + 1)`. Passing `d` unchanged gives a left child the same depth as its parent, `(node, d + 1)` puts the parent back in the queue, and a bare `node.left` is not a tuple, so it does not compile."
+    },
+    {
+      "id": "bfs-tree-c12",
+      "after": 12,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`res` is a `List<List<int>>` and you need the levels bottom-up: for a root 1 with children 2 and 3 the result must be [[2, 3], [1]], each level still left to right. Which change to the standard level-order loop (a queue, a level-size snapshot, left child enqueued before right, each finished `level` list added to `res`) is correct?",
+      "options": [
+        "Enqueue the right child before the left child",
+        "Use a `Stack<TreeNode>` in place of the queue",
+        "Reverse each `level` list before adding it to `res`",
+        "Call `res.Reverse()` once, after the outer loop"
+      ],
+      "answer": 3,
+      "explanation": "The loop already produces every level correctly, only in top-down order, so reversing the list of levels once at the end is all that is needed. Enqueuing right before left, or reversing each `level`, changes the order **inside** the levels (giving [1], [3, 2]) and leaves the levels themselves top-down. With a stack the walk stops being level by level at all."
+    },
+    {
+      "id": "bfs-tree-c13",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with left child 2 and right child 3; node 2 has children 4 and 5; node 3 has only a right child, 6. What is its zigzag level order (first level left to right, second right to left, and so on)?",
+      "options": [
+        "[[1], [3, 2], [6, 5, 4]]",
+        "[[1], [3, 2], [4, 5, 6]]",
+        "[[1], [2, 3], [6, 5, 4]]",
+        "[[1], [3, 2], [6, 4, 5]]"
+      ],
+      "answer": 1,
+      "explanation": "The queue always delivers a level left to right: [1], [2, 3], [4, 5, 6]. Only the output of every second level is mirrored, so the result is [1], then [3, 2], then [4, 5, 6] again left to right. Keeping the third level reversed forgets that the direction flips back. [6, 4, 5] is what you get by changing the order in which children are enqueued: 3's child comes out before 2's children, which is not any level order."
+    },
+    {
+      "id": "bfs-tree-c14",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Positions are numbered as in the maximum-width solution: the root is 0, and a node at position `p` has its left child at `2p` and its right child at `2p + 1`. Tree: root 1 with left child 2 and right child 3; node 2 has only a right child, 4; node 3 has only a right child, 5. What is the width of the third level?",
+      "options": [
+        "2",
+        "4",
+        "3",
+        "1"
+      ],
+      "answer": 2,
+      "explanation": "Node 2 is at position 0 and node 3 at position 1. Node 4 is the right child of position 0, so it sits at 2 * 0 + 1 = 1, and node 5 is the right child of position 1, at 2 * 1 + 1 = 3. The width is last minus first plus 1: 3 - 1 + 1 = 3, which counts the empty position between them. 2 is only the number of nodes present, and 4 would need a node at position 0."
+    }
+  ]
+}

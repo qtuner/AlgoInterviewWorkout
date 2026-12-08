@@ -1,0 +1,1128 @@
+{
+  "id": "heap",
+  "title": "Heap / Priority Queue",
+  "tagline": "Keep the next smallest (or largest) item one O(log n) step away, so top-K, K-way merge and streaming order statistics cost O(n log k) instead of a full sort.",
+  "lesson": {
+    "idea": "A heap is a container built for one job: handing you the smallest item (or the largest) again and again while new items keep arriving. It keeps its items only partly sorted, as a tree packed into an array, and promises one thing: the smallest item is on top, at the **root**. That weak promise is cheap to keep: adding an item (push) and removing the smallest (pop) are O(log n), and looking at the smallest (peek) is O(1). Use it when you only ever need the next item, never the whole order.\n\nIn C# the heap is `PriorityQueue<TElement, TPriority>`, a **min-heap on the priority**: the entry with the smallest priority comes out first. Element and priority are separate. Push is `Enqueue(element, priority)`, which stores both; pop is `Dequeue()`, which hands back only the element. For a max-heap (largest first) negate the priority or pass a reversed comparer.\n\nThe top-K trick is an inversion that people get backwards under pressure: to keep the k **largest** items use a **min**-heap of size k. Its root is the weakest of the current best k, which is exactly the one to evict when something better arrives. Every item costs O(log k), so the whole pass is O(n log k).\n\nYou cannot change the priority of an entry that is already in the queue (the operation textbooks call decrease-key). When an item's priority improves, enqueue a second entry and skip the outdated one when it eventually surfaces (lazy deletion). {{bfs-graph|Dijkstra's shortest-path algorithm}} is written this way in C#, and a min-heap is what drives it. It finds the cheapest route through a network whose links have different costs by always taking the nearest place not yet finished off the heap, and a place's best known distance can improve several times before its turn comes.",
+    "deepDive": [
+      {
+        "title": "The problem a heap solves",
+        "blocks": [
+          {
+            "text": "You have a collection that keeps changing, and again and again you need its **smallest** item (or its largest). Think of a task list where you always want the most urgent task next, while new tasks keep arriving.\n\nThe two obvious structures each fail at one half of the job. A plain list adds in O(1) but must scan everything to find the smallest. A list kept sorted finds the smallest at once but has to shift items to insert a new one. A heap does both reasonably fast."
+          },
+          {
+            "figure": "           add       see min  remove min\nunsorted   O(1)      O(n)     O(n)\nsorted     O(n)      O(1)     O(1)\nheap       O(log n)  O(1)     O(log n)"
+          },
+          {
+            "text": "Two words, one idea: a **priority queue** is the job description (hand me the item with the best priority next). A **heap** is the data structure that does the job. In interviews people use them interchangeably."
+          }
+        ]
+      },
+      {
+        "title": "What a heap looks like",
+        "blocks": [
+          {
+            "text": "A min-heap is a binary tree: every item (a **node**) has at most two **children** directly below it and is their **parent**. The {{dfs-tree}} lesson introduces trees. A min-heap obeys two rules. **Shape**: every level is full, except the last, which fills from the left. **Order**: every parent is less than or equal to both of its children."
+          },
+          {
+            "figure": "        1\n      /   \\\n     3     2\n    / \\   /\n   7   4 5"
+          },
+          {
+            "text": "That is the whole definition. Notice what it does **not** promise: 3 and 2 are in no particular order, and 4 sits below 3 even though it is larger than 2. It is not a {{dfs-tree|binary search tree}}, in which everything to the left of a node is smaller and everything to its right is larger, and you cannot search it. The one guarantee is that the smallest value is at the top (the **root**).\n\nBecause the shape is always packed tight, nobody builds this tree out of node objects. It is stored in a plain array, level by level, and index arithmetic stands in for the pointers:"
+          },
+          {
+            "figure": "index:  0  1  2  3  4  5\nvalue:  1  3  2  7  4  5\n\nparent of i      = (i - 1) / 2\nleft child of i  = 2 * i + 1\nright child of i = 2 * i + 2"
+          },
+          {
+            "text": "A packed tree with n items has about log2(n) levels: 1,000 items is 10 levels, a million is 20. Every heap operation walks one path between the root and the bottom, and that is where O(log n) comes from."
+          }
+        ]
+      },
+      {
+        "title": "How adding and removing work",
+        "blocks": [
+          {
+            "text": "**Add** (C# calls it `Enqueue`): put the new value in the next free slot at the bottom, then **sift up**: while it is smaller than its parent, swap the two. Adding 0 to the heap above:"
+          },
+          {
+            "figure": "index:  0  1  2  3  4  5  6\n       [1, 3, 2, 7, 4, 5, 0]\n0 is new, at index 6\nparent index (6 - 1) / 2 = 2 holds 2\n0 < 2, so swap:\n       [1, 3, 0, 7, 4, 5, 2]\nparent index (2 - 1) / 2 = 0 holds 1\n0 < 1, so swap:\n       [0, 3, 1, 7, 4, 5, 2]\n0 is at the root: stop"
+          },
+          {
+            "text": "**Remove the smallest** (C# `Dequeue`): the answer is the root. Move the last item into the root's slot, then **sift down**: while it is bigger than its smaller child, swap with that smaller child. Removing from the heap we just made:"
+          },
+          {
+            "figure": "       [0, 3, 1, 7, 4, 5, 2]\ntake root 0; last item 2 goes to root:\n       [2, 3, 1, 7, 4, 5]\n2 at index 0, children are 3 and 1\nsmaller child 1 < 2, so swap:\n       [1, 3, 2, 7, 4, 5]\n2 at index 2, its one child is 5\n5 > 2: stop"
+          },
+          {
+            "text": "Always swap with the **smaller** child. Swapping with the larger one would lift a big value above a smaller one and break the order rule.\n\nEach operation makes at most one swap per level, so both cost O(log n). Looking at the smallest (`Peek`) just reads index 0: O(1). Normally the library does this for you, but candidates do report being asked to write a heap without it, so the next section does exactly that."
+          }
+        ]
+      },
+      {
+        "title": "Writing a heap yourself",
+        "blocks": [
+          {
+            "text": "Candidates report being asked to \"implement a priority queue (min-heap) without using any library\". It is the two loops you just traced, on a `List<int>`. Learn it as two small routines: **Push** adds at the end and sifts up, **Pop** saves the root, moves the last item to the root and sifts down."
+          },
+          {
+            "code": "class MinHeap {\n    List<int> a = new List<int>();\n    public int Count => a.Count;\n    public int Peek() => a[0];\n\n    public void Push(int x) {\n        a.Add(x);\n        int i = a.Count - 1;\n        while (i > 0) {\n            int p = (i - 1) / 2;\n            if (a[p] <= a[i]) break;\n            (a[p], a[i]) = (a[i], a[p]);\n            i = p;\n        }\n    }\n\n    public int Pop() {\n        int top = a[0];\n        int last = a[a.Count - 1];\n        a.RemoveAt(a.Count - 1);\n        if (a.Count == 0) return top;\n        a[0] = last;\n        int i = 0;\n        while (true) {\n            int l = 2 * i + 1, r = l + 1, s = i;\n            if (l < a.Count && a[l] < a[s]) s = l;\n            if (r < a.Count && a[r] < a[s]) s = r;\n            if (s == i) break;\n            (a[s], a[i]) = (a[i], a[s]);\n            i = s;\n        }\n        return top;\n    }\n}"
+          },
+          {
+            "figure": "Push 5   [5]\nPush 3   [3, 5]        3 rose past 5\nPush 8   [3, 5, 8]\nPush 1   [1, 3, 8, 5]  1 rose past 5, 3\nPop      returns 1\n         [3, 5, 8]     5 to root, sank"
+          },
+          {
+            "text": "The lines people get wrong. In `Push`, the parent of `i` is `(i - 1) / 2`, and the loop stops at `i > 0` because the root has no parent. In `Pop`, remove the last item **before** checking for an empty list, or a one-item heap puts its only value back. `s` starts as `i` and moves to whichever child is smaller, so one variable handles zero, one or two children, and `s == i` means the item has settled.\n\n`(a[p], a[i]) = (a[i], a[p])` is C#'s tuple swap. `Peek` and `Pop` on an empty heap throw here, as the library's do; say so, or guard with `Count`. For a max-heap flip the three comparisons. To store (element, priority) pairs, keep a list of tuples and compare the priority."
+          }
+        ]
+      },
+      {
+        "title": "The C# type: PriorityQueue",
+        "blocks": [
+          {
+            "text": ".NET's heap is `PriorityQueue<TElement, TPriority>` (.NET 6 and later, in `System.Collections.Generic`). Every entry is a pair. The **element** is the thing you want handed back. The **priority** is the value the heap orders by. The entry with the **smallest priority comes out first**."
+          },
+          {
+            "code": "var pq = new PriorityQueue<string, int>();\npq.Enqueue(\"write tests\", 2);\npq.Enqueue(\"fix outage\", 1);\npq.Enqueue(\"refactor\", 5);\n\nstring top = pq.Peek();    // \"fix outage\"\nstring a = pq.Dequeue();   // \"fix outage\"\nstring b = pq.Dequeue();   // \"write tests\"\nint left = pq.Count;       // 1"
+          },
+          {
+            "text": "When the values themselves are what you order by, pass the value twice: `pq.Enqueue(x, x)`.\n\n`Peek` and `Dequeue` return only the element, and both throw on an empty queue. The `Try` forms return `false` instead of throwing and can also hand you the priority:"
+          },
+          {
+            "code": "if (pq.TryDequeue(out string task,\n                  out int priority)) {\n    // task and priority are both set\n}"
+          },
+          {
+            "bullets": [
+              "`Enqueue(element, priority)`: add an entry, O(log n)",
+              "`Dequeue()`: remove and return the element with the smallest priority, O(log n)",
+              "`Peek()`: return that element without removing it, O(1)",
+              "`Count`: number of entries, O(1)",
+              "`EnqueueDequeue(element, priority)`: add, then remove the smallest, in one step",
+              "`TryPeek` and `TryDequeue`: the safe forms shown above"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Max-heaps and custom ordering",
+        "blocks": [
+          {
+            "text": "A **min-heap** gives you the smallest first, a **max-heap** the largest first. `PriorityQueue` is always a min-heap on the priority, so for a max-heap you flip the priority. There are two ways:"
+          },
+          {
+            "code": "// 1) Negate the priority (small ints only)\nvar maxA = new PriorityQueue<int, int>();\nmaxA.Enqueue(7, -7);\nmaxA.Enqueue(9, -9);\nint big = maxA.Dequeue();     // 9\n\n// 2) Reverse the comparer (always safe)\nvar maxB = new PriorityQueue<int, int>(\n    Comparer<int>.Create(\n        (a, b) => b.CompareTo(a)));\nmaxB.Enqueue(7, 7);\nmaxB.Enqueue(9, 9);\nint big2 = maxB.Dequeue();    // 9"
+          },
+          {
+            "text": "The priority does not have to be the value. To order points by distance, the element is the point and the priority is its distance. To break ties, use a tuple as the priority: tuples compare by their first item, then their second."
+          },
+          {
+            "code": "// By count, ties broken alphabetically\nvar pq = new PriorityQueue<\n    string, (int, string)>();\npq.Enqueue(\"cat\", (3, \"cat\"));\npq.Enqueue(\"ant\", (3, \"ant\"));\npq.Enqueue(\"bee\", (1, \"bee\"));\n// Dequeue order: bee, ant, cat"
+          },
+          {
+            "text": "Entries with **equal** priorities come out in no guaranteed order. It is not first in, first out. If the order among ties matters, put a tie-breaker in the priority as above."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 1: the k best, with a heap of size k",
+        "blocks": [
+          {
+            "text": "Task: find the 3 largest of a million numbers. Sorting all of them works but wastes effort ordering 999,997 numbers you do not care about.\n\nInstead, hold only your current best 3 in a heap. For each new number there is one question: does it beat the **weakest** of my best 3? So the heap has to keep that weakest keeper on top, where you can see it and throw it out. The weakest of the largest is the **smallest**, so you need a min-heap.\n\nThis is the rule everyone gets backwards under pressure. **k largest: min-heap of size k. k smallest: max-heap of size k.** The top of the heap is always the next item to throw away, not the best one."
+          },
+          {
+            "figure": "nums = [5, 1, 8, 3, 9], k = 2\n\nadd 5   heap {5}\nadd 1   heap {1, 5}\nadd 8   heap {1, 5, 8}  over k, remove 1\nadd 3   heap {3, 5, 8}  over k, remove 3\nadd 9   heap {5, 8, 9}  over k, remove 5\n\nleft: {8, 9}    top = 8 = 2nd largest"
+          },
+          {
+            "text": "Each number costs one add and at most one remove on a heap of at most k + 1 entries: O(log k) each, so O(n log k) time and O(k) memory. At the end the heap holds the k largest and its top is the k-th largest. The lesson's template is exactly this loop."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 2: merging k sorted lists",
+        "blocks": [
+          {
+            "text": "You have k sorted lists and want one sorted output. The next output value is always the smallest of the k **front** values. Keep just those fronts in a min-heap: remove the smallest, output it, then add the next value from the list it came from."
+          },
+          {
+            "figure": "lists:  [1, 4, 7]  [2, 5]  [3, 6, 9]\n\nheap {1, 2, 3}   output 1, add 4\nheap {2, 3, 4}   output 2, add 5\nheap {3, 4, 5}   output 3, add 6\nheap {4, 5, 6}   output 4, add 7\n...and so on:    1 2 3 4 5 6 7 9"
+          },
+          {
+            "text": "The element has to remember where the value came from, so it is a pair (which list, position in it), and the priority is the value itself:"
+          },
+          {
+            "code": "List<int> Merge(List<int>[] lists) {\n    var res = new List<int>();\n    var pq =\n        new PriorityQueue<(int, int), int>();\n    for (int i = 0; i < lists.Length; i++) {\n        if (lists[i].Count > 0) {\n            pq.Enqueue((i, 0), lists[i][0]);\n        }\n    }\n    while (pq.Count > 0) {\n        var (src, j) = pq.Dequeue();\n        res.Add(lists[src][j]);\n        if (j + 1 < lists[src].Count) {\n            pq.Enqueue((src, j + 1),\n                lists[src][j + 1]);\n        }\n    }\n    return res;\n}"
+          },
+          {
+            "text": "The heap never holds more than k entries, so with N values in total the cost is O(N log k) time and O(k) extra space."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 3: two heaps for a running median",
+        "blocks": [
+          {
+            "text": "The median is the middle value of the sorted data. Numbers keep arriving and you must report the median at any moment.\n\nSplit the numbers into a lower half and an upper half. You only ever need the **largest of the lower half** and the **smallest of the upper half**, so keep the lower half in a max-heap and the upper half in a min-heap. Keep the halves the same size, or let the lower half hold one extra."
+          },
+          {
+            "figure": "numbers so far: 1 2 3 7 8 9\n\n  lower half       upper half\n  max-heap         min-heap\n  {1, 2, 3}        {7, 8, 9}\n  top = 3          top = 7\n\nmedian = (3 + 7) / 2 = 5"
+          },
+          {
+            "text": "With an odd count the lower half has the extra item and its top **is** the median.\n\nTo add a number: put it in the lower heap, then move the lower heap's top across to the upper heap. You do not have to work out which half the new number belongs in: if it was large, it is the lower heap's top and is the one that moves; if it was small, it stays and pushes the old top across. Either way nothing in the lower half is bigger than anything in the upper half. Then, if the upper heap is now the larger one, move its top back."
+          },
+          {
+            "figure": "add  lower heap  upper heap  median\n 4   {4}         {}          4\n 1   {1}         {4}         2.5\n 7   {1, 4}      {7}         4\n 3   {1, 3}      {4, 7}      3.5\n\nadding 7 in slow motion:\n  into lower     {1, 7}  {4}\n  top 7 across   {1}     {4, 7}\n  upper bigger,\n  4 moves back   {1, 4}  {7}"
+          },
+          {
+            "text": "That is at most five heap operations (three adds, two removes): O(log n) per number, O(1) to read the median."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 4: greedy scheduling, earliest end first",
+        "blocks": [
+          {
+            "text": "Many scheduling problems process events in time order and keep asking one question: of everything in progress, which finishes first? That is a min-heap ordered by finishing time.\n\nThe standard example: each meeting is `[start, end)`. How many rooms are needed so that no two meetings in a room overlap? Sort the meetings by **start**. Keep a min-heap of the end times of the rooms in use. For each meeting, look at the earliest end. If it is at or before this start, that room is free: remove its end time, and the meeting reuses the room. If even the earliest-ending room is still busy, they all are, and a new room is needed. Either way, add this meeting's end."
+          },
+          {
+            "code": "int MinRooms(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    var ends = new PriorityQueue<int, int>();\n    foreach (var m in iv) {\n        if (ends.Count > 0\n            && ends.Peek() <= m[0]) {\n            ends.Dequeue();\n        }\n        ends.Enqueue(m[1], m[1]);\n    }\n    return ends.Count;\n}"
+          },
+          {
+            "figure": "sorted by start; heap of end times\n\nmeeting   earliest end    ends heap\n[0, 30)   new room        {30}\n[5, 10)   30 > 5: new     {10, 30}\n[10, 25)  10 <= 10: reuse {25, 30}\n[15, 20)  25 > 15: new    {20, 25, 30}\n\nrooms = heap size = 3"
+          },
+          {
+            "text": "A removal is always followed by an add, so the heap never shrinks: its final size is the most rooms ever in use at once, which is the answer. `<=` is right because a meeting that ends at 10 frees its room for one that starts at 10.\n\nSorting by start is what makes this correct: every room in the heap then belongs to a meeting that started earlier, so the earliest-ending one is the right room to reuse. Sorted by end instead, it gives wrong answers. The cost is O(n log n): the sort, plus at most two heap operations per meeting."
+          }
+        ]
+      },
+      {
+        "title": "What a heap cannot do",
+        "blocks": [
+          {
+            "bullets": [
+              "Search. Finding an arbitrary value means scanning the array: O(n). The heap only knows its top.",
+              "List its contents in sorted order without emptying it. `UnorderedItems` gives you the raw array order. Sorted output means removing everything, which is O(n log n).",
+              "Change or remove an entry in the middle. The usual workaround is **lazy deletion**: add a new entry with the new priority and leave the old one in. Keep the current priority of each item in an array or dictionary; when an entry reaches the top and its priority no longer matches that record, it is out of date, so skip it. {{bfs-graph|Dijkstra's shortest-path algorithm}} is built this way: a min-heap hands it the nearest unfinished node, and a node whose distance improves is added again.",
+              "Keep ties in arrival order."
+            ]
+          },
+          {
+            "text": "Choosing between the neighbours: if you need everything in order once, **sort**. If you need the smallest or largest again and again while items come and go, use a **heap**. If you must also remove arbitrary items or need both the min and the max, use `SortedSet<T>` (covered in {{csharp-collections}}), which costs O(log n) for all of that but stores no duplicates."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "Enqueue, Dequeue        O(log n)\nPeek, Count             O(1)\nbuild from n items      O(n)\nk best of n items       O(n log k)\nmerge k lists, N items  O(N log k)\nremove all, in order    O(n log n)\nsearch for a value      O(n)"
+          },
+          {
+            "text": "Building a heap from a whole collection in one go (pass a collection of (element, priority) pairs to the constructor) is O(n), not O(n log n): most items sit near the bottom of the tree and only need to move a level or two.\n\nInterviewers often ask why not just sort. The answer is the comparison in the last column: O(n log k) beats O(n log n) when k is much smaller than n, the heap needs only O(k) memory, and it works on a stream you cannot hold in memory all at once."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The k largest, smallest, closest or most frequent items, with k much smaller than n",
+      "The k-th largest of a stream, or any other rank (the median, the 10th smallest) that must stay current as items arrive",
+      "Merging k sorted lists, arrays or streams into one sorted output",
+      "A running median: two heaps split the data into a lower half and an upper half",
+      "Greedy simulations that keep taking the current best: meeting rooms (sort by start time, keep a min-heap of end times, and reuse the room that frees up earliest if it is free by the next start), always running the most urgent waiting task, rebuilding a string so that no two equal letters touch (place the letter with the most copies left), {{bfs-graph|Dijkstra's shortest paths}} (expand the nearest unfinished node)",
+      "Repeatedly combining the two smallest or largest items (smashing the two heaviest stones, as in the worked problem Last stone weight; joining the two shortest ropes when each join costs the sum of the two lengths)"
+    ],
+    "notWhen": [
+      "If you need every element in order, just sort: O(n log n) with better constants, and the heap adds nothing.",
+      "If you need the k-th element once and may reorder the array, use quickselect (partition the array around a pivot as quicksort does, then continue into only the side that holds the k-th position; see {{sorting-algorithms}}) because it averages O(n) time with O(1) space (worst case O(n^2)).",
+      "If the keys are bounded counts (frequencies between 1 and n), use bucket sort by count (an array of lists indexed by count, read from the highest count down; see {{sorting-algorithms}}) because it is O(n) rather than O(n log k).",
+      "If you need the maximum of every sliding window, use a monotonic deque (a double-ended queue of indices kept in decreasing value order, taught in {{mono-stack}}) because it is O(n); a heap needs lazy deletion and costs O(n log n).",
+      "If you must remove or update arbitrary items, use `SortedSet<T>` because it has O(log n) `Remove`, `Min` and `Max`, while `PriorityQueue` has no efficient removal."
+    ],
+    "template": "int[] TopK(int[] nums, int k) {\n    var pq = new PriorityQueue<int, int>();\n    foreach (int x in nums) {\n        pq.Enqueue(x, x);\n        if (pq.Count > k) pq.Dequeue();\n    }\n    var res = new int[pq.Count];\n    for (int i = res.Length - 1; i >= 0; i--) {\n        res[i] = pq.Dequeue();\n    }\n    return res;\n}",
+    "templateNotes": [
+      "`Enqueue(x, x)`: the first argument is what you get back, the second is what orders the heap. Here they happen to be the same value.",
+      "A min-heap for the k **largest**: the root is the smallest survivor, so `Dequeue` evicts exactly the item that no longer belongs.",
+      "Push first, then pop when `Count > k`. The heap never holds more than k + 1 items, which is where O(log k) comes from.",
+      "After the loop `pq.Peek()` is the k-th largest. Dequeuing yields ascending order, so the result is filled from the back to come out descending.",
+      "For the k smallest flip to a max-heap: `Enqueue(x, -x)` or a reversed comparer.",
+      "If k >= n nothing is evicted and the result is simply every item in descending order."
+    ],
+    "walkthrough": "Take nums = [4, 9, 2, 7, 9, 5] and k = 3. Each row of the table is one pass of the loop: the value pushed, the heap right after the push (written smallest first), what `Dequeue` evicts when the size is over k, and the heap that remains.\n\nThe first three pushes only fill the heap.\nFrom 7 onwards every push takes the size to 4, so the minimum is evicted.\nRow 9: the second 9 is a separate entry; duplicates are kept.\nRow 5: the new value is itself the weakest and goes straight back out.\n\nAfter the loop the root, 7, is the 3rd largest. Draining gives 7, then 9, then 9; writing them from the back of `res` produces [9, 9, 7].",
+    "time": "O(n log k)",
+    "space": "O(k)",
+    "complexityWhy": "Each of the n items is pushed once and popped at most once, on a heap that never exceeds k + 1 entries, so every operation is O(log k). The heap is the only extra storage: O(k). When k is close to n this becomes O(n log n) and a sort is simpler; for a single k-th value on an array you may reorder, quickselect (see {{sorting-algorithms}}) averages O(n). Building a heap from all n items in one go (the constructor that takes a collection) is O(n), after which k pops cost O(k log n).",
+    "pitfalls": [
+      "Using a max-heap for the k largest (or a min-heap for the k smallest). The heap must expose the item you want to **evict**, not the one you want to keep.",
+      "Assuming `Dequeue()` or `Peek()` returns the priority. They return the element; use `TryDequeue(out e, out p)` or `TryPeek` when you need the priority.",
+      "Calling `Peek()` or `Dequeue()` on an empty queue: both throw `InvalidOperationException`. Guard with `Count > 0` or use the `Try` forms.",
+      "Relying on insertion order for equal priorities. The queue is not stable; add a sequence number and use a tuple priority such as `(key, seq)`.",
+      "Negating `int.MinValue` to fake a max-heap overflows. Use a reversed comparer when values can be extreme, and write comparers with `CompareTo`, not subtraction.",
+      "Forgetting to skip stale entries after enqueuing a duplicate with a better priority (Dijkstra, lazy deletion)."
+    ],
+    "csharpTips": [
+      "Max-heap on the priority: pass `Comparer<int>.Create((a, b) => b.CompareTo(a))` to the constructor.",
+      "Tuples work as priorities and compare item by item: `PriorityQueue<string, (int, int)>` orders by the first item, then the second.",
+      "`EnqueueDequeue(e, p)` pushes and then pops the minimum in a single sift: ideal for a size-k heap that is already full.",
+      "There is no ordered enumeration: `UnorderedItems` exposes the contents in internal heap order. To read items in order you must dequeue them."
+    ],
+    "walkthroughTrace": "nums = [4, 9, 2, 7, 9, 5], k = 3\n\nx  after push    pop  heap\n4  {4}           -    {4}\n9  {4, 9}        -    {4, 9}\n2  {2, 4, 9}     -    {2, 4, 9}\n7  {2, 4, 7, 9}  2    {4, 7, 9}\n9  {4, 7, 9, 9}  4    {7, 9, 9}\n5  {5, 7, 9, 9}  5    {7, 9, 9}\n\ndrain: 7, 9, 9\nres = [9, 9, 7]"
+  },
+  "problems": [
+    {
+      "id": "heap-p1",
+      "title": "Last stone weight",
+      "difficulty": "Easy",
+      "prompt": "You have a pile of stones with positive weights. Repeatedly take the two heaviest and smash them together: if they are equal both vanish, otherwise the lighter vanishes and the heavier loses that much weight and goes back on the pile. Return the weight of the last stone, or 0 if none is left. Example: [2, 7, 4, 1, 8, 1] gives 1.",
+      "insight": "**Key insight:** Each smash needs the two heaviest stones of a pile that changes every round, which is exactly what a max-heap hands out. `PriorityQueue` is a min-heap, so each stone is enqueued with priority `-s`; after a smash the leftover `a - b` goes back with priority `b - a`, and the pile shrinks by at least one each round.\n\nEach round needs the two **largest** items of a set that changes every round, which is a max-heap workload. `PriorityQueue` is a min-heap, so store each weight with priority `-weight`. The first `Dequeue` is the heaviest, the second the next heaviest, so `a - b` is never negative, and the leftover goes back with priority `-(a - b)`, written `b - a`. `Peek` on the last line returns the element, which is the true weight, not the negated priority.\n\nEach row of the trace is one round: the pile before it (heaviest first), the two stones dequeued as `a` and `b`, and what is enqueued again.",
+      "code": "int LastStoneWeight(int[] stones) {\n    var pq = new PriorityQueue<int, int>();\n    foreach (int s in stones) pq.Enqueue(s, -s);\n    while (pq.Count > 1) {\n        int a = pq.Dequeue();\n        int b = pq.Dequeue();\n        if (a != b) pq.Enqueue(a - b, b - a);\n    }\n    return pq.Count == 0 ? 0 : pq.Peek();\n}",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of stones. Loading the heap is n pushes at O(log n) each. Every round removes at least one stone for good, so there are at most n - 1 rounds, each doing two pops and at most one push on a heap of at most n items: O(n log n) overall. The heap holds every stone, so the space is O(n).",
+      "trace": "stones = [2, 7, 4, 1, 8, 1]\n\npile         a  b  goes back\n8 7 4 2 1 1  8  7  1\n4 2 1 1 1    4  2  2\n2 1 1 1      2  1  1\n1 1 1        1  1  nothing\n1\n\none stone left: return 1"
+    },
+    {
+      "id": "heap-p2",
+      "title": "Top K frequent elements",
+      "difficulty": "Medium",
+      "prompt": "Given an integer array and a number k, return the k values that occur most often. Example: nums = [1, 1, 1, 2, 2, 3] and k = 2 gives [1, 2]. Assume the answer is unique.",
+      "insight": "**Key insight:** Count first, then it is top-K over the distinct values keyed on count: a min-heap of size `k` whose root is the least frequent survivor, so pushing each `(value, count)` and popping when `pq.Count > k` keeps exactly the k most frequent. The element is the value and the priority its count; draining gives least-first, so `res` is filled from the back.\n\nTwo stages. A `Dictionary` turns the array into (value, count) pairs; `GetValueOrDefault(x)` returns 0 the first time a value is seen, so no `ContainsKey` check is needed. Then it is top-K over the **distinct** values, keyed on count: a min-heap of size k whose root is the least frequent of the current best k. The element is the value and the priority is its count; mixing the two up is the usual slip. Draining the heap gives increasing frequency, so the result is filled from the back.\n\nThe trace shows the heap after each distinct value is pushed, written as value(count) with the root first, and what the size check then evicts.",
+      "code": "int[] TopKFrequent(int[] nums, int k) {\n    var freq = new Dictionary<int, int>();\n    foreach (int x in nums) {\n        freq[x] = freq.GetValueOrDefault(x) + 1;\n    }\n    var pq = new PriorityQueue<int, int>();\n    foreach (var kv in freq) {\n        pq.Enqueue(kv.Key, kv.Value);\n        if (pq.Count > k) pq.Dequeue();\n    }\n    var res = new int[pq.Count];\n    for (int i = res.Length - 1; i >= 0; i--) {\n        res[i] = pq.Dequeue();\n    }\n    return res;\n}",
+      "time": "O(n + m log k)",
+      "space": "O(m)",
+      "complexityWhy": "n is the array length and m the number of distinct values. Counting is n dictionary updates at O(1) expected each. Only the m distinct keys pass through the heap, which never exceeds k + 1 entries, so the heap stage is O(m log k). The dictionary holds m entries and the heap k, so the space is O(m). Because counts lie between 1 and n, bucketing by count (an array of lists indexed by count, read from the highest count down; see {{sorting-algorithms}}) would bring the second stage down to O(n).",
+      "trace": "nums = [1, 1, 1, 2, 2, 3], k = 2\nheap shown as value(count)\n\nkey  count  heap after push  pop\n1    3      1(3)             -\n2    2      2(2) 1(3)        -\n3    1      3(1) 2(2) 1(3)   3(1)\n\nleft: 2(2) 1(3)\nres = [1, 2]"
+    },
+    {
+      "id": "heap-p3",
+      "title": "Merge k sorted linked lists",
+      "difficulty": "Hard",
+      "prompt": "You are given an array of k linked lists, each sorted ascending (some may be empty). Splice them into a single sorted list and return its head. Example: [1, 4, 5], [1, 3, 4] and [2, 6] give 1, 1, 2, 3, 4, 4, 5, 6.",
+      "insight": "**Key insight:** At any moment the next output node is the smallest of the k current heads, so the heap holds just one node per list, keyed on `val`. Pop the smallest, append it to `tail`, and push only its `next`, the one node that newly became a candidate; the heap never exceeds k entries, so each of the n nodes costs O(log k).\n\nAt any moment the next output node is the smallest of the k current heads, so keep just those heads in a min-heap keyed on `val`. Pop the smallest, append it, and push its successor: the only node that has newly become a candidate. The heap never holds more than one node per list. A dummy head (a placeholder node in front of the real list, from {{linked-list}}) removes the special case for the first node, and `ListNode` does not need to be comparable because the priority is the `int` value.\n\nEach row of the trace is one pass of the loop: the heap (the `val` of each list's current head), the value popped, and the successor pushed in its place.",
+      "code": "ListNode MergeKLists(ListNode[] lists) {\n    var pq = new PriorityQueue<ListNode, int>();\n    foreach (var h in lists) {\n        if (h != null) pq.Enqueue(h, h.val);\n    }\n    var dummy = new ListNode();\n    var tail = dummy;\n    while (pq.Count > 0) {\n        var node = pq.Dequeue();\n        tail.next = node;\n        tail = node;\n        if (node.next != null) {\n            pq.Enqueue(node.next, node.next.val);\n        }\n    }\n    return dummy.next;\n}",
+      "time": "O(N log k)",
+      "space": "O(k)",
+      "complexityWhy": "N is the total number of nodes and k the number of lists. Every node is enqueued once and dequeued once, and the heap holds at most k nodes, so each operation is O(log k): O(N log k) in total. The heap is the only extra storage, O(k); the nodes themselves are relinked, not copied. Scanning the k heads linearly instead would cost O(N k).",
+      "trace": "lists: 1-4-5, 1-3-4, 2-6\nheap shows the val of each head\n\nheap       pop  push\n{1, 1, 2}  1    4\n{1, 2, 4}  1    3\n{2, 3, 4}  2    6\n{3, 4, 6}  3    4\n{4, 4, 6}  4    5\n{4, 5, 6}  4    -\n{5, 6}     5    -\n{6}        6    -\n\noutput: 1 1 2 3 4 4 5 6"
+    },
+    {
+      "id": "heap-p4",
+      "title": "Median of a data stream",
+      "difficulty": "Hard",
+      "prompt": "Design a class that accepts integers one at a time and can report the median of everything seen so far (the middle value, or the average of the two middle values when the count is even). Example: after adding 5 and 2 the median is 3.5; after also adding 9 it is 5. `FindMedian` is only called after at least one `AddNum`.",
+      "insight": "**Key insight:** Keep the smaller half in a max-heap `lo` and the larger half in a min-heap `hi`, so the median is always at the two tops. Every `AddNum` pushes through `lo`, moves `lo`'s maximum to `hi`, and moves one value back if `hi` grows larger, which keeps every value of `lo` <= every value of `hi` and `lo` at most one bigger, so `FindMedian` is a peek.\n\nSplit the data into two halves that each expose their boundary: `lo` is a max-heap of the smaller half, `hi` a min-heap of the larger half. The median is then at the tops. Two invariants, facts that must hold again after every `AddNum`: everything in `lo` is <= everything in `hi`, and `lo` has the same size as `hi` or one more. Routing each new value through `lo` and passing `lo`'s maximum up to `hi` secures the first; moving one item back when `hi` becomes larger secures the second. `lo` is a max-heap only through negated priorities, which assumes values are not `int.MinValue`.\n\nThe trace shows `lo`, `hi` and the median after each `AddNum` on the example, then `AddNum(9)` one line at a time: 9 enters `lo`, leaves at once as its maximum and moves to `hi`; `hi` is then the larger heap, so its minimum 5 moves back.\n\n`FindMedian` halves each top before adding (`/ 2.0` also forces floating-point division): adding two large `int` values first could overflow.",
+      "code": "class MedianFinder {\n    PriorityQueue<int, int> lo = new();\n    PriorityQueue<int, int> hi = new();\n\n    public void AddNum(int x) {\n        lo.Enqueue(x, -x);\n        int top = lo.Dequeue();\n        hi.Enqueue(top, top);\n        if (hi.Count > lo.Count) {\n            int m = hi.Dequeue();\n            lo.Enqueue(m, -m);\n        }\n    }\n\n    public double FindMedian() {\n        if (lo.Count > hi.Count) return lo.Peek();\n        return lo.Peek() / 2.0 + hi.Peek() / 2.0;\n    }\n}",
+      "time": "O(log n) per add, O(1) per median",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of values added so far. `AddNum` performs at most three pushes and two pops on heaps of at most n items, so it is O(log n). `FindMedian` only peeks, which is O(1). Every value is stored in one of the two heaps, so the space is O(n). Sorting on every query would cost O(n log n) per median instead.",
+      "trace": "add  lo      hi   median\n5    {5}     {}   5\n2    {2}     {5}  3.5\n9    {2, 5}  {9}  5\n\nAddNum(9), line by line:\nstep     lo      hi\ninto lo  {2, 9}  {5}\n9 to hi  {2}     {5, 9}\n5 back   {2, 5}  {9}"
+    }
+  ],
+  "questions": [
+    {
+      "id": "heap-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A leaderboard service receives scores one at a time, millions in total. After every arrival it must report the 10th-highest score seen so far. Which structure fits best?",
+      "options": [
+        "Max-heap holding every score so far",
+        "Min-heap capped at 10 entries",
+        "Sorted list, re-sorted after each arrival",
+        "Monotonic deque of the last 10 scores"
+      ],
+      "answer": 1,
+      "explanation": "A min-heap of size 10 keeps exactly the ten best scores, and its root is the weakest of them, which is the 10th-highest: O(log 10) per arrival and O(1) to report. A max-heap of everything puts the best score on top, so reaching the 10th means popping ten items and pushing them back, and it stores every score. Re-sorting costs O(n log n) per arrival. A monotonic deque (a double-ended queue kept in decreasing order, taught in {{mono-stack}}) answers the largest value among the most recent items, not the 10th-highest of the whole history.",
+      "after": 7
+    },
+    {
+      "id": "heap-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given an array of `n` sensor readings (`n` up to 10^6) and a window size `k`, output the maximum of every window of `k` consecutive readings. The reviewer asks for O(n) total time. Which approach?",
+      "options": [
+        "Max-heap of (value, index) with lazy deletion",
+        "Size-k min-heap rebuilt for each window",
+        "Monotonic decreasing deque of indices",
+        "Two heaps balanced around the median"
+      ],
+      "answer": 2,
+      "explanation": "The window slides one step at a time, so a deque (double-ended queue) that keeps indices in decreasing value order gives every index one push and at most one pop: O(n) total. {{mono-stack}} teaches this window-maximum deque. A max-heap with lazy deletion is a correct solution but costs O(n log n), which misses the stated bound, and it can carry stale entries for a long time. Rebuilding a heap per window is O(n k). Two heaps solve running medians, not maxima.",
+      "after": 13,
+      "uses": "mono-stack"
+    },
+    {
+      "id": "heap-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You have an unsorted `int[]` of 10^7 values already in memory and need its median exactly once. You may reorder the array and want the best expected running time. Which approach?",
+      "options": [
+        "Quickselect on the middle index",
+        "Two heaps, feeding in every value",
+        "Min-heap capped at n / 2 entries",
+        "Sort, then read the middle index"
+      ],
+      "answer": 0,
+      "explanation": "A single k-th smallest value (here the middle one) on an array you may reorder is a job for quickselect: partition around a pivot as quicksort does, then continue into only the side that holds the wanted index ({{sorting-algorithms}}). That is average O(n) time and O(1) extra space. Two heaps are for a median that must stay current as values arrive; used once they cost O(n log n). A heap of n / 2 entries is also O(n log n), because k is proportional to n, and it needs O(n) extra space. Sorting works but pays O(n log n) for an ordering you never use.",
+      "after": 13,
+      "uses": "sorting-algorithms"
+    },
+    {
+      "id": "heap-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`k` log files (k up to 10^4) are each sorted by timestamp and too large to load fully. You must write one output stream sorted by timestamp, `N` lines in total. Which approach?",
+      "options": [
+        "Load all lines into one list and sort it",
+        "Scan all k current lines for the minimum each step",
+        "Merge file 1 with file 2, the result with file 3, and so on",
+        "Min-heap holding the current line of each file"
+      ],
+      "answer": 3,
+      "explanation": "Keep one cursor per file in a min-heap keyed on timestamp: pop the smallest, write it, push that file's next line. The heap never exceeds k entries, so the cost is O(N log k) with O(k) memory. Sorting everything needs all N lines in memory. Scanning the k heads at each step is O(N k). Merging the files one after another re-copies the early lines up to k times, which is also O(N k).",
+      "after": 8
+    },
+    {
+      "id": "heap-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given `n` words, return the `k` most frequent. Once the counts are in a dictionary, the interviewer asks for a selection step that is guaranteed O(n) in the worst case, whatever `k` is. Which approach meets that?",
+      "options": [
+        "Size-k min-heap keyed on frequency",
+        "Quickselect over the list of frequencies",
+        "Array of buckets indexed by frequency 1..n",
+        "Sort the distinct words by frequency"
+      ],
+      "answer": 2,
+      "explanation": "Every frequency is an integer between 1 and n, so each distinct word can be dropped into `buckets[count]` and the buckets walked from n downwards until k words are collected: O(n) in the worst case. The size-k heap is the usual answer but costs O(m log k) for m distinct words. Quickselect ({{sorting-algorithms}}) is O(n) only on average and can degrade to O(n^2). Sorting the distinct words is O(m log m).",
+      "after": 13,
+      "uses": "sorting-algorithms"
+    },
+    {
+      "id": "heap-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Rearrange the letters of a string so that no two neighbouring letters are equal, or report that it cannot be done. The plan is to place, at each position, the letter with the most copies left that differs from the previous one. Which structure drives this?",
+      "options": [
+        "Max-heap keyed on remaining count",
+        "Sliding window with a count dictionary",
+        "Backtracking over all permutations",
+        "Monotonic stack of letters"
+      ],
+      "answer": 0,
+      "explanation": "The greedy step is 'give me the letter with the largest remaining count', and the counts change after every placement, which is exactly a max-heap workload: pop the top, place it, hold it back for one round, then re-insert it with one fewer copy. A sliding window ({{sliding-window-longest}}) inspects contiguous ranges of an existing string; it does not build one. Backtracking over permutations ({{backtracking-basic}}) is factorial and unnecessary because the greedy choice is safe. A monotonic stack ({{mono-stack}}) answers questions such as the next greater value after each element.",
+      "after": 13
+    },
+    {
+      "id": "heap-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You find the k-th largest of `n` numbers by pushing each one into a min-heap and popping whenever the heap holds more than `k` items. What is the running time?",
+      "options": [
+        "O(n log n)",
+        "O(k log n)",
+        "O(n log k)",
+        "O(n + k)"
+      ],
+      "answer": 2,
+      "explanation": "There are n pushes and at most n pops, and the heap never holds more than k + 1 items, so each operation is O(log k): O(n log k) in total. O(n log n) is what you would pay if the heap were allowed to grow to n. O(k log n) forgets that all n items must pass through the heap. O(n + k) would need a linear-time selection, which a heap does not provide.",
+      "after": 12
+    },
+    {
+      "id": "heap-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Alternative plan for the k-th largest: build a max-heap from all `n` values with the constructor that takes a collection (it heapifies in one go), then call `Dequeue` `k` times. What is the tightest bound on the total time?",
+      "options": [
+        "O(n + k log n)",
+        "O(n log n + k)",
+        "O(n log k)",
+        "O(k log k)"
+      ],
+      "answer": 0,
+      "explanation": "Heapifying n items at once is O(n), because most nodes sit near the bottom and sift down only a level or two. Each of the k pops then costs O(log n) on a heap of size n, giving O(n + k log n). O(n log n + k) is what you get by inserting one at a time and treating pops as free. O(n log k) belongs to the size-k heap technique, which never holds all n items at once.",
+      "after": 12
+    },
+    {
+      "id": "heap-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You merge `k` sorted linked lists containing `N` nodes in total, using a min-heap that holds one node per list. What are the time and the extra space?",
+      "options": [
+        "O(N log N) time, O(N) space",
+        "O(N k) time, O(1) space",
+        "O(k log N) time, O(k) space",
+        "O(N log k) time, O(k) space"
+      ],
+      "answer": 3,
+      "explanation": "Every node is pushed once and popped once, and the heap holds at most one node per list, so each operation is O(log k): O(N log k) time and O(k) extra space. O(N log N) would be right if all N nodes sat in the heap at once. O(N k) is the cost of scanning the k heads linearly at every step. O(k log N) undercounts: all N nodes pass through the heap, not just k of them.",
+      "after": 8
+    },
+    {
+      "id": "heap-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Top-k frequent: count `n` values in a `Dictionary` (giving `m` distinct keys), then pass each key through a size-`k` min-heap keyed on its count. What is the tightest bound on the expected time?",
+      "options": [
+        "O(n log n)",
+        "O(n + m log k)",
+        "O(n log k)",
+        "O(m + n log m)"
+      ],
+      "answer": 1,
+      "explanation": "Counting touches each of the n values once at O(1) expected per dictionary update. Only the m distinct keys go through the heap, each at O(log k), so the total is O(n + m log k). O(n log k) is the tempting answer, but it charges a heap operation to every value instead of every distinct key; with many repeats m is far smaller than n. O(n log n) describes sorting, which this approach avoids.",
+      "after": 17
+    },
+    {
+      "id": "heap-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Dijkstra's algorithm finds shortest distances in a graph with `V` nodes and `E` weighted edges by repeatedly taking the unfinished node with the smallest known distance from a min-heap. `PriorityQueue` cannot lower the priority of an entry it already holds, so every time an edge shortens a neighbour's distance a new entry is enqueued, and out-of-date entries are skipped when they are dequeued. What is the worst case?",
+      "options": [
+        "Heap holds up to V entries; O(V log V) time",
+        "Heap holds up to V entries; O(E log V) time",
+        "Heap holds up to E entries; O(E log E) time",
+        "Heap holds up to E entries; O(V E) time"
+      ],
+      "answer": 2,
+      "explanation": "{{bfs-graph|Dijkstra's algorithm}} finds the shortest distance from a start node to every other node when edge weights are non-negative. It keeps taking the unfinished node with the smallest known distance from a min-heap, which settles that node, and tries to shorten the distance to each of its neighbours (a relaxation). Each edge is examined once, when its source node is settled, and may enqueue one entry, so the heap can hold on the order of E entries. That gives O(E log E) time, which is the same as O(E log V) because E is at most V^2. The V-entry bounds assume a true decrease-key that keeps a single entry per node, which `PriorityQueue` does not offer. O(V E) is the bound of Bellman-Ford, a different shortest-path algorithm that re-checks every edge up to V - 1 times and uses no heap.",
+      "after": 19
+    },
+    {
+      "id": "heap-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Sliding window maximum is solved with a max-heap of indices keyed on value, using lazy deletion: each step pushes the new index, then pops while the top index has left the window. For `n` elements and window `k`, what is the worst-case heap size, and which input causes it?",
+      "options": [
+        "O(k): one entry per window slot, on any input",
+        "O(n): strictly increasing input, stale entries never surface",
+        "O(n): strictly decreasing input, the top is always stale",
+        "O(log n): each pop discards half of the stale entries"
+      ],
+      "answer": 1,
+      "explanation": "Lazy deletion removes an entry only when it reaches the top. With strictly increasing values the newest index is always the maximum, so nothing is ever popped and all n indices pile up: O(n) space and O(n log n) time. With decreasing values the oldest index is on top and is popped as soon as it expires, so the heap stays near size k. This hidden growth is one reason the monotonic deque (the window-maximum structure from {{mono-stack}}), with O(k) space and O(n) time, is preferred.",
+      "after": 13
+    },
+    {
+      "id": "heap-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the method so that it returns the k-th largest value (1 <= k <= nums.Length).",
+      "code": "int KthLargest(int[] nums, int k) {\n    var pq = new PriorityQueue<int, int>();\n    foreach (int x in nums) {\n        pq.Enqueue(x, [[1]]);\n        if ([[2]]) pq.Dequeue();\n    }\n    return pq.Peek();\n}",
+      "blanks": [
+        {
+          "options": [
+            "-x",
+            "x",
+            "k"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pq.Count >= k",
+            "pq.Count == k",
+            "pq.Count > k"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "For the k-th **largest** you keep the k largest values in a **min**-heap, so the priority is `x` itself and the root is the smallest survivor. Evict only when the heap has grown to k + 1 items (`Count > k`); after the loop the root is the k-th largest. With `-x` the heap would evict the largest values and keep the k smallest. `Count >= k` and `Count == k` pop one step too early and leave only k - 1 values, so `Peek` returns the wrong element, or throws on an empty heap when k is 1.",
+      "after": 7
+    },
+    {
+      "id": "heap-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Each `p` in `pts` is a point `[x, y]`. Complete the loop so that, when it ends, `pq` holds the `k` points closest to the origin.",
+      "code": "var pq = new PriorityQueue<int[], int>();\nforeach (var p in pts) {\n    int d = p[0] * p[0] + p[1] * p[1];\n    pq.Enqueue(p, [[1]]);\n    if (pq.Count > k) [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "d",
+            "-d",
+            "p[0]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pq.Dequeue()",
+            "pq.Peek()",
+            "pq.Clear()"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "To keep the k **smallest** distances the heap must expose the **largest** one for eviction, so the priority is `-d`, which turns the min-heap into a max-heap on distance. `Dequeue` then removes the farthest of the k + 1 candidates. With priority `d` the closest point would be thrown away each time and you would finish with the k farthest. `Peek` removes nothing, so the heap would grow to n. Squared distance is enough for comparing; no square root is needed.",
+      "after": 7
+    },
+    {
+      "id": "heap-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`lo` is a max-heap (negated priorities) for the smaller half and `hi` a min-heap for the larger half. Complete `Add` so that every value in `lo` is <= every value in `hi`, and `lo` holds either the same number of items as `hi` or exactly one more.",
+      "code": "void Add(int x) {\n    lo.Enqueue(x, [[1]]);\n    int t = lo.Dequeue();\n    hi.Enqueue(t, t);\n    if ([[2]]) {\n        int m = hi.Dequeue();\n        lo.Enqueue(m, -m);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "x",
+            "-x",
+            "0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "hi.Count >= lo.Count",
+            "lo.Count > hi.Count",
+            "hi.Count > lo.Count"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Passing `x` through `lo` and moving `lo`'s maximum up to `hi` keeps the two halves ordered whichever side `x` belongs on. `lo` is a max-heap only because its priorities are negated, so the first blank must be `-x`; with `x` the smallest value would be moved to `hi`. After the move `hi` has gained one item, so rebalance only when `hi.Count > lo.Count`. Using `>=` moves an item back even when the sizes are equal, leaving `lo` two ahead. `lo.Count > hi.Count` is never true at that point, so `hi` would end up the larger half.",
+      "after": 19
+    },
+    {
+      "id": "heap-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`g` is a `List<(int to, int w)>[]` of edges with non-negative weights `w`. Complete Dijkstra's algorithm so that `dist` ends up holding the shortest distance (smallest total weight) from `src` to every node. Each pass takes the node `u` with the smallest known distance `d` from the heap and, for every edge out of `u`, lowers the neighbour's distance when the route through `u` is shorter. A lowered node is enqueued again, and its out-of-date entries must be skipped when they come out.",
+      "code": "var dist = new int[n];\nArray.Fill(dist, int.MaxValue);\ndist[src] = 0;\nvar pq = new PriorityQueue<int, int>();\npq.Enqueue(src, 0);\nwhile (pq.TryDequeue(out int u, out int d)) {\n    if ([[1]]) continue;\n    foreach (var (v, w) in g[u]) {\n        if (d + w < dist[v]) {\n            dist[v] = d + w;\n            pq.Enqueue(v, [[2]]);\n        }\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "d >= dist[u]",
+            "d > dist[u]",
+            "d == dist[u]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "w",
+            "d",
+            "dist[v]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "{{bfs-graph|Dijkstra's algorithm}} finds shortest distances by always processing the unfinished node with the smallest known distance, taken from a min-heap. An entry is stale when a shorter path to `u` was found after it was pushed, which shows up as `d > dist[u]`. A fresh entry has `d == dist[u]` and must be processed, so `>=` or `==` would skip everything, starting with the source. The priority of the new entry must be the tentative distance of `v`, which is `dist[v]` (just set to `d + w`). Using `w` orders by edge weight alone. That is a different algorithm (Prim's, which picks the cheapest set of edges that connects every node) and does not give shortest distances. `d` is the distance of `u`, so later updates through `v` would start from a value that is too small.",
+      "after": 19
+    },
+    {
+      "id": "heap-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` is an `int[][]` whose rows are each sorted ascending. Complete the merge into one sorted list. Each heap entry is a (row, column) cursor keyed on the value it points at.",
+      "code": "var pq =\n    new PriorityQueue<(int r, int c), int>();\nfor (int i = 0; i < a.Length; i++) {\n    if (a[i].Length == 0) continue;\n    pq.Enqueue((i, 0), a[i][0]);\n}\nvar res = new List<int>();\nwhile (pq.Count > 0) {\n    var (r, c) = pq.Dequeue();\n    res.Add(a[r][c]);\n    if ([[1]]) {\n        pq.Enqueue((r, c + 1), [[2]]);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "c < a[r].Length",
+            "c + 1 < a[r].Length",
+            "c + 1 < a.Length"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[r][c]",
+            "a[r + 1][c]",
+            "a[r][c + 1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "After emitting `a[r][c]` the only new candidate is the next value in the **same** row, and it exists only if `c + 1 < a[r].Length`. Its priority must be the value the new cursor points at, `a[r][c + 1]`; reusing `a[r][c]` ranks the cursor by the value just emitted and breaks the output order. `c < a[r].Length` is always true here and walks off the end of the row. `a.Length` is the number of rows, not the length of this row.",
+      "after": 8
+    },
+    {
+      "id": "heap-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines so that the code returns the k-th largest value in `nums` (1 <= k <= nums.Length).",
+      "lines": [
+        "var pq = new PriorityQueue<int, int>();",
+        "foreach (int x in nums) {",
+        "    pq.Enqueue(x, x);",
+        "    if (pq.Count > k) pq.Dequeue();",
+        "}",
+        "return pq.Peek();"
+      ],
+      "explanation": "Create the heap, then for each value push first and evict only if the heap has grown past k; the survivor at the root of the min-heap is the k-th largest. Checking the size before pushing would leave k + 1 values in the heap at the end, so `Peek` would return the (k + 1)-th largest. Moving the eviction outside the loop would pop only once and return the second smallest value overall.",
+      "after": 14
+    },
+    {
+      "id": "heap-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Merging k sorted linked lists: `pq` is a min-heap of nodes keyed on `val`, already holding the head of every non-empty list, and `tail` is the last node of the merged list (initially a dummy node). Arrange the loop that builds the merged list.",
+      "lines": [
+        "while (pq.Count > 0) {",
+        "    var node = pq.Dequeue();",
+        "    tail.next = node;",
+        "    tail = node;",
+        "    node = node.next;",
+        "    if (node != null) pq.Enqueue(node, node.val);",
+        "}"
+      ],
+      "explanation": "Pop the smallest node, link it after `tail`, then move `tail` onto it. Only after both of those may `node` step forward to its successor in its own list, the single new candidate, which is pushed if it exists. Stepping `node` forward any earlier would append the successor in place of the node just popped. Setting `tail = node` before `tail.next = node` would make the node point at itself, and pushing before stepping forward would re-insert the node that was just removed, looping forever.",
+      "after": 18
+    },
+    {
+      "id": "heap-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Reorganise a string so that no two adjacent letters match. `pq` is a max-heap of `(char ch, int cnt)` tuples keyed on `-cnt`. `prev` is the letter placed in the previous round, held out of the heap; it starts as `(' ', 0)`. `sb` is a `StringBuilder`. Arrange the loop.",
+      "lines": [
+        "while (pq.Count > 0) {",
+        "    var (ch, cnt) = pq.Dequeue();",
+        "    if (prev.cnt > 0) pq.Enqueue(prev, -prev.cnt);",
+        "    prev = (ch, cnt - 1);",
+        "    sb.Append(prev.ch);",
+        "}"
+      ],
+      "explanation": "Take the most frequent available letter first, while the previous letter is still held out, so the same letter cannot be chosen twice in a row. Only then does the held letter go back into the heap (if it has copies left), and the letter just taken becomes the new `prev` with one fewer copy. Re-inserting `prev` before the `Dequeue` would allow it to be picked again immediately. The append reads `prev.ch`, so it has to follow the assignment to `prev`.",
+      "after": 19
+    },
+    {
+      "id": "heap-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the `k` most frequent values in `nums`, in any order. Tap the buggy line.",
+      "code": "var freq = new Dictionary<int, int>();\nforeach (int x in nums) {\n    freq[x] = freq.GetValueOrDefault(x) + 1;\n}\nvar pq = new PriorityQueue<int, int>();\nforeach (var kv in freq) {\n    pq.Enqueue(kv.Value, kv.Key);\n    if (pq.Count > k) pq.Dequeue();\n}\nvar res = new List<int>();\nwhile (pq.Count > 0) res.Add(pq.Dequeue());\nreturn res;",
+      "bugLine": 7,
+      "fix": "    pq.Enqueue(kv.Key, kv.Value);",
+      "explanation": "`Enqueue` takes the element first and the priority second, and `Dequeue` returns the element. As written the heap is ordered by the value itself and hands back counts, so the result is a list of frequencies selected by key. The element must be `kv.Key` and the priority `kv.Value`, giving a min-heap on frequency whose root is the least frequent of the current top k. The `Count > k` eviction and the final drain are correct.",
+      "after": 17
+    },
+    {
+      "id": "heap-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "Each `iv[i]` is a meeting `[start, end)`. This should return the minimum number of rooms needed so that no two meetings in the same room overlap. Tap the buggy line.",
+      "code": "Array.Sort(iv, (a, b) => a[1].CompareTo(b[1]));\nvar ends = new PriorityQueue<int, int>();\nforeach (var m in iv) {\n    if (ends.Count > 0 && ends.Peek() <= m[0]) {\n        ends.Dequeue();\n    }\n    ends.Enqueue(m[1], m[1]);\n}\nreturn ends.Count;",
+      "bugLine": 1,
+      "fix": "Array.Sort(iv, (a, b) => a[0].CompareTo(b[0]));",
+      "explanation": "The greedy is only valid when meetings are processed in **start** order: then every room in the heap is held by a meeting that started earlier, and the earliest-ending one is the right candidate for reuse. Sorted by end time, a meeting that starts early but ends late is handled after shorter meetings that begin later, and by then they have claimed the room it could have used. For [0,1), [0,2), [2,3), [1,4) the code returns 3 although 2 rooms suffice. The `<=` test is right for `[start, end)` meetings, where a room is free the moment its meeting ends, and a min-heap of end times is the standard structure.",
+      "after": 10
+    },
+    {
+      "id": "heap-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the maximum of every window of `k` consecutive elements (1 <= k <= a.Length). It keeps a max-heap of indices keyed on value and removes expired indices lazily. Tap the buggy line.",
+      "code": "int[] MaxWindow(int[] a, int k) {\n    var cmp = Comparer<int>.Create(\n        (x, y) => y.CompareTo(x));\n    var pq = new PriorityQueue<int, int>(cmp);\n    var res = new int[a.Length - k + 1];\n    for (int i = 0; i < a.Length; i++) {\n        pq.Enqueue(i, a[i]);\n        while (pq.Peek() < i - k) pq.Dequeue();\n        if (i < k - 1) continue;\n        res[i - k + 1] = a[pq.Peek()];\n    }\n    return res;\n}",
+      "bugLine": 8,
+      "fix": "        while (pq.Peek() <= i - k) pq.Dequeue();",
+      "explanation": "The window ending at `i` covers indices `i - k + 1` to `i`, so an index is expired when it is `<= i - k`. With `<` the index exactly `i - k`, one step outside the window, may stay on top and have its value reported: for a = [5, 1, 1] and k = 2 the second window wrongly yields 5. `Peek` is safe because index `i` was just pushed and is never expired. The reversed comparer makes a max-heap on value, and `res[i - k + 1]` is the right slot for the window ending at `i`.",
+      "after": 19
+    },
+    {
+      "id": "heap-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Which snippet creates a queue whose `Dequeue()` returns the element with the **largest** `int` priority first?",
+      "optionsAreCode": true,
+      "options": [
+        "var pq = new PriorityQueue<string, int>(\n    (a, b) => b.CompareTo(a));",
+        "var cmp = Comparer<int>.Create(\n    (a, b) => a.CompareTo(b));\nvar pq = new PriorityQueue<string, int>(cmp);",
+        "var cmp = Comparer<int>.Create(\n    (a, b) => b.CompareTo(a));\nvar pq = new PriorityQueue<string, int>(cmp);",
+        "var pq = new PriorityQueue<string, int>(\n    Comparer<int>.Default);"
+      ],
+      "answer": 2,
+      "explanation": "The constructor accepts an `IComparer<TPriority>`, and a comparer that returns `b.CompareTo(a)` reverses the natural order, so the largest priority is treated as the minimum and comes out first. `a.CompareTo(b)` and `Comparer<int>.Default` are both the normal ascending order: a min-heap. Passing a bare lambda does not compile, because no constructor takes a `Comparison<int>` delegate; it has to be wrapped with `Comparer<int>.Create`.",
+      "after": 6
+    },
+    {
+      "id": "heap-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`pq` is a min-heap that should hold the `k` largest values seen so far (k >= 1). Which snippet correctly handles the next value `x`, skipping heap work when `x` cannot make the cut?",
+      "optionsAreCode": true,
+      "options": [
+        "if (pq.Count < k) {\n    pq.Enqueue(x, x);\n} else if (x < pq.Peek()) {\n    pq.Dequeue();\n    pq.Enqueue(x, x);\n}",
+        "if (pq.Count < k) {\n    pq.Enqueue(x, x);\n} else if (x > pq.Peek()) {\n    pq.Dequeue();\n    pq.Enqueue(x, x);\n}",
+        "if (pq.Count <= k) {\n    pq.Enqueue(x, x);\n} else if (x > pq.Peek()) {\n    pq.Dequeue();\n    pq.Enqueue(x, x);\n}",
+        "if (x > pq.Peek()) {\n    pq.Dequeue();\n    pq.Enqueue(x, x);\n}"
+      ],
+      "answer": 1,
+      "explanation": "While the heap has fewer than k values every `x` is accepted. Once it is full, `x` belongs only if it beats the current k-th largest, which is the root, so the test is `x > pq.Peek()`, and one value leaves as `x` enters. Testing `x < pq.Peek()` swaps the root for ever smaller values. `Count <= k` lets the heap grow to k + 1 values, so the root becomes the (k + 1)-th largest. Dropping the size check calls `Peek` on an empty queue, which throws, and the heap would never fill.",
+      "after": 7
+    },
+    {
+      "id": "heap-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Jobs have an `int pri` (bigger means more urgent) and a strictly increasing arrival number `seq`. `Dequeue()` must return the most urgent job and, among equally urgent jobs, the one that arrived first. Which is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "var pq = new PriorityQueue<string, int>();\npq.Enqueue(name, -pri);",
+        "var pq =\n    new PriorityQueue<string, (int, int)>();\npq.Enqueue(name, (-pri, -seq));",
+        "var pq =\n    new PriorityQueue<string, (int, int)>();\npq.Enqueue(name, (seq, -pri));",
+        "var pq =\n    new PriorityQueue<string, (int, int)>();\npq.Enqueue(name, (-pri, seq));"
+      ],
+      "answer": 3,
+      "explanation": "A tuple priority compares its first item, then its second. `(-pri, seq)` puts the largest `pri` first and, among equals, the smallest `seq`, which is the earliest arrival. Using `-pri` alone is the trap: `PriorityQueue` is **not stable**, so jobs with equal priority may come out in any order. `(-pri, -seq)` prefers the latest arrival, and `(seq, -pri)` is plain first-in first-out because `seq` is unique and decides every comparison.",
+      "after": 6
+    },
+    {
+      "id": "heap-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What is the value of `s` after this code runs?",
+      "code": "var pq = new PriorityQueue<string, int>();\npq.Enqueue(\"a\", 3);\npq.Enqueue(\"b\", 1);\npq.Enqueue(\"c\", 2);\npq.Dequeue();\npq.Enqueue(\"d\", 0);\nstring s = pq.Dequeue() + pq.Peek();",
+      "options": [
+        "bd",
+        "dc",
+        "da",
+        "ac"
+      ],
+      "answer": 1,
+      "explanation": "It is a min-heap on the priority. The first `Dequeue` removes `b` (priority 1), leaving `c` (2) and `a` (3). When `d` is added with priority 0 it becomes the minimum, so the second `Dequeue` returns `d`, and `Peek` then shows `c` without removing it: the result is `dc`. `da` assumes the largest priority comes next, `bd` forgets that `b` was already removed, and `ac` treats the queue as a max-heap throughout.",
+      "after": 5
+    },
+    {
+      "id": "heap-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "`lo` (a max-heap through negated priorities) and `hi` (a min-heap) start empty. After calling `Add` with 6, 1, 8, 3 in that order, what do `lo.Peek()` and `hi.Peek()` return?",
+      "code": "void Add(int x) {\n    lo.Enqueue(x, -x);\n    int t = lo.Dequeue();\n    hi.Enqueue(t, t);\n    if (hi.Count > lo.Count) {\n        int m = hi.Dequeue();\n        lo.Enqueue(m, -m);\n    }\n}",
+      "options": [
+        "lo.Peek() is 6, hi.Peek() is 8",
+        "lo.Peek() is 1, hi.Peek() is 3",
+        "lo.Peek() is 3, hi.Peek() is 6",
+        "lo.Peek() is 3, hi.Peek() is 8"
+      ],
+      "answer": 2,
+      "explanation": "After 6: it passes to `hi` and straight back, so lo = {6}. After 1: `lo`'s maximum 6 moves up, lo = {1}, hi = {6}. After 8: 8 passes through `lo` into `hi`, which is now the larger, so its minimum 6 moves back: lo = {1, 6}, hi = {8}. After 3: `lo`'s maximum 6 moves to `hi`, sizes are equal, no rebalance: lo = {1, 3}, hi = {6, 8}. The tops are 3 and 6, the two middle values of 1, 3, 6, 8. The answer with 6 and 8 is the state one insertion earlier.",
+      "after": 9
+    },
+    {
+      "id": "heap-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about `PriorityQueue<TElement, TPriority>` are true? Select all that apply.",
+      "options": [
+        "`Dequeue()` returns the element, not its priority",
+        "Elements with equal priority are dequeued in insertion order",
+        "`Peek()` on an empty queue throws `InvalidOperationException`",
+        "By default the element with the largest priority is dequeued first",
+        "`EnqueueDequeue` adds an item, then removes the minimum, so `Count` is unchanged",
+        "Enumerating `UnorderedItems` yields the entries sorted by priority"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "`Dequeue` and `Peek` return the element; use `TryDequeue(out e, out p)` or `TryPeek` to see the priority. Both throw `InvalidOperationException` when the queue is empty. `EnqueueDequeue` is a push followed by a pop of the minimum done in one step, so the count does not change. The queue is a **min**-heap and is **not stable**: equal priorities come out in no guaranteed order. `UnorderedItems` exposes the internal heap layout, which is not sorted.",
+      "after": 15
+    },
+    {
+      "id": "heap-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "An order book must add a price, cancel one specific existing price, and read the lowest price, each in O(log n). Prices are distinct. Why is `SortedSet<int>` a better fit here than `PriorityQueue<int, int>`?",
+      "options": [
+        "`SortedSet` inserts in O(1) amortised time, while a heap insert is O(log n)",
+        "`PriorityQueue` rejects duplicate priorities, so some prices could not be stored",
+        "`SortedSet` reads its minimum in O(1), while `PriorityQueue.Peek` is O(log n)",
+        "`SortedSet` removes any given value in O(log n); the heap can only remove its minimum cheaply"
+      ],
+      "answer": 3,
+      "explanation": "A binary heap only knows where its minimum is; finding an arbitrary entry means scanning the array, so a targeted cancel cannot be O(log n). `SortedSet<T>` (see {{csharp-collections}}) is a balanced {{dfs-tree|binary search tree}}, a tree kept in sorted order so that any value is reached by walking one short path down from the top, with O(log n) `Add` and `Remove` and direct access to `Min` and `Max`. The other claims are false: tree inserts are O(log n), `Peek` is O(1), and `PriorityQueue` happily stores duplicate priorities. It is `SortedSet` that rejects duplicates, so with repeated values you would store a tuple such as `(price, id)`.",
+      "after": 11
+    },
+    {
+      "id": "heap-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Which of these needs is a heap built for?",
+      "options": [
+        "Checking quickly whether a given value is in the collection",
+        "Reading every item in sorted order whenever you like",
+        "Taking the smallest item again and again as new ones arrive",
+        "Fetching the item at a given position, such as the 5th"
+      ],
+      "answer": 2,
+      "explanation": "A heap promises one thing: the smallest item is on top. That makes taking the smallest cheap, O(log n), even while new items keep arriving. It keeps its items only partly sorted, so it gives you the next item and never the whole order, and it has no fast way to look up a value or a position."
+    },
+    {
+      "id": "heap-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does the last line return?",
+      "code": "var pq = new PriorityQueue<string, int>();\npq.Enqueue(\"low\", 9);\npq.Enqueue(\"high\", 4);\nvar got = pq.Dequeue();",
+      "options": [
+        "The string `low`",
+        "The string `high`",
+        "The number 4",
+        "The number 9"
+      ],
+      "answer": 1,
+      "explanation": "`PriorityQueue` is a min-heap on the priority, so the entry with the smallest priority, 4, comes out first, and `Dequeue` hands back only its element: `high`. The names are a trap: the words mean nothing to the queue, only the numbers do. The priority itself is not returned, so neither 4 nor 9 can be the answer."
+    },
+    {
+      "id": "heap-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You keep the tasks in a list that is always sorted, not in a heap. Which operation is now the slow one, and why?",
+      "options": [
+        "Adding: O(n), items shift to make room for it",
+        "Seeing the smallest: O(n), it needs a full scan",
+        "Removing the smallest: O(n), it needs a full scan",
+        "Adding: O(log n), a binary search finds the slot"
+      ],
+      "answer": 0,
+      "explanation": "In a sorted list the smallest item sits at a known end, so seeing it and removing it are O(1). The price is paid on every add: the new item belongs somewhere in the middle and the items after it must shift, O(n). Finding the slot may be quick, but the shifting is what costs. An unsorted list has the opposite problem, and a heap is O(log n) for both."
+    },
+    {
+      "id": "heap-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which array, read level by level, is a valid min-heap?",
+      "options": [
+        "`[1, 3, 2, 2, 7, 5]`",
+        "`[2, 3, 1, 7, 4, 5]`",
+        "`[1, 2, 3, 4, 5, 0]`",
+        "`[1, 5, 2, 6, 7, 3]`"
+      ],
+      "answer": 3,
+      "explanation": "In `[1, 5, 2, 6, 7, 3]` every parent is at most its children: 1 over 5 and 2, 5 over 6 and 7, 2 over 3. It is not sorted and does not need to be. In `[1, 3, 2, 2, 7, 5]` the 3 at index 1 sits above a 2 at index 3. In `[2, 3, 1, 7, 4, 5]` the root is larger than its child 1. In `[1, 2, 3, 4, 5, 0]` the 0 at index 5 sits below the 3 at index 2."
+    },
+    {
+      "id": "heap-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A heap is stored in an array. Which indices hold the children of index 4, and which index holds its parent?",
+      "options": [
+        "Children at 8 and 9; parent at 2",
+        "Children at 9 and 10; parent at 2",
+        "Children at 9 and 10; parent at 1",
+        "Children at 5 and 6; parent at 3"
+      ],
+      "answer": 2,
+      "explanation": "The children of `i` are at `2 * i + 1` and `2 * i + 2`: 9 and 10. The parent is at `(i - 1) / 2` with integer division: 3 / 2 = 1. A parent at 2 comes from `i / 2`, and children at 8 and 9 from `2 * i`, which are the formulas for an array that starts at index 1. Indices 5, 6 and 3 are neighbours in the array, not relatives in the tree."
+    },
+    {
+      "id": "heap-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Add 1 to the min-heap `[2, 5, 3, 9, 6]`. What is the array after the sift up?",
+      "options": [
+        "`[1, 5, 2, 9, 6, 3]`",
+        "`[2, 5, 1, 9, 6, 3]`",
+        "`[1, 2, 3, 5, 6, 9]`",
+        "`[1, 5, 3, 9, 6, 2]`"
+      ],
+      "answer": 0,
+      "explanation": "1 starts in the next free slot, index 5. Its parent is index 2, which holds 3: swap, giving `[2, 5, 1, 9, 6, 3]`. Now at index 2, its parent is index 0, which holds 2: swap again, giving `[1, 5, 2, 9, 6, 3]`. Stopping after one swap leaves 1 below 2. The new value only trades places along its own path to the root: it never jumps straight to the top, and the array is not re-sorted."
+    },
+    {
+      "id": "heap-c07",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Remove the smallest from the min-heap `[1, 4, 2, 7, 5, 3]`. What is the array afterwards?",
+      "options": [
+        "`[4, 2, 7, 5, 3]`",
+        "`[3, 4, 2, 7, 5]`",
+        "`[4, 3, 2, 7, 5]`",
+        "`[2, 4, 3, 7, 5]`"
+      ],
+      "answer": 3,
+      "explanation": "The root 1 is the answer. The last item, 3, moves to the root: `[3, 4, 2, 7, 5]`. Its children are 4 and 2, and the smaller one, 2, is less than 3, so they swap: `[2, 4, 3, 7, 5]`. At index 2 it has no children, so it stops. Swapping with 4 would put 4 above 2 and break the order rule, and just deleting the first slot scrambles which item is whose parent."
+    },
+    {
+      "id": "heap-c08",
+      "after": 4,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` is the `List<int>` behind a hand-written min-heap. Complete `Push` so that the new value starts in the last slot and rises while it is smaller than its parent.",
+      "code": "public void Push(int x) {\n    a.Add(x);\n    int i = [[1]];\n    while (i > 0) {\n        int p = [[2]];\n        if (a[p] <= a[i]) break;\n        (a[p], a[i]) = (a[i], a[p]);\n        i = p;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "a.Count",
+            "a.Count - 1",
+            "0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i / 2",
+            "2 * i + 1",
+            "(i - 1) / 2"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The value was just added at the end, so it sits at index `a.Count - 1`; `a.Count` is one past the end, and starting at 0 skips the loop and leaves the value where it landed. The parent of `i` is `(i - 1) / 2`. `i / 2` is the formula for an array that starts at index 1: here it makes index 2 treat index 1, its sibling, as its parent. `2 * i + 1` is the left child, which is past the end of the list."
+    },
+    {
+      "id": "heap-c09",
+      "after": 4,
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This is the sift-down loop from `Pop` of a min-heap stored in the list `a`: the item at index 0 should sink, swapping with its smaller child, until neither child is smaller than it. Tap the buggy line.",
+      "code": "int i = 0;\nwhile (true) {\n    int l = 2 * i + 1, r = l + 1, s = i;\n    if (l < a.Count && a[l] < a[s]) s = l;\n    if (r < a.Count && a[r] < a[i]) s = r;\n    if (s == i) break;\n    (a[s], a[i]) = (a[i], a[s]);\n    i = s;\n}",
+      "bugLine": 5,
+      "fix": "    if (r < a.Count && a[r] < a[s]) s = r;",
+      "explanation": "`s` must end up at the **smallest** of the item and its two children, so the right child has to be compared with `a[s]`, the best found so far. Compared with `a[i]`, the right child wins whenever it is smaller than the parent, even when the left child is smaller still. On `[5, 1, 3]` that swaps 5 with 3 and leaves `[3, 1, 5]`, with 3 above 1. The child indices, the `s == i` exit and the swap are all correct."
+    },
+    {
+      "id": "heap-c10",
+      "after": 5,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the code so that `res` ends up holding every value of `nums` in ascending order.",
+      "code": "var pq = new PriorityQueue<int, int>();\nforeach (int x in nums) {\n    pq.Enqueue([[1]]);\n}\nvar res = new List<int>();\nwhile ([[2]]) {\n    res.Add(pq.Dequeue());\n}",
+      "blanks": [
+        {
+          "options": [
+            "x, 0",
+            "x, x",
+            "x, -x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pq.Count >= 0",
+            "pq.Peek() > 0",
+            "pq.Count > 0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The queue orders by the priority, so to get the values smallest first each value is its own priority: `Enqueue(x, x)`. With priority 0 every entry ties and the order is not defined, and `-x` brings the largest out first. The loop must stop when the queue is empty, `pq.Count > 0`: with `>= 0` the last `Dequeue` runs on an empty queue and throws, and so does `Peek`, which also looks at a value where a count is needed."
+    },
+    {
+      "id": "heap-c11",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Running median with two heaps: the lower heap holds 1 and 3, the upper heap holds 4 and 7. You add 5. What do the heaps hold afterwards, and what is the median?",
+      "options": [
+        "Lower 1, 3, 5; upper 4, 7; median 5",
+        "Lower 1, 3, 4; upper 5, 7; median 4",
+        "Lower 1, 3; upper 4, 5, 7; median 5",
+        "Lower 1, 3, 4; upper 5, 7; median 4.5"
+      ],
+      "answer": 1,
+      "explanation": "5 goes into the lower heap, and that heap's top, which is now 5, moves across: lower 1, 3 and upper 4, 5, 7. The upper heap is now the larger, so its top, 4, moves back: lower 1, 3, 4 and upper 5, 7. With an odd count the lower heap has the extra item and its top is the median, 4. Averaging the two tops is only for an even count, and leaving 5 in the lower heap would put it below 4."
+    },
+    {
+      "id": "heap-c12",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The meetings `[1,5)`, `[2,3)`, `[3,6)`, `[5,7)` are already in start order. Following the min-heap of end times, how many rooms are needed and what does the heap hold at the end?",
+      "options": [
+        "2 rooms; the heap holds 6 and 7",
+        "3 rooms; the heap holds 5, 6 and 7",
+        "1 room; the heap holds only 7",
+        "4 rooms; the heap holds 3, 5, 6 and 7"
+      ],
+      "answer": 0,
+      "explanation": "`[1,5)` opens a room and `[2,3)` a second one, because the earliest end, 5, is after 2: the heap holds 3 and 5. `[3,6)` finds the earliest end 3 <= 3 and reuses that room: 5 and 6. `[5,7)` finds 5 <= 5 and reuses again: 6 and 7. Three rooms comes from testing with `<`, as if a meeting that ends at 3 still held its room at 3. One room ignores that `[1,5)` and `[2,3)` overlap."
+    },
+    {
+      "id": "heap-c13",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A heap of (task, priority) entries uses lazy deletion. Task T was enqueued with priority 8 and later again with priority 3, and a dictionary records T's current priority as 3. Later the entry with priority 8 reaches the top. What should the code do with it?",
+      "options": [
+        "Process T again, since every entry must be handled once",
+        "Change it to priority 3 in place and let it rise up",
+        "Search the heap for the other T entry and remove that",
+        "Discard it and move on: 8 does not match the record"
+      ],
+      "answer": 3,
+      "explanation": "The entry with priority 3 is the live one, and it came out earlier because 3 is smaller than 8. The entry with 8 is out of date: its priority no longer matches the record, so it is dequeued and skipped. Processing it would handle T twice. A heap cannot edit or find an entry in the middle, which is the whole reason lazy deletion is used."
+    },
+    {
+      "id": "heap-c14",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does the template's `TopK(new[] { 3, 8, 1, 6 }, 2)` return?",
+      "options": [
+        "[6, 8]",
+        "[1, 3]",
+        "[8, 6]",
+        "[3, 8]"
+      ],
+      "answer": 2,
+      "explanation": "The min-heap keeps the two largest: after 3 and 8 it holds both, pushing 1 evicts 1, and pushing 6 evicts 3, leaving 6 and 8. Draining gives 6 first, and the result is filled from the back, so it comes out as [8, 6]. [6, 8] forgets the back-to-front fill, and [1, 3] is what a max-heap would keep: the two smallest."
+    },
+    {
+      "id": "heap-c15",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Last stone weight: repeatedly smash the two heaviest stones; equal stones both vanish, otherwise the difference goes back on the pile. What is returned for the stones `[9, 2, 5, 4]`?",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "Round 1 takes 9 and 5 and puts back 4: the pile is 4, 4, 2. Round 2 takes the two 4s, which are equal, so both vanish. One stone is left, the 2, and it is returned. Answering 4 stops after the first round. Answering 0 forgets the stone that was never smashed: the 2 is still on the pile when the two 4s vanish."
+    }
+  ]
+}

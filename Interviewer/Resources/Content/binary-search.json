@@ -1,0 +1,1022 @@
+{
+  "id": "binary-search",
+  "title": "Binary Search",
+  "tagline": "Halve a sorted or monotonic search space each step to find a boundary in O(log n) instead of O(n).",
+  "lesson": {
+    "idea": "Binary search finds a position among n sorted items in O(log n) steps, because each comparison rules out half of what is left. It is not really about sorted arrays, though. It is about a **monotonic predicate**: a yes/no question whose answers across the search space look like `false false false true true`. With that shape, the job is to find the boundary, the first index where the answer becomes `true`.\n\nKeep the undecided positions in a half-open interval `[l, r)`, which includes `l` but not `r`, and keep this true on every pass (the invariant): everything left of `l` is known `false`, and everything from `r` onward is known `true` (or is off the end). Probe the middle. If the predicate holds at `m`, the boundary is at `m` or to its left, so `r = m`. If not, the boundary is strictly right of `m`, so `l = m + 1`. When `l == r` the unknown region is empty and `l` is the boundary.\n\nAlmost every variant is this one loop with a different predicate. Lower bound (the first value `>= target`) uses `a[m] >= target`. Upper bound (the first value `> target`) uses `a[m] > target`. Exact match is lower bound plus one equality check. Search on the answer space replaces the array with a range of candidate answers and the predicate with a feasibility check such as 'can everything ship in `d` days at capacity `m`'.",
+    "deepDive": [
+      {
+        "title": "The problem binary search solves",
+        "blocks": [
+          {
+            "text": "You have a million sorted numbers and need to know where 7,340 sits, or where it would go if it is missing. Checking them one by one is O(n): up to a million comparisons for every lookup.\n\nSorted order lets a single comparison rule out half of the data. Look at the middle value. If it is too small, everything to its left is too small as well, so the answer can only be in the right half. Repeat on the half that is left."
+          },
+          {
+            "figure": "items            halvings to reach 1\n1,000            10\n1,000,000        20\n1,000,000,000    30"
+          },
+          {
+            "text": "The number of times you can halve n before one item is left is log2(n). That is the whole reason the cost is O(log n)."
+          }
+        ]
+      },
+      {
+        "title": "Think boundary, not find the value",
+        "blocks": [
+          {
+            "text": "The version most people remember (look in the middle, return if equal) falls apart with duplicates, with missing values and with every harder variant. A sturdier way to think uses a **predicate**: a yes/no question you can ask about any position. Pick one that is **monotonic**, meaning the answers are all false up to some point and all true from there on."
+          },
+          {
+            "figure": "index    0  1  2  3  4  5  6\na        2  4  4  7  9 12 15\n>= 9 ?   F  F  F  F  T  T  T\n                     ^\n                  boundary"
+          },
+          {
+            "text": "Binary search finds the **boundary**: the first index where the answer is true. Here it is 4. Ask `>= 8` instead and the boundary is still 4, which is where a missing 8 would be inserted. Ask `>= 99` and nothing is true, so the boundary is 7, one past the end. One number answers \"where is it\" and \"where would it go\"."
+          }
+        ]
+      },
+      {
+        "title": "The loop, one step at a time",
+        "blocks": [
+          {
+            "text": "Keep two markers with a promise that stays true on every pass (an **invariant**): everything left of `l` is known false, and everything from `r` onward is known true. The indices from `l` up to but not including `r` are still unknown. That is a **half-open** range, written `[l, r)`.\n\nEach step tests the middle unknown index `m`. True means the boundary is `m` or earlier, so `r = m`. False means `m` and everything before it is false, so `l = m + 1`. Searching for the first value `>= 9`:"
+          },
+          {
+            "figure": "index       0  1  2  3  4  5  6\na           2  4  4  7  9 12 15\n\nl=0 r=7     ?  ?  ?  ?  ?  ?  ?\nm=3: 7  F   F  F  F  F  ?  ?  ?   l=4\nm=5: 12 T   F  F  F  F  ?  T  T   r=5\nm=4: 9  T   F  F  F  F  T  T  T   r=4\n\nl == r == 4, nothing unknown: answer 4"
+          },
+          {
+            "code": "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= 9) {   // the question\n        r = m;         // true: m or earlier\n    } else {\n        l = m + 1;     // false: after m\n    }\n}\n// l == r == first index that is true"
+          }
+        ]
+      },
+      {
+        "title": "Why each line is written that way",
+        "blocks": [
+          {
+            "bullets": [
+              "`r = a.Length`, not `a.Length - 1`: \"nothing is true\" is a legal answer and it lives one past the end.",
+              "`while (l < r)`: stop when the unknown range is empty. At that point `l` is the boundary.",
+              "`l + (r - l) / 2` equals `(l + r) / 2` but cannot overflow. Division rounds down, so `m < r`: always a real, still unknown index.",
+              "`r = m` keeps `m`, because `m` itself may be the boundary. `l = m + 1` drops `m`, because it is known false."
+            ]
+          },
+          {
+            "text": "Every pass must shrink the range, or the loop never ends. The classic bug is writing `l = m` in the false branch:"
+          },
+          {
+            "figure": "l=3 r=4   m = 3 + (4 - 3) / 2 = 3\nfalse, so l = m = 3\nl=3 r=4   same state again, forever"
+          }
+        ]
+      },
+      {
+        "title": "One loop, many questions",
+        "blocks": [
+          {
+            "text": "Call the loop above `Lower(x)`: the first index whose value is `>= x`. The template calls it `LowerBound`. Change the test to `a[m] > x` and you get `Upper(x)`: the first index whose value is greater than `x`. Those two answer almost every sorted-array question."
+          },
+          {
+            "figure": "index   0  1  2  3  4  5\na       1  3  3  3  6  8\n\nLower(3) = 1      Upper(3) = 4\n\nfirst 3           Lower(3)       1\nlast 3            Upper(3) - 1   3\nhow many 3s       Upper - Lower  3\nlast value <= 5   Upper(5) - 1   3\nis 5 present?     Lower(5) = 4,\n                  a[4] is 6: no"
+          },
+          {
+            "text": "Two cautions. `Lower` can return `a.Length`, so check the index is in range before reading `a[i]`. And a \"last\" answer can be -1 when nothing qualifies. For ints, `Upper(x)` is the same as `Lower(x + 1)`, which lets you write one helper and call it twice.\n\nThe array does not even have to be sorted, as long as the answers are. Take a sorted array that was **rotated** (its front block moved to the back) and ask whether each value is `<=` the last one:"
+          },
+          {
+            "figure": "index       0  1  2  3  4  5\na           6  7  9  1  2  4\n<= a[5] ?   F  F  F  T  T  T"
+          },
+          {
+            "text": "The first true is index 3, the smallest value. The same loop finds it with the test `a[m] <= a[a.Length - 1]`."
+          }
+        ]
+      },
+      {
+        "title": "Searching the answer, not the array",
+        "blocks": [
+          {
+            "text": "The same loop works when there is no array to search, only a range of possible **answers**. The signal is a request for the smallest (or largest) value that satisfies some condition, where testing one candidate is easy.\n\nExample: three machines take 2, 3 and 7 minutes per item. What is the least time in which they make 10 items between them? Testing a time `T` is easy: the machines make `T / 2 + T / 3 + T / 7` items. More time never makes fewer items, so \"enough items by time `T`?\" is monotonic:"
+          },
+          {
+            "figure": "T        8  9 10 11 12 13 14\nmade     7  8  9  9 11 11 13\n>= 10 ?  F  F  F  F  T  T  T"
+          },
+          {
+            "text": "The bounds are the smallest and largest answers that could be right: 1 minute, and 20 minutes (the fastest machine alone makes 10 items by then)."
+          },
+          {
+            "code": "long l = 1, r = 20;\nwhile (l < r) {\n    long m = l + (r - l) / 2;\n    long made = m / 2 + m / 3 + m / 7;\n    if (made >= 10) {\n        r = m;\n    } else {\n        l = m + 1;\n    }\n}\n// l == 12"
+          },
+          {
+            "figure": "l=1  r=20  m=10  made 9   F  l=11\nl=11 r=20  m=15  made 14  T  r=15\nl=11 r=15  m=13  made 11  T  r=13\nl=11 r=13  m=12  made 11  T  r=12\nl=11 r=12  m=11  made 9   F  l=12"
+          },
+          {
+            "text": "Five checks instead of twenty. With bounds up to a billion it is about 30 checks, which is why this is the standard move for \"minimise the maximum\" and \"smallest capacity that works\" problems. The lesson's shipping problem has exactly this shape."
+          }
+        ]
+      },
+      {
+        "title": "The largest that works",
+        "blocks": [
+          {
+            "text": "Some questions run the other way: true first, then false, and you want the **last** true. Example: the largest `m` with `m * m <= 30`. Do not write a new loop. Search for the first value that **fails** and step back one."
+          },
+          {
+            "figure": "m            3   4   5   6   7\nm * m        9  16  25  36  49\nm * m > 30   F   F   F   T   T\n\nfirst true is 6, so the answer is 5"
+          },
+          {
+            "code": "long l = 0, r = 31;      // r: surely true\nwhile (l < r) {\n    long m = l + (r - l) / 2;\n    if (m * m > 30) {\n        r = m;\n    } else {\n        l = m + 1;\n    }\n}\nlong root = l - 1;       // 5"
+          },
+          {
+            "text": "`long` matters here: with a large input, `m * m` in `int` wraps around to a garbage value and the test gives the wrong answer without any error.\n\nYou will also see the last true searched for directly: `l` is the last value known to work, a true test does `l = m` and a false one does `r = m - 1`. That version must round the middle **up**, `l + (r - l + 1) / 2` (the **upper mid**). With the usual round-down (the lower mid), `l = 3, r = 4` gives `m = 3`, and `l = m` changes nothing: the endless loop shown earlier. Searching for the first failure avoids the problem."
+          }
+        ]
+      },
+      {
+        "title": "The other style, and the library call",
+        "blocks": [
+          {
+            "text": "You will also meet the **closed** style, where `l` and `r` are both real candidate indices and the loop returns as soon as `a[m]` is the target. It suits \"return the index or -1\" searches and the rotated-array problem. Both styles are correct. Bugs come from mixing a line of one into the other."
+          },
+          {
+            "figure": "              half-open   closed\nstart r       a.Length    a.Length - 1\nloop while    l < r       l <= r\nmove r        r = m       r = m - 1\nmove l        l = m + 1   l = m + 1"
+          },
+          {
+            "text": "In the closed style `r = m - 1` throws `m` away, which is only safe because `m` was already checked and rejected.\n\n.NET has a built-in exact search. A found value returns its index. A missing value returns a negative number, and flipping its bits with `~` gives the insertion point."
+          },
+          {
+            "code": "int[] a = { 1, 3, 3, 3, 6, 8 };\nint i = Array.BinarySearch(a, 6);  // 4\nint j = Array.BinarySearch(a, 5);  // -5\nint ins = ~j;                      // 4\nint k = Array.BinarySearch(a, 3);  // some 3"
+          },
+          {
+            "text": "With duplicates it returns whichever copy it lands on, so it cannot find a first or last occurrence. That is why you still need the hand-written loop."
+          }
+        ]
+      },
+      {
+        "title": "How to recognise it",
+        "blocks": [
+          {
+            "bullets": [
+              "Sorted input and a required cost better than O(n).",
+              "\"First\", \"last\", \"insertion point\" or \"how many\" on sorted data.",
+              "\"Smallest value such that\" or \"minimise the largest\", with an easy check per candidate.",
+              "Any yes/no test that flips exactly once across the range."
+            ]
+          },
+          {
+            "text": "What it gets confused with: a pair with a given sum in a sorted array is two pointers (one index at each end, moving inward; see {{two-pointers-opposite}}), O(n) in one pass. Membership in unsorted data is a `HashSet`, because sorting first costs O(n log n). And if the predicate can flip back and forth, halving throws away regions that may hold the answer, so only a linear scan is safe."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "search a sorted array       O(log n)\nfirst and last occurrence   O(log n)\nanswer search, O(n) check   O(n log R)\nspace, iterative            O(1)\nsort first, then search     O(n log n)"
+          },
+          {
+            "text": "R is the size of the answer range, not the array length: the loop halves **values**, so it runs about log2(R) times and pays for one full check each time. Saying O(n log n) for an answer search is the most common complexity mistake in this topic."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The input is sorted (or sorted then rotated) and you need better than O(n).",
+      "You are asked for the first or last position where something holds: first element `>= x`, last occurrence, insertion point.",
+      "The problem says 'minimise the maximum', 'maximise the minimum' or 'smallest value such that ...', and checking one candidate value is easy.",
+      "Feasibility is monotonic: if a candidate works, every larger (or every smaller) candidate works too.",
+      "The required complexity is O(log n), or the value range is huge (up to 10^9) while n is modest.",
+      "A local comparison tells you which half must still contain an answer (finding a peak, meaning an element larger than both its neighbours, or the minimum of a rotated array)."
+    ],
+    "notWhen": [
+      "If the array is sorted and you need a **pair** with a given sum, use two pointers from both ends ({{two-pointers-opposite}}) because one O(n) pass beats a binary search per element at O(n log n).",
+      "If the data is unsorted and you only need membership or lookup by key, use a `HashSet` or `Dictionary` because it gives O(1) expected per query with no sort.",
+      "If the data is unsorted and the predicate is not monotonic in the index, use a linear scan because halving would discard regions that might hold the answer.",
+      "If there is a single query on unsorted data, use a linear scan because sorting first costs O(n log n), more than the one O(n) pass it replaces."
+    ],
+    "template": "int LowerBound(int[] a, int target) {\n    int l = 0, r = a.Length;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (a[m] >= target) {\n            r = m;\n        } else {\n            l = m + 1;\n        }\n    }\n    return l;\n}\n\nint Search(int[] a, int target) {\n    int i = LowerBound(a, target);\n    if (i < a.Length && a[i] == target) {\n        return i;\n    }\n    return -1;\n}",
+    "templateNotes": [
+      "`r = a.Length`, not `a.Length - 1`: the interval is half-open, so the answer 'no such index' (`a.Length`) can be represented.",
+      "`while (l < r)` stops when the interval is empty. `m` always lies in `[l, r - 1]`, so `a[m]` is always a valid index.",
+      "`l + (r - l) / 2` avoids the `int` overflow that `(l + r) / 2` can hit when both are large.",
+      "Predicate true means keep `m` as a candidate (`r = m`); false means discard it (`l = m + 1`). Both moves shrink the interval, so the loop terminates.",
+      "To customise, change only the predicate: `a[m] > target` gives upper bound, and `CanDo(m)` gives search on the answer space (with `l` and `r` set to the smallest and largest candidate answers).",
+      "Exact match is a post-check: the boundary index must be in range and must hold `target`."
+    ],
+    "walkthrough": "`a = [1, 3, 3, 5, 8]`, `target = 3`. Start with `l = 0, r = 5`.\nStep 1: `m = 2`, `a[2] = 3 >= 3` is true, so `r = 2`.\nStep 2: `m = 1`, `a[1] = 3 >= 3` is true, so `r = 1`.\nStep 3: `m = 0`, `a[0] = 1 >= 3` is false, so `l = 1`.\nNow `l == r == 1`: the loop ends and `LowerBound` returns 1, the **first** 3.\n`Search` checks `1 < 5` and `a[1] == 3`, and returns 1.\n\nWith `target = 4`, again from `l = 0, r = 5`:\nStep 1: `m = 2`, `a[2] = 3 >= 4` is false, so `l = 3`.\nStep 2: `m = 4`, `a[4] = 8 >= 4` is true, so `r = 4`.\nStep 3: `m = 3`, `a[3] = 5 >= 4` is true, so `r = 3`.\n`LowerBound` returns 3, the position of the 5.\n`a[3] != 4`, so `Search` returns -1, while 3 is still the correct insertion point.",
+    "time": "O(log n)",
+    "space": "O(1)",
+    "complexityWhy": "Each iteration halves the interval `[l, r)`, so there are at most about log2(n) + 1 iterations, each doing O(1) work. Only three ints are kept, so space is O(1); a recursive version would use O(log n) stack. On the answer space the bound becomes O(check * log(range)): the number of iterations depends on the size of the **value range**, and each iteration pays for one feasibility check, usually O(n).",
+    "pitfalls": [
+      "Mixing conventions: `r = a.Length - 1` with `while (l < r)` and `r = m` can never return `a.Length`, so 'every element is too small' yields a wrong index.",
+      "`l = m` with the lower mid: when `r == l + 1`, `m == l` and nothing changes, so the loop never ends. Use `l = m + 1`, or the upper mid `l + (r - l + 1) / 2` in a last-true search.",
+      "Returning as soon as `a[m] == target` when duplicates exist: you get an arbitrary occurrence, not the first or last.",
+      "`(l + r) / 2` overflows when `l + r` exceeds `int.MaxValue`, which is common on the answer space where bounds reach 10^9 or more.",
+      "Answer-space bounds that admit impossible candidates or exclude the answer: for shipping capacity the low bound must be the heaviest package, not 0 or 1.",
+      "Running binary search where the predicate is not monotonic: unsorted data, or a rotated array searched with the plain comparison."
+    ],
+    "csharpTips": [
+      "`Array.BinarySearch(a, x)` and `List<T>.BinarySearch(x)` return the index if found; otherwise a negative number whose bitwise complement `~i` is the insertion point. With duplicates they return **some** matching index, not necessarily the first.",
+      "`int` division truncates, so `(r - l) / 2` is the lower mid for non-negative values. Add 1 before dividing to get the upper mid.",
+      "Arithmetic is unchecked by default, so `m * m` silently wraps on overflow. Cast first, as in `(long)m * m`; `(long)(m * m)` casts too late.",
+      "`a.Max()` and `a.Sum()` need `using System.Linq;`. `Sum()` over `int` throws `OverflowException` if the total exceeds `int`, so sum into a `long` in a loop when values are large."
+    ]
+  },
+  "problems": [
+    {
+      "id": "binary-search-p1",
+      "title": "Search insert position",
+      "difficulty": "Easy",
+      "prompt": "Given a sorted array `a` of distinct ints and a `target`, return the index of `target` if it is present, otherwise the index where it would be inserted to keep `a` sorted. Example: for `a = [2, 5, 8, 11]`, `target = 8` gives 2, `target = 6` gives 2, `target = 1` gives 0 and `target = 20` gives 4.",
+      "insight": "**Key insight:** Present or absent, the answer is the same thing: the first index whose value is `>= target`. If `target` is there, that index holds it; if not, that is exactly the slot it would go into. So it is the plain first-true boundary search with no post-check, and `r = a.Length` lets the answer be one past the end.\n\nIn both cases the answer is the first index whose value is `>= target`: if `target` is present that is its position, and if not it is exactly where it would slot in. That is the boundary template with no post-check. The half-open `r = a.Length` matters, because inserting after the last element must return `a.Length`.",
+      "code": "int SearchInsert(int[] a, int target) {\n    int l = 0, r = a.Length;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (a[m] >= target) {\n            r = m;\n        } else {\n            l = m + 1;\n        }\n    }\n    return l;\n}",
+      "time": "O(log n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. The interval `[l, r)` starts with n candidates and at least halves on every iteration, so the loop runs at most about log2(n) + 1 times with O(1) work each. Only `l`, `r` and `m` are stored."
+    },
+    {
+      "id": "binary-search-p2",
+      "title": "First and last position of a target",
+      "difficulty": "Medium",
+      "prompt": "Given a sorted array `a` that may contain duplicates, return `[first, last]`, the first and last index of `target`, or `[-1, -1]` if it is absent, in O(log n). Example: for `a = [2, 4, 4, 4, 9]`, `target = 4` gives `[1, 3]` and `target = 5` gives `[-1, -1]`.",
+      "insight": "**Key insight:** Landing on any `a[m] == target` and walking outward is O(n) on an all-equal array. Instead run the first-true search twice: the first occurrence is the first index with `a[m] >= target`, and the last occurrence is one before the first index with `a[m] >= target + 1`. Passing a `long` keeps `target + 1` safe at `int.MaxValue`.\n\nStopping at the first `a[m] == target` lands on an arbitrary copy, and walking outward from it is O(n) when the array is all one value. Instead run the boundary search twice: the first occurrence is the lower bound of `target`, and the last occurrence is one before the lower bound of `target + 1` (the first value strictly greater, since the values are ints). Passing the bound as a `long` keeps `target + 1` safe when `target` is `int.MaxValue`.",
+      "code": "int[] SearchRange(int[] a, int target) {\n    int first = Lower(a, target);\n    if (first == a.Length || a[first] != target) {\n        return new[] { -1, -1 };\n    }\n    int last = Lower(a, (long)target + 1) - 1;\n    return new[] { first, last };\n}\n\nint Lower(int[] a, long x) {\n    int l = 0, r = a.Length;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (a[m] >= x) {\n            r = m;\n        } else {\n            l = m + 1;\n        }\n    }\n    return l;\n}",
+      "time": "O(log n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. Two independent boundary searches run, each at most about log2(n) + 1 iterations of O(1) work, so the total is O(log n) however many copies of `target` there are. The result array has a fixed size of 2."
+    },
+    {
+      "id": "binary-search-p3",
+      "title": "Ship packages within a number of days",
+      "difficulty": "Medium",
+      "prompt": "Packages with weights `w[i]` must be shipped **in the given order**. Each day you load a contiguous run of packages whose total weight does not exceed the ship's capacity. Return the smallest capacity that ships everything within `days` days. Example: `w = [2, 5, 1, 4, 3]`, `days = 2` gives 8, loading `[2, 5, 1]` then `[4, 3]`; capacity 7 would need three days.",
+      "insight": "**Key insight:** Search the **answer**, not the array. Capacity runs from the heaviest package to the total weight, and if capacity `c` works then every larger capacity works too, so `CanShip` reads false...false true...true and the boundary search finds the first true. `CanShip` is a greedy pass: fill each day until the next package would overflow, then start a new day.\n\nDo not search the array; search the **answer**. Capacity can be anything from the heaviest package (below that, one package never fits) to the total weight (everything in one day). If capacity `c` works, any larger capacity also works, so feasibility reads `false ... false true ... true` over that range and the boundary template finds the first `true`. The check is greedy, meaning it takes as much as it can at each step and never goes back ({{greedy-sort|the Greedy lesson}} is about that idea): keep loading until the next package would overflow, then start a new day. Filling every day as full as it goes never needs more days than another split would, so when the greedy count is over `days`, no schedule fits. `need` starts at 1 because the first day is already in use.\n\nThe trace searches the example. The range runs from 5 (the heaviest package) to 15 (the total). Each row shows `l`, `r`, the capacity `m` being tested, the days `CanShip` counts at that capacity, and the move that follows.",
+      "code": "int ShipWithinDays(int[] w, int days) {\n    int l = 0, r = 0;\n    foreach (int x in w) {\n        l = Math.Max(l, x);\n        r += x;\n    }\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (CanShip(w, m, days)) {\n            r = m;\n        } else {\n            l = m + 1;\n        }\n    }\n    return l;\n}\n\nbool CanShip(int[] w, int cap, int days) {\n    int need = 1, load = 0;\n    foreach (int x in w) {\n        if (load + x > cap) {\n            need++;\n            load = 0;\n        }\n        load += x;\n    }\n    return need <= days;\n}",
+      "time": "O(n log S)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of packages and S the sum of the weights. The search range is `[max(w), S]`, so there are O(log S) iterations, and each `CanShip` call scans all n packages: O(n log S) in total. Nothing is sorted, so O(n log n) is not the bound. Only a few ints are stored. The code keeps the total weight in an `int`, which assumes the sum fits (about 2.1 billion); if it might not, declare `l`, `r`, `m` and `load` as `long`.",
+      "trace": "w = [2, 5, 1, 4, 3], days = 2\n\nl   r   m   days at m     move\n5   15  10  2  fits       r = 10\n5   10  7   3  too many   l = 8\n8   10  9   2  fits       r = 9\n8   9   8   2  fits       r = 8\n\nl == r == 8"
+    },
+    {
+      "id": "binary-search-p4",
+      "title": "Search in a rotated sorted array",
+      "difficulty": "Medium",
+      "prompt": "A sorted array of **distinct** ints was rotated at an unknown pivot; for example `[1, 2, 4, 6, 7, 9]` became `[6, 7, 9, 1, 2, 4]`. Given such an array `a` and a `target`, return the index of `target` or -1, in O(log n). In the example, `target = 1` gives 3 and `target = 5` gives -1.",
+      "insight": "**Key insight:** The array has exactly one drop, and it cannot be on both sides of `m`, so at least one side of `m` is properly sorted. `a[l] <= a[m]` means the left part is sorted; otherwise the right part is. A sorted part has known endpoints, so one range check says whether `target` is inside it, and if not it must be on the other side.\n\nThe whole array is not sorted, but cutting it at `m` always leaves at least one side that is. A rotated array has one **drop**, the place where the values fall back to the smallest, and the drop cannot be on both sides of `m`. If `a[l] <= a[m]` there is no drop between them, so the left part `[l, m]` is sorted; otherwise the right part `[m, r]` is. A sorted part has known endpoints, so one range check tells you whether `target` lies inside it; if not, it must be on the other side. The `<=` matters: when `l == m` the left part is a single element and must count as sorted.\n\nThis is the closed style (`r = a.Length - 1`, `l <= r`, `r = m - 1`). Each pass tests `a[m]` for equality first, so `m` can be thrown away whichever way the search moves.\n\nThe trace searches `[7, 9, 1, 2, 4, 6]` for 9, an input that reaches both branches. Each row shows which part is sorted at that step, written as its first and last value, and whether 9 lies inside it.",
+      "code": "int SearchRotated(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;\n        if (a[m] == target) return m;\n        if (a[l] <= a[m]) {\n            if (a[l] <= target && target < a[m]) {\n                r = m - 1;\n            } else {\n                l = m + 1;\n            }\n        } else {\n            if (a[m] < target && target <= a[r]) {\n                l = m + 1;\n            } else {\n                r = m - 1;\n            }\n        }\n    }\n    return -1;\n}",
+      "time": "O(log n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. Every iteration does O(1) comparisons and discards the side that cannot contain `target`, so the closed interval `[l, r]` at least halves: O(log n) iterations. With duplicates allowed that guarantee breaks (when `a[l] == a[m] == a[r]` you cannot tell which side is sorted) and the worst case degrades to O(n).",
+      "trace": "a = [7, 9, 1, 2, 4, 6], target = 9\n\nl  r  m  a[m]  sorted part  9 in it?\n0  5  2  1     right 1..6   no: r = 1\n0  1  0  7     left  7..7   no: l = 1\n1  1  1  9     a[m] == 9    return 1"
+    }
+  ],
+  "questions": [
+    {
+      "id": "binary-search-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A sorted `int[] a` holds a million values, with duplicates. For a given `x`, return the first index whose value is `>= x` (or `a.Length` if there is none) in better than O(n). Which approach fits?",
+      "options": [
+        "Two pointers moving inward from both ends",
+        "Boundary binary search for the first `a[i] >= x`",
+        "A `HashSet<int>` of the values, then one lookup",
+        "Linear scan with an early exit at the first hit"
+      ],
+      "answer": 1,
+      "explanation": "The predicate `a[i] >= x` is false for a prefix of the sorted array and true for the rest, so the first true index is found by halving: O(log n). A hash set only answers 'is exactly `x` present' and knows nothing about order, so it cannot find the next larger value. The linear scan is correct but O(n), and {{two-pointers-opposite|two pointers from both ends}} has no pair condition to drive its moves.",
+      "after": 2
+    },
+    {
+      "id": "binary-search-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A **sorted** `int[] a` and a `target` are given. Return the indices of two elements that sum to `target`, using O(1) extra space and the best possible time. Which approach?",
+      "options": [
+        "Two pointers from both ends, moving one inward per step",
+        "For each element, binary search for its complement",
+        "Binary search on the answer space of possible sums",
+        "A `HashSet<int>` of the values seen so far"
+      ],
+      "answer": 0,
+      "explanation": "{{two-pointers-opposite|Two pointers}} wins: if `a[l] + a[r]` is too small move `l` right, if too large move `r` left, for O(n) total and O(1) space. Binary searching for each element's complement is correct but O(n log n), so it is not the best time. The hash set is O(n) time but breaks the O(1) space requirement and ignores the ordering. Sorted input does not automatically mean binary search: a pair condition on a sorted array is the two-pointer signal.",
+      "after": 9,
+      "uses": "two-pointers-opposite"
+    },
+    {
+      "id": "binary-search-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Stalls sit at sorted positions `pos[0..n-1]` on a line. Place `c` cows in stalls so that the **smallest** distance between any two cows is as large as possible. Which approach reaches O(n log(range))?",
+      "options": [
+        "Greedy: repeatedly split the widest remaining gap",
+        "Two pointers from both ends, moving the closer one",
+        "Binary search on the distance, with a greedy check",
+        "Binary search each stall for its nearest neighbour"
+      ],
+      "answer": 2,
+      "explanation": "'Maximise the minimum' is the answer-space signal. For a candidate distance `d`, a greedy left-to-right pass (place a cow whenever the stall is at least `d` past the last cow) tells you in O(n) whether `c` cows fit, and feasibility is monotonic: if `d` works, every smaller distance works. So you binary search for the last feasible `d` between 1 and `pos[n-1] - pos[0]`. Splitting the widest gap optimises locally and fails: with stalls 0 to 6 and 4 cows it reaches a minimum gap of 1 where 0, 2, 4, 6 achieves 2. {{two-pointers-opposite|Two pointers from both ends}} has no rule for which end to move.",
+      "after": 11
+    },
+    {
+      "id": "binary-search-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An **unsorted** `int[] a` with 100,000 values never changes. You must answer 100,000 queries of the form 'is `x` in the array?' with the lowest total expected time; extra memory is fine. Which approach?",
+      "options": [
+        "Sort a copy once, then binary search per query",
+        "Binary search the array as it is for each query",
+        "Linear scan of the whole array for each query",
+        "Build a `HashSet<int>` once, then `Contains` per query"
+      ],
+      "answer": 3,
+      "explanation": "Membership by exact value needs no order, so a hash set (the {{hash-tables}} lesson explains how it finds a value without scanning) gives an O(n) build and O(1) expected per query: O(n + q) in total. Sorting then binary searching is correct but costs O(n log n) to sort plus O(log n) per query, which is strictly more work. Binary search on the unsorted array is simply wrong, because halving relies on order. Reach for binary search when you need order-based answers (first value `>= x`, rank, nearest), not plain membership.",
+      "after": 9,
+      "uses": "hash-tables"
+    },
+    {
+      "id": "binary-search-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "In `int[] a` no two neighbours are equal, and positions outside the array count as minus infinity. Return the index of **any** element larger than both of its neighbours, in O(log n). The array is not sorted. Which approach?",
+      "options": [
+        "Linear scan for the global maximum",
+        "Binary search: compare `a[m]` with `a[m + 1]`, go uphill",
+        "Sort index-value pairs and take the largest",
+        "Two pointers inward, always dropping the smaller end"
+      ],
+      "answer": 1,
+      "explanation": "If `a[m] < a[m + 1]` the values rise at `m`, and because the far right edge is minus infinity a peak must exist to the right; otherwise one exists at `m` or to its left. That local comparison is enough to discard half the array, so it is O(log n) with no sorting. Scanning for the maximum and the {{two-pointers-opposite|two-pointer}} squeeze (one index at each end, moving inward) both return a valid peak but take O(n), and sorting is O(n log n). Binary search needs a rule that says which half still contains an answer, not necessarily sorted data.",
+      "after": 11
+    },
+    {
+      "id": "binary-search-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`int[] a` holds sensor readings in arrival order, with no ordering among the values. You need the first index `i` with `a[i] > limit`, for a single query. Which approach?",
+      "options": [
+        "Boundary binary search on the predicate `a[i] > limit`",
+        "Sort the readings, then lower-bound binary search",
+        "Linear scan from the left, stopping at the first hit",
+        "Binary search on the answer space of reading values"
+      ],
+      "answer": 2,
+      "explanation": "'First index where a predicate is true' sounds like boundary binary search, but that only works when the predicate is **monotonic** in the index: all false, then all true. Unsorted readings can cross `limit` in any pattern, so discarding a half could discard the answer. Sorting destroys the arrival order the question is about and costs O(n log n) for one query. A single O(n) scan is both correct and optimal here.",
+      "after": 9
+    },
+    {
+      "id": "binary-search-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A sorted array has 1,000,000 elements. Roughly how many loop iterations does one binary search need in the worst case?",
+      "options": [
+        "About 20",
+        "About 6",
+        "About 1,000",
+        "About 500,000"
+      ],
+      "answer": 0,
+      "explanation": "Each iteration halves the candidates, and 2^20 is about 1,000,000, so around 20 iterations (log base 2 of n) are enough. About 6 is log base 10, the wrong base: the search halves, it does not divide by ten. About 1,000 is the square root, and 500,000 is n / 2, the average for a linear scan.",
+      "after": 1
+    },
+    {
+      "id": "binary-search-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Minimum ship capacity: you binary search the capacity over `[max(w), sum(w)]`, and each feasibility check greedily scans all `n` weights. With `S = sum(w)`, what is the total time?",
+      "options": [
+        "O(n log n)",
+        "O(log n + log S)",
+        "O(n * S)",
+        "O(n log S)"
+      ],
+      "answer": 3,
+      "explanation": "The halving is over the **value range** of capacities, which has at most `S` candidates, so there are O(log S) iterations and each pays O(n) for the scan: O(n log S). O(n log n) is the reflex answer, but nothing is sorted and the number of iterations does not depend on `n`. O(n * S) would be trying every capacity in turn, which is exactly what the binary search avoids.",
+      "after": 16
+    },
+    {
+      "id": "binary-search-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A rotated sorted array may contain **duplicates**. The search handles the ambiguous case `a[l] == a[m] == a[r]` with `l++; r--;` and otherwise halves as usual. What is the worst-case time for `n` elements?",
+      "options": [
+        "O(log n)",
+        "O(n)",
+        "O(sqrt(n))",
+        "O(n log n)"
+      ],
+      "answer": 1,
+      "explanation": "When the three probes are equal you cannot tell which side is sorted, so you can only trim one element from each end. On an input such as all 2s with a single 1 hidden somewhere, that case fires on almost every iteration and the loop takes about n / 2 steps: O(n). O(log n) holds only for distinct values, where every iteration is guaranteed to halve. It never gets worse than O(n), because every iteration still removes at least one element, so O(n log n) is too pessimistic.",
+      "after": 17
+    },
+    {
+      "id": "binary-search-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "An unsorted array of `n` values must answer `q` queries, each asking how many elements are `<= x`. You sort once and run one upper-bound binary search per query. Total time?",
+      "options": [
+        "O(q log n)",
+        "O(n + q log n)",
+        "O((n + q) log n)",
+        "O(n * q)"
+      ],
+      "answer": 2,
+      "explanation": "The sort costs O(n log n) and each of the `q` searches costs O(log n), giving O(n log n + q log n) = O((n + q) log n). O(q log n) forgets the sort, which dominates whenever `q` is smaller than `n`. O(n + q log n) would need the data to arrive already sorted. O(n * q) is the brute-force count per query that the sort is there to avoid.",
+      "after": 10
+    },
+    {
+      "id": "binary-search-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This recursive search passes sub-arrays using C# ranges. What is its worst-case **time** on a sorted array of `n` elements?",
+      "code": "bool Has(int[] a, int t) {\n    if (a.Length == 0) return false;\n    int m = a.Length / 2;\n    if (a[m] == t) return true;\n    return a[m] < t\n        ? Has(a[(m + 1)..], t)\n        : Has(a[..m], t);\n}",
+      "options": [
+        "O(n): the slices copy n/2 + n/4 + ... elements",
+        "O(log n): an array slice is a constant-time view",
+        "O(n log n): every level copies all n elements",
+        "O(log^2 n): each slice costs O(log n) to create"
+      ],
+      "answer": 0,
+      "explanation": "A range expression on an array, such as `a[..m]`, allocates a **new array** and copies the elements (slicing a `Span<T>` is a free view, an array range is not). The recursion still has O(log n) levels, but the copies cost about n/2, then n/4, and so on, which sums to O(n) time and O(n) extra memory. It is not O(n log n), because the copied size halves at every level rather than staying at n. Passing `l` and `r` indices instead restores O(log n).",
+      "after": 17
+    },
+    {
+      "id": "binary-search-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "To count how many times `target` occurs in a sorted array, the code binary searches for **any** occurrence and then walks left and right while the neighbours equal `target`. What is the worst-case time for `n` elements?",
+      "options": [
+        "O(log n), because the binary search dominates",
+        "O(log^2 n), one extra search per neighbour",
+        "O(n log n), one binary search for each copy",
+        "O(n), when every element equals `target`"
+      ],
+      "answer": 3,
+      "explanation": "The walk visits every copy of `target`, and an array that is all one value has n copies, so the walk alone is O(n) and the binary search bought nothing. The O(log n) answer assumes few duplicates, which the worst case does not grant. The fix is two boundary searches, first index `>= target` and first index `> target`, whose difference is the count in O(log n) however many duplicates there are.",
+      "after": 15
+    },
+    {
+      "id": "binary-search-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the classic exact-match search on the closed interval `[l, r]`. It returns the index of `target`, or -1.",
+      "code": "int l = 0, r = a.Length - 1;\nwhile ([[1]]) {\n    int m = l + (r - l) / 2;\n    if (a[m] == target) return m;\n    if (a[m] < target) [[2]];\n    else r = m - 1;\n}\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "l < r",
+            "l <= r",
+            "l + 1 < r"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l = m",
+            "r = m - 1",
+            "l = m + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "With a closed interval, `l == r` still holds one unchecked element, so the loop must run while `l <= r`; `l < r` would skip that last candidate and miss, for example, the only element of a one-element array. Because `a[m]` has just been ruled out, the left pointer moves to `m + 1`. `l = m` keeps `m` in play and stalls forever once `l == m`, and `r = m - 1` would send both branches left.",
+      "after": 8
+    },
+    {
+      "id": "binary-search-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the search for the **last** index of `target` in a sorted array with duplicates (or -1 if it is absent).",
+      "code": "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if ([[1]]) r = m;\n    else l = m + 1;\n}\nint i = [[2]];\nif (i >= 0 && a[i] == target) return i;\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "a[m] >= target",
+            "a[m] > target",
+            "a[m] < target"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l",
+            "l - 1",
+            "l + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The loop finds the first index where the predicate is true. With `a[m] > target` that boundary is the upper bound: the first element strictly greater than `target`. Everything before it is `<= target`, so the last occurrence, if there is one, sits at `l - 1`, and the final check covers both 'absent' and an empty prefix (`i == -1`). Using `>=` gives the lower bound instead, where `l` is the **first** occurrence and `l - 1` is an element smaller than `target`.",
+      "after": 5
+    },
+    {
+      "id": "binary-search-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Koko eats at speed `m`: each hour she eats up to `m` bananas from a single pile, so a pile of `p` takes `ceil(p / m)` hours. Complete the search for the smallest speed that finishes every pile within `h` hours (`h >= piles.Length`).",
+      "code": "int l = 1, r = piles.Max();\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    long hours = 0;\n    foreach (int p in piles) {\n        hours += [[1]];\n    }\n    if ([[2]]) r = m;\n    else l = m + 1;\n}\nreturn l;",
+      "blanks": [
+        {
+          "options": [
+            "p / m",
+            "(p + m - 1) / m",
+            "p / m + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "hours < h",
+            "hours >= h",
+            "hours <= h"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Integer division truncates, so the ceiling of `p / m` for positive ints is `(p + m - 1) / m`. Plain `p / m` under-counts every pile that leaves a remainder, and `p / m + 1` over-counts piles that divide exactly. Speed `m` is feasible when the total is `<= h`: finishing in exactly `h` hours is allowed, so `hours < h` would reject valid speeds and return a speed that is too high. Feasible means the answer is `m` or smaller, hence `r = m`.",
+      "after": 13
+    },
+    {
+      "id": "binary-search-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the search for `t` in a rotated sorted array of distinct values.",
+      "code": "int l = 0, r = a.Length - 1;\nwhile (l <= r) {\n    int m = l + (r - l) / 2;\n    if (a[m] == t) return m;\n    if ([[1]]) {\n        if (a[l] <= t && t < a[m]) r = m - 1;\n        else l = m + 1;\n    } else {\n        if ([[2]]) l = m + 1;\n        else r = m - 1;\n    }\n}\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "a[l] < a[m]",
+            "a[m] <= a[r]",
+            "a[l] <= a[m]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "a[m] < t && t <= a[r]",
+            "a[m] < t && t < a[r]",
+            "a[l] < t && t <= a[r]"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "At least one side of `m` is sorted. `a[l] <= a[m]` means the left part `[l, m]` is, and the `<=` is essential: when `l == m` (two elements left) the single-element left part must count as sorted, otherwise `[3, 1]` searching for 1 goes the wrong way. `a[m] <= a[r]` tests the right side, which does not match the branch bodies. In the else branch the right part is sorted, so the target is there exactly when `a[m] < t && t <= a[r]`; a strict `t < a[r]` loses a target sitting at `a[r]`, and comparing with `a[l]` can never be true there because `a[l]` exceeds everything in the right part.",
+      "after": 17
+    },
+    {
+      "id": "binary-search-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the integer square root: return the largest `m` with `m * m <= x`, for any `x` from 0 to `int.MaxValue`.",
+      "code": "int l = 0, r = x / 2 + 1;\nwhile (l < r) {\n    int m = [[1]];\n    if ([[2]]) l = m;\n    else r = m - 1;\n}\nreturn l;",
+      "blanks": [
+        {
+          "options": [
+            "l + (r - l) / 2",
+            "l + (r - l + 1) / 2",
+            "l + (r - l - 1) / 2"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "m * m <= x",
+            "(long)(m * m) <= x",
+            "(long)m * m < x",
+            "(long)m * m <= x"
+          ],
+          "answer": 3
+        }
+      ],
+      "explanation": "This is a **last-true** search: `m * m <= x` holds for small `m` and then fails, and you want the largest `m` that passes, so the passing branch keeps `m` with `l = m`. That move only makes progress if `m` is the **upper** mid, `l + (r - l + 1) / 2`; with the lower mid, `l = 0, r = 1` gives `m = 0` and the loop never ends. The square needs 64 bits: the first probe can be as large as 2^29, so `m * m` wraps in `int`, and `(long)(m * m)` casts after the damage is done. Using `<` instead of `<=` returns 1 for `x = 4`.",
+      "after": 13
+    },
+    {
+      "id": "binary-search-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the exact-match binary search over the closed interval `[l, r]` (already initialised to `0` and `a.Length - 1`).",
+      "lines": [
+        "while (l <= r) {",
+        "    int m = l + (r - l) / 2;",
+        "    if (a[m] < target) l = m + 1;",
+        "    else if (a[m] > target) r = m - 1;",
+        "    else return m;",
+        "}",
+        "return -1;"
+      ],
+      "explanation": "The loop runs while the closed interval is non-empty (`l <= r`) and computes `m` before anything reads `a[m]`. The three-way chain has one legal order: `if`, then `else if`, then the bare `else`, which is the equality case and returns the index. Both moves skip `m` (`m + 1`, `m - 1`) because `a[m]` has just been compared and rejected. `return -1` comes after the loop, when the interval is empty and every candidate has been ruled out.",
+      "after": 8
+    },
+    {
+      "id": "binary-search-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the feasibility check for 'ship everything within `d` days at capacity `cap`'. `int days = 1, load = 0;` is already declared and every weight is `<= cap`.",
+      "lines": [
+        "foreach (int w in weights) {",
+        "    if (load + w > cap) {",
+        "        days++; load = 0;",
+        "    }",
+        "    load += w;",
+        "}",
+        "return days <= d;"
+      ],
+      "explanation": "For each package you first ask whether it still fits today; if not, a new day starts with an empty hold. Only then is the package loaded, so `load += w` must come after the `if` block: adding first would count the weight twice in the test and start new days too early. The verdict `days <= d` is returned once every package has been placed. This O(n) greedy check (it fills each day as full as it goes) is the monotonic predicate that the outer binary search over capacity calls.",
+      "after": 16
+    },
+    {
+      "id": "binary-search-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`g` is a non-empty grid sorted row by row, and each row starts above the previous row's last value. With `cols = g[0].Length`, `l = 0` and `r = rows * cols - 1` already set, arrange the code that returns whether `target` is present.",
+      "lines": [
+        "while (l < r) {",
+        "    int m = l + (r - l) / 2;",
+        "    if (g[m / cols][m % cols] >= target) r = m;",
+        "    else l = m + 1;",
+        "}",
+        "return g[l / cols][l % cols] == target;"
+      ],
+      "explanation": "Reading the rows end to end gives one sorted sequence of `rows * cols` values, so you binary search a virtual index and translate it: row `m / cols`, column `m % cols` (divide and take the remainder by the **column** count). The loop is the boundary form: it narrows `[l, r]` to the first cell that is `>= target`, or to the last cell if every value is smaller, and one equality check after the loop decides the answer. `m` is always below `r`, so `r = m` and `l = m + 1` both shrink the range. The total is O(log(rows * cols)) with no extra memory.",
+      "after": 12
+    },
+    {
+      "id": "binary-search-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the first index with `a[i] >= target`, or `a.Length` when every element is smaller. Tap the buggy line.",
+      "code": "int LowerBound(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (a[m] >= target) r = m;\n        else l = m + 1;\n    }\n    return l;\n}",
+      "bugLine": 2,
+      "fix": "    int l = 0, r = a.Length;",
+      "explanation": "With `while (l < r)` and `r = m` the interval is half-open: `r` is a position that is never probed and stands for 'the answer if nothing earlier qualifies'. Starting it at `a.Length - 1` makes the last index that unprobed fallback, so for `a = [1, 2]`, `target = 5` the loop ends at `l = 1` and returns 1 instead of 2. Starting `r` at `a.Length` lets the search return 'past the end'. The loop condition, the mid and both moves are the standard half-open template and are correct.",
+      "after": 4
+    },
+    {
+      "id": "binary-search-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the smallest capacity that ships all packages, in order, within `days` days (weights are positive and their sum fits in an `int`). Tap the buggy line.",
+      "code": "int ShipWithinDays(int[] w, int days) {\n    int l = 1, r = w.Sum();\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        int n = 1, load = 0;\n        foreach (int x in w) {\n            if (load + x > m) { n++; load = 0; }\n            load += x;\n        }\n        if (n <= days) r = m;\n        else l = m + 1;\n    }\n    return l;\n}",
+      "bugLine": 2,
+      "fix": "    int l = w.Max(), r = w.Sum();",
+      "explanation": "The check is greedy (it fills each day as full as it can) and assumes every single package fits in the hold: when `load + x > m` it starts a new day and loads `x` anyway. For capacities below the heaviest package that is false, so the check can report 'feasible' for an impossible capacity. With `w = [1, 1, 1, 10]` and `days = 4` it accepts every capacity down to 1 and returns 1 instead of 10. Starting the search at `w.Max()` removes those candidates. The rest is right: `>` (not `>=`) lets a day fill exactly to capacity, and `n <= days` with `r = m` is the usual first-true move.",
+      "after": 16
+    },
+    {
+      "id": "binary-search-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "No two neighbours in `a` are equal. This should return the index of any peak (an element greater than both neighbours, with the outside treated as minus infinity). Tap the buggy line.",
+      "code": "int FindPeak(int[] a) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (a[m] < a[m + 1]) l = m;\n        else r = m;\n    }\n    return l;\n}",
+      "bugLine": 5,
+      "fix": "        if (a[m] < a[m + 1]) l = m + 1;",
+      "explanation": "When `a[m] < a[m + 1]`, index `m` is not a peak (its right neighbour is larger) and a peak is guaranteed to its right, so `m` itself can be discarded: `l = m + 1`. Keeping it with `l = m` stalls as soon as `r == l + 1`, because the lower mid equals `l`: `a = [1, 2]` loops forever. `r = m` on the other branch is correct, since `m` may be the peak. `r = a.Length - 1` with `l < r` is also right here: `m < r` guarantees that `a[m + 1]` is in range.",
+      "after": 17
+    },
+    {
+      "id": "binary-search-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`LowerBound(a, x)` returns the first index with `a[i] >= x` (or `a.Length`). `a` is a sorted `int[]` with duplicates and `lo <= hi < int.MaxValue`. Select the code that counts the elements with `lo <= a[i] <= hi`.",
+      "optionsAreCode": true,
+      "options": [
+        "return LowerBound(a, hi)\n     - LowerBound(a, lo);",
+        "return LowerBound(a, hi + 1)\n     - LowerBound(a, lo) + 1;",
+        "return LowerBound(a, hi + 1)\n     - LowerBound(a, lo);",
+        "return LowerBound(a, hi)\n     - LowerBound(a, lo - 1);"
+      ],
+      "answer": 2,
+      "explanation": "`LowerBound(a, lo)` is the number of elements smaller than `lo`, and since the values are ints, `LowerBound(a, hi + 1)` is the number of elements `<= hi`. Their difference is exactly the count inside `[lo, hi]`, with no `+ 1` because both are counts, not inclusive indices. Using `LowerBound(a, hi)` stops before the copies of `hi` and under-counts; shifting both arguments down counts the values in `[lo - 1, hi - 1]` instead, so `[2, 2, 3]` with `lo = 2, hi = 3` gives 2 rather than 3. The `hi + 1` trick is how one lower-bound routine doubles as an upper bound.",
+      "after": 5
+    },
+    {
+      "id": "binary-search-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "A sorted array of distinct values was rotated by an unknown amount (possibly zero). Select the loop that finds its minimum. Each is preceded by `int l = 0, r = a.Length - 1;` and followed by `return a[l];`.",
+      "optionsAreCode": true,
+      "options": [
+        "while (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] > a[l]) l = m + 1;\n    else r = m;\n}",
+        "while (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] > a[r]) l = m + 1;\n    else r = m;\n}",
+        "while (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] > a[r]) l = m;\n    else r = m;\n}",
+        "while (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] > a[r]) l = m + 1;\n    else r = m - 1;\n}"
+      ],
+      "answer": 1,
+      "explanation": "Compare `a[m]` with the **right** end. If `a[m] > a[r]` the drop lies strictly right of `m`, so `l = m + 1`; otherwise `m..r` is ascending and the minimum is at `m` or to its left, so `r = m` keeps `m`. Comparing with `a[l]` cannot tell 'not rotated' from 'minimum on the right': on `[1, 2, 3]` it walks right and returns 3. `l = m` never terminates on `[2, 1]`, and `r = m - 1` throws `m` away when it is the minimum, returning 3 for `[3, 1, 2]`.",
+      "after": 17
+    },
+    {
+      "id": "binary-search-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Select the snippet that returns the first index with `a[i] >= t`, or `a.Length` if there is none, for every sorted input including the empty array.",
+      "optionsAreCode": true,
+      "options": [
+        "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= t) r = m - 1;\n    else l = m + 1;\n}\nreturn l;",
+        "int l = 0, r = a.Length - 1;\nwhile (l <= r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= t) r = m;\n    else l = m + 1;\n}\nreturn l;",
+        "int l = 0, r = a.Length - 1;\nwhile (l <= r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= t) r = m - 1;\n    else l = m + 1;\n}\nreturn r;",
+        "int l = 0, r = a.Length - 1;\nwhile (l <= r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= t) r = m - 1;\n    else l = m + 1;\n}\nreturn l;"
+      ],
+      "answer": 3,
+      "explanation": "The closed-interval version that returns `l` is correct even though it looks unlike the half-open template: every probed index is excluded (`m - 1` or `m + 1`), the loop runs until the interval is empty, and at that point `l` sits just past the last value smaller than `t`. Returning `r` there gives the index **before** the boundary. Mixing conventions breaks: `r = m - 1` with `l < r` drops a candidate that is never re-checked (`[1, 3]`, `t = 3` returns 0), and `r = m` with `l <= r` stops shrinking when `l == r`, so `[3]`, `t = 3` spins forever. A convention is the loop test plus both moves, and they must agree.",
+      "after": 12
+    },
+    {
+      "id": "binary-search-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `a = [2, 4, 4, 7, 9, 12]` and `target = 5`?",
+      "code": "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= target) r = m;\n    else l = m + 1;\n}\nreturn l;",
+      "options": [
+        "3",
+        "2",
+        "4",
+        "-1"
+      ],
+      "answer": 0,
+      "explanation": "This is lower bound: the first index whose value is `>= 5`. Trace: `l = 0, r = 6`, then `m = 3` (7, true) so `r = 3`; `m = 1` (4, false) so `l = 2`; `m = 2` (4, false) so `l = 3`. Now `l == r` and it returns 3, the position of the 7. It is not -1, because this form returns an insertion point rather than testing for equality, and 2 is the last value below 5, one short of the boundary.",
+      "after": 3
+    },
+    {
+      "id": "binary-search-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "For `piles = [4, 9, 5]` and `h = 5`, what does this return, and how many times is the `hours` total computed?",
+      "code": "int l = 1, r = 9;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    long hours = 0;\n    foreach (int p in piles) {\n        hours += (p + m - 1) / m;\n    }\n    if (hours <= h) r = m;\n    else l = m + 1;\n}\nreturn l;",
+      "options": [
+        "Returns 4 after 3 totals",
+        "Returns 5 after 4 totals",
+        "Returns 5 after 3 totals",
+        "Returns 6 after 2 totals"
+      ],
+      "answer": 2,
+      "explanation": "First `m = 5`: the hours are 1 + 2 + 1 = 4, within 5, so `r = 5`. Then `m = 3`: 2 + 3 + 2 = 7, too slow, so `l = 4`. Then `m = 4`: 1 + 3 + 2 = 6, still too slow, so `l = 5`. Now `l == r` and the loop ends with 5 after three totals. Speed 4 is the tempting answer if you take `9 / 4` as 2 instead of rounding up to 3. No fourth total is needed: when the interval collapses, `l` is already known to be the first feasible speed.",
+      "after": 6
+    },
+    {
+      "id": "binary-search-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Select all that apply. Which statements about binary search loops over `int` bounds with `0 <= l <= r` are true?",
+      "options": [
+        "`(l + r) / 2` can overflow `int`; `l + (r - l) / 2` cannot",
+        "The lower mid `l + (r - l) / 2` can equal `r` while `l < r`",
+        "With `while (l < r)` and a move `l = m`, the mid must round up",
+        "With `while (l <= r)`, a move `r = m` can loop forever",
+        "The half-open template fails if the predicate is never true"
+      ],
+      "answers": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "`l + r` can exceed `int.MaxValue` when both are large, while `r - l` never can for `0 <= l <= r`. A move of `l = m` only makes progress if `m > l`, and the lower mid equals `l` whenever `r == l + 1`, so that move needs the upper mid `l + (r - l + 1) / 2`. With `l <= r` the loop still runs when `l == r`, where `m == r` and `r = m` changes nothing, so closed intervals must move to `m - 1` or `m + 1`. The lower mid is always strictly below `r` when `l < r`, which is why `a[m]` is safe in the half-open template, and that template handles an all-false predicate by returning `n`.",
+      "after": 8
+    },
+    {
+      "id": "binary-search-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Peak finding moves `l = m + 1` when `a[m] < a[m + 1]` and `r = m` otherwise (neighbours are never equal, and outside the array counts as minus infinity). Which invariant guarantees that a peak always remains inside `[l, r]`?",
+      "options": [
+        "The global maximum of the array always stays in `[l, r]`",
+        "`a[l - 1] < a[l]` and `a[r] > a[r + 1]` (edges are -inf)",
+        "The values in `a[l..r]` are always sorted ascending",
+        "`a[m]` is always larger than both `a[l]` and `a[r]`"
+      ],
+      "answer": 1,
+      "explanation": "The loop maintains 'the array rises into `l` and falls after `r`': `a[l - 1] < a[l]` (or `l == 0`) and `a[r] > a[r + 1]` (or `r` is the last index). Moving `l = m + 1` after seeing `a[m] < a[m + 1]` preserves the first half, and `r = m` after `a[m] > a[m + 1]` preserves the second. A stretch that rises at its left edge and falls at its right must contain a local maximum, so when `l == r` that index is a peak. The global maximum can be discarded: `[10, 1, 2, 1]` moves `l` to 2 and returns the peak 2. Nothing in the window is sorted.",
+      "after": 17
+    },
+    {
+      "id": "binary-search-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Binary search keeps the undecided positions in `[l, r)` and probes the middle index `m`. The predicate is **true** at `m`. What is now known about the boundary, the first true index?",
+      "options": [
+        "It is strictly left of `m`, so `r = m - 1`",
+        "It is at `m` or to its left, so `r = m`",
+        "It is exactly `m`, so return `m` at once",
+        "It is strictly right of `m`, so `l = m + 1`"
+      ],
+      "answer": 1,
+      "explanation": "A true answer at `m` means the first true index cannot be after `m`, but it may be `m` itself or something earlier: nothing has been learned about the positions to the left. So `r = m`, which keeps `m` as the best candidate so far. Returning `m` at once would report some true index, not the first one. `l = m + 1` is the move for a false answer."
+    },
+    {
+      "id": "binary-search-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Binary search needs a **monotonic** yes/no question. Which row of answers over the positions 0 to 5 has that shape?",
+      "options": [
+        "F T F T T T",
+        "T F F F T T",
+        "F F T F T T",
+        "F F T T T T"
+      ],
+      "answer": 3,
+      "explanation": "Monotonic means the answers are all false up to some point and all true from there on, so there is exactly one boundary to find: here index 2. In each of the other rows a true is followed by a false somewhere. Halving relies on a false at `m` ruling out everything to its left; if the answers can flip back, a discarded half could still hold a true."
+    },
+    {
+      "id": "binary-search-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`a = [2, 5, 5, 5, 9]` and the question asked of each index is `a[i] >= 5`. Which index is the boundary that binary search finds?",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 0,
+      "explanation": "The answers are F T T T T, and the boundary is the **first** index where the answer is true: index 1, the first of the three 5s. Index 2 is where a search that returns as soon as the middle value equals 5 would stop, which is why that version breaks down with duplicates. Index 3 is the last 5 and index 4 is the first value greater than 5: answers to other questions."
+    },
+    {
+      "id": "binary-search-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`a = [3, 6, 8, 10]` and the question asked of each index is `a[i] >= 11`. What is the boundary?",
+      "options": [
+        "-1: nothing qualifies",
+        "0: the first index",
+        "4: one past the last index",
+        "3: the last index"
+      ],
+      "answer": 2,
+      "explanation": "No value is `>= 11`, so every answer is false and the boundary sits one past the end: index 4, which is also where 11 would be inserted to keep the array sorted. Index 3 holds 10, for which the answer is false. The boundary view never needs -1: one number says where a value is or where it would go, and the caller checks whether that index is inside the array."
+    },
+    {
+      "id": "binary-search-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "This loop searches `a = [1, 2, 5, 8, 9, 11]` for the first value `>= 9`, starting from `l = 0` and `r = 6`. What are `l` and `r` after the first pass?",
+      "code": "while (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= 9) {\n        r = m;\n    } else {\n        l = m + 1;\n    }\n}",
+      "options": [
+        "l = 0, r = 2",
+        "l = 4, r = 6",
+        "l = 3, r = 6",
+        "l = 0, r = 3"
+      ],
+      "answer": 1,
+      "explanation": "`m = 0 + (6 - 0) / 2 = 3`, and `a[3]` is 8, which is not `>= 9`. A false answer means index 3 and everything before it is false, so `l = m + 1 = 4` and `r` stays 6. `l = 3` would keep an index that is already known to be false. Moving `r` down to 3 is the step for a true answer."
+    },
+    {
+      "id": "binary-search-c06",
+      "after": 3,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the loop that returns the first index whose value is `>= x`, or `a.Length` if there is none.",
+      "code": "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= x) {\n        [[1]];\n    } else {\n        [[2]];\n    }\n}\nreturn l;",
+      "blanks": [
+        {
+          "options": [
+            "r = m - 1",
+            "r = m",
+            "l = m + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l = m",
+            "r = m",
+            "l = m + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A true test means the boundary is `m` or earlier, so `r = m` keeps `m` in play. `r = m - 1` throws away an index that may be the answer: on [3, 7] with x = 7 it returns 0. A false test means `m` and everything before it is too small, so `l = m + 1`. `l = m` stops moving once `r` is `l + 1`, because the middle rounds down to `l`, and the loop then runs for ever."
+    },
+    {
+      "id": "binary-search-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This should return the first index whose value is `>= 6`, but the true branch says `r = m - 1`. What does it return for `a = [2, 4, 6, 8]`?",
+      "code": "int l = 0, r = a.Length;\nwhile (l < r) {\n    int m = l + (r - l) / 2;\n    if (a[m] >= 6) {\n        r = m - 1;\n    } else {\n        l = m + 1;\n    }\n}\nreturn l;",
+      "options": [
+        "3",
+        "Nothing: the loop never ends",
+        "1",
+        "2"
+      ],
+      "answer": 2,
+      "explanation": "The first probe is `m = 2`, and 6 `>= 6` is true. Index 2 is in fact the boundary, but `r = m - 1 = 1` removes it from the range. The next probe, `m = 0`, is false, so `l = 1`; the loop ends and returns 1, the position of the 4. The correct move is `r = m`, which keeps `m`, because a true index may itself be the first true one. The range still shrinks on every pass, so the loop does end."
+    },
+    {
+      "id": "binary-search-c08",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Two machines take 2 and 5 minutes per item, so by minute `T` they have made `T / 2 + T / 5` items (integer division). What is the least `T` by which they have made at least 6 items between them?",
+      "options": [
+        "9",
+        "8",
+        "12",
+        "10"
+      ],
+      "answer": 3,
+      "explanation": "Test candidates the way the search would. T = 9 gives 4 + 1 = 5 items, not enough. T = 10 gives 5 + 2 = 7, enough. More time never makes fewer items, so everything below 10 fails and everything from 10 on passes: the boundary is 10. 12 is a safe upper bound, because the fast machine alone makes 6 items by then, but it is not the smallest time that works."
+    },
+    {
+      "id": "binary-search-c09",
+      "after": 7,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "You want the largest `m` with `3 * m <= 20`. The loop searches for the first `m` with `3 * m > 20` instead. Where does `l` end, and what is the answer?",
+      "options": [
+        "`l` ends at 6, and the answer is 5",
+        "`l` ends at 7, and the answer is 6",
+        "`l` ends at 6, and the answer is 6",
+        "`l` ends at 7, and the answer is 7"
+      ],
+      "answer": 1,
+      "explanation": "3 * 6 = 18 still fits and 3 * 7 = 21 does not, so the first value that **fails** is 7, and that is where the first-true loop stops. The largest value that works is the one just before it: `l - 1 = 6`. Reporting 7 forgets the step back. The trick lets the usual loop, with its usual two moves, answer a last-true question."
+    },
+    {
+      "id": "binary-search-c10",
+      "after": 7,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "A search for the **last** true value does `l = m` on a true test and `r = m - 1` on a false one. With `l = 5` and `r = 6`, which middle makes the range shrink whichever way the test goes?",
+      "options": [
+        "`(l + r) / 2`",
+        "`l + (r - l - 1) / 2`",
+        "`l + (r - l + 1) / 2`",
+        "`l + (r - l) / 2`"
+      ],
+      "answer": 2,
+      "explanation": "With the usual round-down middle, `m = 5 + (6 - 5) / 2 = 5`, and a true test does `l = m = 5`: nothing changes and the loop never ends. Rounding up gives `m = 5 + (6 - 5 + 1) / 2 = 6`, so a true test moves `l` to 6 and a false one moves `r` to 5. Either way the range shrinks. `(l + r) / 2` is 11 / 2 = 5, the same round-down value, and subtracting 1 before dividing gives 5 as well. A move of `l = m` always needs the upper mid."
+    },
+    {
+      "id": "binary-search-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`SearchInsert` returns the index of `target` in a sorted array, or the index where it would be inserted. It runs on `a = [10, 20, 30]`. Which of these targets make it return 1?",
+      "options": [
+        "10 and 15, but not 20",
+        "Only 20, the value at index 1",
+        "Only 15, the value that is missing",
+        "15 and 20, but not 10"
+      ],
+      "answer": 3,
+      "explanation": "The method returns the first index whose value is `>= target`. For 20 that is index 1, where it sits. For 15 it is also index 1: the 20 is the first value that is not below it, and that is exactly where 15 would be inserted. For 10 the first such index is 0. One rule covers both 'found' and 'not found', which is why the code needs no check after the loop."
+    },
+    {
+      "id": "binary-search-c12",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The rotated-array search tests `a[l] <= a[m]` to learn which side of `m` is sorted, then checks whether the target lies inside that side. It looks for 2 in `a = [6, 7, 9, 1, 2, 4]` in the closed style, where `l` and `r` are both real indices: on the first pass `l = 0`, `r = 5` and `m = 2`. What does it decide?",
+      "options": [
+        "Neither part is sorted, so it falls back to a linear scan",
+        "The left part, 6..9, is sorted; 2 is outside it, so `l = 3`",
+        "The left part, 6..9, is sorted; 2 is below 9, so `r = 1`",
+        "The right part, 9..4, is sorted; 2 is outside it, so `r = 1`"
+      ],
+      "answer": 1,
+      "explanation": "`a[l]` is 6 and `a[m]` is 9, so `a[l] <= a[m]`: there is no drop between them and the left part, 6 7 9, is sorted. A sorted part has known ends, and 2 does not lie between 6 and 9, so it must be on the other side: `l = m + 1 = 3`. Going left because 2 is smaller than 9 is plain binary search, and it is wrong here: the small values sit after the drop, to the right. The right part, 9 1 2 4, contains the drop, so it is not the sorted one."
+    }
+  ]
+}

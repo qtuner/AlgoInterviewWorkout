@@ -1,0 +1,1188 @@
+{
+  "id": "oop-solid",
+  "title": "OOP and SOLID in C#",
+  "tagline": "Classes, the four OOP ideas and the five SOLID principles, each with a violation, a fix and a sentence to say out loud.",
+  "lesson": {
+    "headings": {
+      "when": "Smells that name a principle",
+      "notWhen": "When to hold back",
+      "template": "The example to reproduce",
+      "complexity": "What it costs",
+      "timeLabel": "Run time",
+      "spaceLabel": "Code"
+    },
+    "idea": "Object-oriented programming (OOP) organises a program as **objects**: bundles of data plus the methods that are allowed to change that data. A **class** is the blueprint an object is built from. Four ideas carry it. **Encapsulation**: an object guards its own data. **Abstraction**: callers see what a thing does, not how. **Inheritance**: a class can start from another class, its base class, and add to it. **Polymorphism**: one call can run different code depending on the object behind it.\n\n**SOLID** is five rules of thumb for arranging classes so that a change stays small. Two of them mention an **interface**, which is a list of methods with no code in it: a contract that a class promises to fulfil. **S**ingle responsibility: a class has one reason to change. **O**pen/closed: add behaviour by adding code, not by editing code that works. **L**iskov substitution: a class that inherits from another must work anywhere the base class is expected. **I**nterface segregation: keep interfaces small, so nobody depends on methods they do not use. **D**ependency inversion: depend on an interface, and let someone else hand you the object that fulfils it.\n\nMost of it comes down to one move, which is the example below: put the part that varies behind an interface, and pass the object that implements it in through the constructor (the code that runs when an object is created). The class that receives it never has to be edited when a new implementation arrives, and a test can hand it a fake, a stand-in that only records what it was asked to do.\n\nCandidates report being asked this two ways: \"explain each SOLID principle\" and \"write a class and apply the principles\". For both, a small example and a trade-off beat a recited definition. The principles cost extra types and indirection (one more jump from a call to the code that actually runs), so over-applying them is a mistake of its own.",
+    "deepDive": [
+      {
+        "title": "Classes and objects",
+        "blocks": [
+          {
+            "text": "A **class** is a blueprint. It says what data each thing of that kind holds and what it can do. An **object** (also called an **instance**) is one thing built from the blueprint with `new`. One class, many objects, each with its own copy of the data."
+          },
+          {
+            "code": "public class Account {\n    private decimal _balance;\n\n    public string Owner { get; }\n    public decimal Balance => _balance;\n\n    public Account(string owner) {\n        Owner = owner;\n    }\n\n    public void Deposit(decimal amount) {\n        if (amount <= 0) {\n            throw new ArgumentException(\"amount\");\n        }\n        _balance += amount;\n    }\n}"
+          },
+          {
+            "bullets": [
+              "**Field** (`_balance`): a variable that lives inside each object.",
+              "**Property** (`Owner`, `Balance`): looks like a field to callers but runs code. `{ get; }` can be set only in the constructor. `{ get; private set; }` can also be changed by the class's own methods.",
+              "**Method** (`Deposit`): a function that belongs to the object and can use its fields.",
+              "**Constructor** (`Account(string owner)`): runs once, when `new` creates the object. It has the class's name and no return type. Its job is to leave the object in a valid state."
+            ]
+          },
+          {
+            "code": "var a = new Account(\"Ana\");\nvar b = new Account(\"Raj\");\na.Deposit(50);\n// a.Balance is 50, b.Balance is still 0"
+          },
+          {
+            "text": "`a` and `b` are two objects of one class. Inside a method, `this` is the object the method was called on, and `_balance` is short for `this._balance`."
+          }
+        ]
+      },
+      {
+        "title": "Access modifiers and static",
+        "blocks": [
+          {
+            "text": "An **access modifier** says who may touch a member."
+          },
+          {
+            "bullets": [
+              "`public`: any code anywhere.",
+              "`private`: only code inside this class. It is the default for members when you write nothing.",
+              "`protected`: this class and the classes that inherit from it.",
+              "`internal`: any code in the same project. It is the default for a class itself."
+            ]
+          },
+          {
+            "text": "Start with `private` and open up only what callers need. Everything public is a promise you have to keep.\n\nA **static** member belongs to the class itself, not to any one object. There is exactly one copy, shared by every instance, and you reach it through the class name."
+          },
+          {
+            "code": "public class Ticket {\n    private static int _next = 1;  // shared\n    public int Id { get; }         // per object\n\n    public Ticket() {\n        Id = _next;\n        _next++;\n    }\n}\nvar t1 = new Ticket();   // t1.Id is 1\nvar t2 = new Ticket();   // t2.Id is 2"
+          },
+          {
+            "text": "A static method has no `this`, so it cannot use instance fields: `Math.Max(a, b)` works on its arguments only. Static is right for pure helper functions and constants. Static data that changes is a global variable under another name: every caller shares it, tests interfere with each other, and two threads that change it at the same moment can lose an update (a race condition, see {{concurrency}})."
+          }
+        ]
+      },
+      {
+        "title": "Encapsulation and abstraction",
+        "blocks": [
+          {
+            "text": "**Encapsulation** means an object guards its own data: outside code can change it only through methods that enforce the rules. A rule that must always hold, such as \"the balance is never negative\", is called an **invariant**."
+          },
+          {
+            "code": "// Wrong: anyone can break the rule\npublic class Account {\n    public decimal Balance;\n}\n// somewhere far away:\nacct.Balance = -500;"
+          },
+          {
+            "text": "The `Account` in the first section is the right version: the field is private, `Balance` can only be read from outside, and `Deposit` rejects bad amounts. The balance changes in one place, so there is one place to check and one place to debug.\n\nA common leak is a private list handed out through a public property:"
+          },
+          {
+            "code": "private readonly List<string> _members = new();\npublic List<string> Members => _members;\n// a caller can now write:\n// team.Members.Clear();"
+          },
+          {
+            "text": "The caller receives the real list and can add or clear behind the class's back. `readonly` does not help: it stops the field being pointed at a different list, not the list being changed. Expose `IReadOnlyList<string>` built with `_members.AsReadOnly()`, or offer methods such as `Add` and a `Count` property instead.\n\n**Abstraction** means callers see **what** something does, not **how**. A method `Send(to, msg)` on an interface hides whether the message goes out by a mail server, a web call or a test fake (a stand-in object written only for a test).\n\nSpoken answer: \"Encapsulation hides an object's data behind methods, so its rules cannot be broken from outside. Abstraction hides how a job is done behind a small description of what is done.\""
+          }
+        ]
+      },
+      {
+        "title": "Inheritance and polymorphism",
+        "blocks": [
+          {
+            "text": "**Inheritance** lets a class (the **derived** class, or subclass) start from another class (the **base** class) and receive all its members. Write `class Manager : Employee`. It models \"is a\": a manager is an employee."
+          },
+          {
+            "code": "public class Employee {\n    public string Name { get; }\n    public Employee(string name) { Name = name; }\n    public virtual decimal Bonus() => 100m;\n    public string Badge() => \"Staff \" + Name;\n}\npublic class Manager : Employee {\n    public Manager(string name) : base(name) { }\n    public override decimal Bonus() => 500m;\n    public new string Badge() => \"Boss \" + Name;\n}"
+          },
+          {
+            "text": "`: base(name)` passes the argument up to the base constructor. `virtual` on a base method means \"a subclass may replace this\", and `override` in the subclass is the replacement. **Polymorphism** is the result: one call, `e.Bonus()`, runs different code depending on the real type of the object, decided while the program runs.\n\n`new` on a method is different and is nearly always a mistake: it **hides** the base method instead of replacing it. Which version runs then depends on the type of the **variable**, not on the object."
+          },
+          {
+            "figure": "Employee e = new Manager(\"Kim\");\ne.Bonus()   500        object decides\ne.Badge()   Staff Kim  variable decides\n\nManager m = new Manager(\"Kim\");\nm.Bonus()   500\nm.Badge()   Boss Kim"
+          },
+          {
+            "text": "This is why code can treat a mixed list uniformly: `foreach (Employee e in staff) total += e.Bonus();` gives every object its own bonus without a single `if`. The same works through an interface, shown in the next section.\n\nConstruction runs base first. For `new Manager(\"Kim\")` the order is:"
+          },
+          {
+            "figure": "1. Manager field initialisers\n2. Employee field initialisers\n3. Employee constructor body\n4. Manager constructor body"
+          },
+          {
+            "text": "A **field initialiser** is a value written on the field's own line, such as `private int _n = 5;`. The trap: if a base constructor calls a `virtual` method, the override runs during step 3, before the derived constructor body has assigned anything. Do not call virtual methods from constructors."
+          }
+        ]
+      },
+      {
+        "title": "Interfaces and abstract classes",
+        "blocks": [
+          {
+            "text": "An **interface** is a contract: a list of members with no code. A class that **implements** it must supply all of them. A variable of the interface type can hold any object whose class implements it, which gives polymorphism without a shared base class."
+          },
+          {
+            "code": "public interface IShape {\n    double Area();\n}\npublic class Circle : IShape {\n    public double R { get; }\n    public Circle(double r) { R = r; }\n    public double Area() => 3.14 * R * R;\n}\npublic class Box : IShape {\n    public double W { get; }\n    public double H { get; }\n    public Box(double w, double h) {\n        W = w;\n        H = h;\n    }\n    public double Area() => W * H;\n}"
+          },
+          {
+            "text": "An **abstract class** is a half-finished class. It cannot be created with `new`. It can hold fields, a constructor and finished methods, plus **abstract** methods, which have no body and which every concrete (non-abstract) subclass must `override`."
+          },
+          {
+            "code": "public abstract class Exporter {\n    public string Export(int[] data) {\n        return Header() + string.Join(\",\", data);\n    }\n    protected abstract string Header();\n}\npublic class SalesExporter : Exporter {\n    protected override string Header() =>\n        \"sales:\";\n}\n// new SalesExporter().Export(new[] { 1, 2 })\n// returns \"sales:1,2\""
+          },
+          {
+            "figure": "              interface  abstract class\nper class     many       only one\nfields, ctor  no         yes\nshared code   no         yes\nit says       can do     is a kind of"
+          },
+          {
+            "bullets": [
+              "Use an interface for a capability that unrelated classes share (`IComparable`, `IDisposable`), or wherever callers must not care which implementation they get, so that a test can pass a fake.",
+              "Use an abstract class when the subclasses are the same kind of thing **and** share state or code you would otherwise copy. A class gets only one base class, so this choice is expensive.",
+              "When unsure, start with an interface. An abstract base can be added under it later."
+            ]
+          },
+          {
+            "text": "Since C# 8 an interface may carry a default method body. Treat that as a tool for evolving published interfaces, not as the normal case."
+          }
+        ]
+      },
+      {
+        "title": "Composition over inheritance",
+        "blocks": [
+          {
+            "text": "**Composition** means building a class out of other objects it holds in fields (\"has a\"), instead of inheriting from them (\"is a\"). The standard advice is to prefer composition, and interviewers ask why."
+          },
+          {
+            "code": "// Inheritance: every List method leaks out\npublic class IntStack : List<int> {\n    public void Push(int x) { Add(x); }\n    public int Pop() {\n        int x = this[Count - 1];\n        RemoveAt(Count - 1);\n        return x;\n    }\n}\n// stack.Insert(0, 99) compiles and\n// puts a value at the bottom"
+          },
+          {
+            "code": "// Composition: only what a stack should do\npublic class IntStack {\n    private readonly List<int> _items = new();\n    public int Count => _items.Count;\n    public void Push(int x) { _items.Add(x); }\n    public int Pop() {\n        int x = _items[_items.Count - 1];\n        _items.RemoveAt(_items.Count - 1);\n        return x;\n    }\n}"
+          },
+          {
+            "bullets": [
+              "Inheritance publishes the whole base class. Composition exposes only the operations you choose.",
+              "A subclass depends on how the base class works inside, so a change to the base can break it without any compile error.",
+              "A class has one base class, fixed when you compile. A held object can be any implementation of an interface, and can be swapped while the program runs.",
+              "Combinations multiply under inheritance (`LoggingEmailNotifier`, `RetryingEmailNotifier`, `LoggingRetryingSmsNotifier`). With composition each feature is one small class."
+            ]
+          },
+          {
+            "text": "Inheritance is still right for a true \"is a\", where the subclass can stand in for the base everywhere. That test has a name, Liskov substitution, and its own section below."
+          }
+        ]
+      },
+      {
+        "title": "S: single responsibility",
+        "blocks": [
+          {
+            "text": "**A class should have only one reason to change.** A \"reason to change\" is a kind of request: the tax rules changed, the page layout changed, the storage changed. If different kinds of request land in the same class, it has more than one responsibility."
+          },
+          {
+            "code": "// Violates it: three reasons to change\npublic class Invoice {\n    private readonly List<decimal> _lines = new();\n    public void Add(decimal x) => _lines.Add(x);\n    public decimal Total() => _lines.Sum();\n    public string ToHtml() =>\n        $\"<b>Total: {Total()}</b>\";\n    public void Save(string path) =>\n        File.WriteAllText(path, ToHtml());\n}"
+          },
+          {
+            "code": "// Fixed: one reason each\npublic class Invoice {\n    private readonly List<decimal> _lines = new();\n    public void Add(decimal x) => _lines.Add(x);\n    public decimal Total() => _lines.Sum();\n}\npublic class InvoiceHtml {\n    public string Render(Invoice inv) =>\n        $\"<b>Total: {inv.Total()}</b>\";\n}\npublic class InvoiceFile {\n    public void Save(string path, string text) =>\n        File.WriteAllText(path, text);\n}"
+          },
+          {
+            "text": "How to recognise a violation: describe the class in one sentence. If you need \"and\" (\"it calculates the invoice **and** renders it **and** saves it\"), split it. Other signs: a class that needs a database, a mail server and a file system to be tested, or a name like `Manager`, `Helper` or `Utils`.\n\nIt does **not** mean one method per class. Five methods that all change for the same reason are one responsibility.\n\nSpoken answer: \"Single responsibility means a class has one reason to change. I keep calculating an invoice apart from rendering it and from saving it, so a change to the HTML cannot break the totals.\""
+          }
+        ]
+      },
+      {
+        "title": "O: open/closed",
+        "blocks": [
+          {
+            "text": "**You should be able to add new behaviour by adding new code, without editing code that already works.** \"Open\" means open for extension, \"closed\" means closed for modification."
+          },
+          {
+            "code": "// Violates it: every new shape edits Total\npublic class AreaCalculator {\n    public double Total(List<object> shapes) {\n        double sum = 0;\n        foreach (object s in shapes) {\n            if (s is Circle c) {\n                sum += 3.14 * c.R * c.R;\n            } else if (s is Box b) {\n                sum += b.W * b.H;\n            }\n        }\n        return sum;\n    }\n}"
+          },
+          {
+            "code": "// Fixed: each shape brings its own Area\npublic class AreaCalculator {\n    public double Total(List<IShape> shapes) {\n        double sum = 0;\n        foreach (IShape s in shapes) {\n            sum += s.Area();\n        }\n        return sum;\n    }\n}"
+          },
+          {
+            "text": "With the `IShape` interface from earlier, a triangle is one new class that implements `Area()`. `AreaCalculator` is not opened, not retested and cannot be broken by the addition.\n\nHow to recognise a violation: an `if`/`else` or `switch` chain on a type or a type code (\"csv\", \"json\", an enum), especially when the same chain appears in several methods, so one new case means edits in many places.\n\nThe honest caveat: nothing can be closed against every change. Put the interface where change really happens. One `if` with two fixed cases is fine.\n\nSpoken answer: \"Open/closed means I can add a new case by adding a class instead of editing tested code. I get there by putting the part that varies behind an interface, so a new shape is a new implementation, not another branch in a switch.\""
+          }
+        ]
+      },
+      {
+        "title": "L: Liskov substitution",
+        "blocks": [
+          {
+            "text": "**Code that works with a base type must keep working when it is handed any subtype, without knowing it.** A subclass has to honour the promises of its base class, not only match its method signatures."
+          },
+          {
+            "code": "public class Rect {\n    public virtual double Width { get; set; }\n    public virtual double Height { get; set; }\n    public double Area() => Width * Height;\n}\npublic class Square : Rect {\n    public override double Width {\n        get => base.Width;\n        set => base.Width = base.Height = value;\n    }\n    public override double Height {\n        get => base.Height;\n        set => base.Width = base.Height = value;\n    }\n}"
+          },
+          {
+            "code": "void Stretch(Rect r) {\n    r.Width = 4;\n    r.Height = 5;\n    Console.WriteLine(r.Area());\n}"
+          },
+          {
+            "figure": "Stretch(new Rect())     prints 20\nStretch(new Square())   prints 25"
+          },
+          {
+            "text": "`Stretch` was written against a promise every caller of `Rect` relies on: setting the height leaves the width alone. A square cannot keep that promise, so in code a `Square` **is not a** `Rect`, whatever geometry says. Every override compiles, and the program is still wrong.\n\nThe fix is to remove the inheritance. Both classes implement `IShape`, which promises only an area:"
+          },
+          {
+            "code": "public class Rect : IShape {\n    public double Width { get; }\n    public double Height { get; }\n    public Rect(double w, double h) {\n        Width = w;\n        Height = h;\n    }\n    public double Area() => Width * Height;\n}\npublic class Square : IShape {\n    public double Side { get; }\n    public Square(double side) { Side = side; }\n    public double Area() => Side * Side;\n}"
+          },
+          {
+            "bullets": [
+              "An override that throws `NotSupportedException`, or does nothing where the base did something.",
+              "A subclass that demands more than the base (rejects inputs the base accepted) or delivers less (returns `null` where the base never did).",
+              "Callers that test the real type, `if (r is Square)`, before daring to call a method."
+            ]
+          },
+          {
+            "text": "Spoken answer: \"Liskov substitution means a subclass must be usable anywhere its base class is expected without surprising the caller. The classic break is a Square that inherits from Rectangle: setting its width also changes its height, so code written for rectangles gets wrong answers. The fix is not to inherit.\""
+          }
+        ]
+      },
+      {
+        "title": "I: interface segregation",
+        "blocks": [
+          {
+            "text": "**No class should be forced to depend on methods it does not use.** Prefer several small interfaces, each describing one role, to one large interface."
+          },
+          {
+            "code": "// Violates it: one fat interface\npublic interface IMachine {\n    void Print(string doc);\n    void Scan(string doc);\n    void Fax(string doc);\n}\npublic class BasicPrinter : IMachine {\n    public void Print(string doc) { /* prints */ }\n    public void Scan(string doc) {\n        throw new NotSupportedException();\n    }\n    public void Fax(string doc) {\n        throw new NotSupportedException();\n    }\n}"
+          },
+          {
+            "code": "// Fixed: one interface per role\npublic interface IPrinter {\n    void Print(string doc);\n}\npublic interface IScanner {\n    void Scan(string doc);\n}\npublic class BasicPrinter : IPrinter {\n    public void Print(string doc) { /* prints */ }\n}\npublic class OfficeMachine : IPrinter, IScanner {\n    public void Print(string doc) { /* prints */ }\n    public void Scan(string doc) { /* scans */ }\n}"
+          },
+          {
+            "text": "A class that only prints now asks for an `IPrinter` and can be given either machine. It is impossible to hand it something that cannot print, and a test fake for it needs one method, not three.\n\nHow to recognise a violation: implementations full of `throw new NotSupportedException()` or empty bodies; a test fake that must implement ten methods to exercise one; a method that takes a `List<T>` but only loops over it (ask for `IEnumerable<T>`, or `IReadOnlyList<T>` if it needs an index).\n\nSpoken answer: \"Interface segregation means callers should depend only on the methods they use. I split a fat interface into small role interfaces, so a class that only prints depends on IPrinter and no implementation is forced to throw for things it cannot do.\""
+          }
+        ]
+      },
+      {
+        "title": "D: dependency inversion",
+        "blocks": [
+          {
+            "text": "**Important code should depend on abstractions, not on concrete helper classes.** A **dependency** is any other object a class needs to do its job. The principle says the business logic (sign up a user) should not be welded to a detail (this particular mail library)."
+          },
+          {
+            "code": "// Violates it: creates its own dependency\npublic class SignupService {\n    private readonly SmtpMailer _mailer\n        = new SmtpMailer();\n    public void Register(string email) {\n        _mailer.Send(email, \"Welcome\");\n    }\n}"
+          },
+          {
+            "code": "// Fixed: asks for an abstraction\npublic interface IMailer {\n    void Send(string to, string body);\n}\npublic class SignupService {\n    private readonly IMailer _mailer;\n    public SignupService(IMailer mailer) {\n        _mailer = mailer;\n    }\n    public void Register(string email) {\n        _mailer.Send(email, \"Welcome\");\n    }\n}"
+          },
+          {
+            "figure": "before:  SignupService ---> SmtpMailer\n\nafter:   SignupService ---> IMailer\n         SmtpMailer    ---> IMailer\n         (SmtpMailer implements it)"
+          },
+          {
+            "text": "The arrow that pointed at the detail now points at an interface, and the detail points at the interface too. That is the \"inversion\". A test can pass a `FakeMailer` that records calls in a list, with no mail server at all.\n\n**Dependency injection** (DI) is the technique that makes this work: an object receives its dependencies from outside instead of creating them with `new`. Receiving them as constructor parameters is **constructor injection**. A **DI container** is a library that performs the `new` calls for you; in ASP.NET Core, Microsoft's framework for web applications, you register a pair with `services.AddScoped<IMailer, SmtpMailer>()`. The one place where real classes are chosen is called the **composition root**, usually `Main`.\n\nHow to recognise a violation: `new SomeService()` inside business logic; a constructor parameter that is a concrete class; direct calls to `DateTime.Now` or `File.ReadAllText` in logic you want to unit test.\n\nSpoken answer: \"Dependency inversion means high-level code depends on an interface rather than on a concrete class. I pass the implementation in through the constructor, so I can swap SQL for a fake in tests without touching the service.\""
+          }
+        ]
+      },
+      {
+        "title": "Coupling, cohesion and the senior answer",
+        "blocks": [
+          {
+            "text": "Two words sit underneath all five principles. **Coupling** is how much one class knows about another; you want it low, so a change in one does not ripple into the other. **Cohesion** is how closely the things inside one class belong together; you want it high. S and I raise cohesion. O, L and D lower coupling."
+          },
+          {
+            "figure": "S  one reason to change\n   smell: \"and\" in the class summary\nO  add code, do not edit code\n   smell: switch on a type code\nL  subtypes keep the base's promises\n   smell: override that throws\nI  small role interfaces\n   smell: NotSupportedException\nD  depend on abstractions\n   smell: new Service() inside logic"
+          },
+          {
+            "text": "At senior level \"explain SOLID\" is not a recitation test. Reports from candidates suggest interviewers listen for a concrete example and a trade-off. A shape that works for each letter: one sentence of definition, one violation you have seen, what you changed, and what the change cost.\n\nThe cost is real, and saying so is part of a strong answer. Every interface is one more file and one more hop when reading the code. An interface with a single implementation that no test replaces is indirection with no benefit. Five tiny classes can be harder to follow than one clear 60-line class.\n\nA sentence worth having ready: \"I do not add the abstraction up front. I add it when the second implementation or the first test fake shows up, because by then I know where the change really is.\""
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "One class changes for unrelated reasons (calculating, formatting, saving): **single responsibility**. Split it by reason to change.",
+      "A `switch` or `if` chain on a type or type code that grows with every new case: **open/closed**. Put the part that varies behind an interface.",
+      "An override that throws or does nothing, or callers that need `if (x is Sub)`: **Liskov substitution**. Stop inheriting, or move the method to the types that can honour it.",
+      "Implementations that throw `NotSupportedException`, or a test fake that needs ten methods to exercise one: **interface segregation**. Split into role interfaces.",
+      "`new SomeService()` inside business logic, or a constructor that takes a concrete class: **dependency inversion**. Take an interface in the constructor.",
+      "A subclass that only wants to reuse a few methods of its base: prefer **composition**. Hold the object in a private field and expose what you choose."
+    ],
+    "notWhen": [
+      "If a class has one implementation and no test needs a fake, skip the interface because it adds a file and a hop for no gain; extract it when the second implementation appears.",
+      "If there are two fixed cases in one place, use a plain `if` because open/closed pays off only where new cases really keep arriving.",
+      "If several methods all change for the same reason, keep them in one class because single responsibility counts reasons to change, not methods.",
+      "If the thing is plain data (a point, a money amount, a list), create it with `new` directly because dependency inversion is for services whose behaviour you may swap, not for values."
+    ],
+    "template": "public interface INotifier {\n    void Send(string to, string msg);\n}\n\npublic class EmailNotifier : INotifier {\n    public void Send(string to, string msg) {\n        Console.WriteLine($\"Email {to}: {msg}\");\n    }\n}\n\npublic class SmsNotifier : INotifier {\n    public void Send(string to, string msg) {\n        Console.WriteLine($\"SMS {to}: {msg}\");\n    }\n}\n\npublic class OrderService {\n    private readonly INotifier _notifier;\n\n    public OrderService(INotifier notifier) {\n        _notifier = notifier;\n    }\n\n    public void Place(string who, int total) {\n        _notifier.Send(who, $\"Total {total}\");\n    }\n}",
+    "templateNotes": [
+      "`INotifier` is the abstraction. It has one small job, which is also interface segregation: nobody who only wants to send is made to depend on anything else.",
+      "`EmailNotifier` and `SmsNotifier` are the details. Adding a `PushNotifier` is one new class and nothing existing is edited: open/closed.",
+      "`private readonly INotifier _notifier;` The field is typed as the interface, never as a concrete class. `readonly` means it is assigned once, in the constructor.",
+      "The constructor is the injection point (constructor injection). `OrderService` never writes `new EmailNotifier()`, so it does not know which notifier it holds: dependency inversion.",
+      "The choice is made outside, in one place: `new OrderService(new EmailNotifier())`. A test writes `new OrderService(fake)` instead.",
+      "Either implementation can be passed and `OrderService` works the same way. That is Liskov substitution holding."
+    ],
+    "walkthrough": "`var svc = new OrderService(new EmailNotifier());`\nThe constructor stores the `EmailNotifier` in `_notifier`, which is typed as `INotifier`.\n\n`svc.Place(\"ana\", 30);`\n`Place` calls `_notifier.Send(\"ana\", \"Total 30\")`. The object behind the interface is an `EmailNotifier`, so that class's `Send` runs.\nOutput: `Email ana: Total 30`\n\n`var svc2 = new OrderService(new SmsNotifier());`\n`svc2.Place(\"raj\", 12);`\nThe same `OrderService` code, a different object behind the interface.\nOutput: `SMS raj: Total 12`\n\nIn a unit test, pass a `FakeNotifier` whose `Send` adds its arguments to a list, call `Place(\"ana\", 30)`, and check that the list holds exactly one entry: `ana`, `Total 30`. No mail server is involved.\n\nNew requirement, push notifications: write `class PushNotifier : INotifier` and change the one line that builds the service. `OrderService`, `EmailNotifier` and `SmsNotifier` are not opened.",
+    "time": "negligible",
+    "space": "more types",
+    "complexityWhy": "A call through an interface is one indirect call, a few nanoseconds, and almost never matters. The real cost is paid by the reader: each interface is another type to name, another file, and one more jump to find out what actually runs. That cost buys something only where a second implementation or a test fake exists or is clearly coming.\n\nAt senior level the judgement tends to matter more than the definitions: where would you put the interface, what does it cost, and when would you leave the code alone. Reports vary by team, so treat that as a tendency and not as a rule.",
+    "pitfalls": [
+      "Reciting five definitions with no example. Have one violation you can sketch in six lines, and its fix, for each letter.",
+      "Reading single responsibility as \"one method per class\" and shattering a cohesive class into fragments.",
+      "Injecting a concrete class (`OrderService(SqlRepo repo)`) and calling it dependency inversion. Injection without an abstraction inverts nothing.",
+      "Writing `new` instead of `override`: the base version still runs whenever the object is used through a base-typed variable.",
+      "Patching a Liskov break with `if (x is Square)` in the caller. That moves the problem into every caller and breaks open/closed as well.",
+      "Returning a private `List<T>` from a public property. Callers can change it, and the class's rules no longer hold."
+    ],
+    "csharpTips": [
+      "Members are `private` by default and classes are `internal` by default. `{ get; }` can be set only in the constructor; `{ get; private set; }` also anywhere inside the class.",
+      "`override` needs the base method to be `virtual`, `abstract` or itself an `override`. `sealed` on a class stops anyone inheriting from it.",
+      "A class lists its base class first and then its interfaces: `class Checking : Account, IWithdrawable`. One base class, any number of interfaces.",
+      "`private readonly List<int> _items = new();` uses target-typed `new`: the type comes from the left-hand side.",
+      "By convention interface names start with `I` (`INotifier`) and private fields with an underscore (`_notifier`)."
+    ]
+  },
+  "problems": [
+    {
+      "id": "oop-solid-p1",
+      "title": "Untangle a class that does everything",
+      "difficulty": "Medium",
+      "prompt": "`ReportService.Run(format)` does everything itself: it creates a `SqlSalesDb` and loads the sales, adds them up, builds the text with an `if` on `format` (\"html\" or anything else), and writes the result with `File.WriteAllText`. The original is shown under the insight. Say which SOLID principles it breaks, then refactor it so that a new format or a new destination needs no edit to `ReportService`, and so that it can be unit tested without a database or a disk.",
+      "insight": "**Key insight:** Each reason the class could change (where sales come from, how the report looks, where it goes) becomes its own interface handed to the constructor, so `Run` is left with only the sequence load, total, render, write. A new format or sink is a new class, and a test passes three fakes, which is why no database or disk is needed.\n\nName the violations first. **Single responsibility**: the class changes when the database changes, when the layout changes and when the destination changes. **Open/closed**: a new format means another branch in `Run`. **Dependency inversion**: it creates `SqlSalesDb` and calls `File` directly, so it cannot run without them.\n\nThe refactoring gives each reason to change its own small interface and passes all three in through the constructor. `ReportService` is left with one job, the sequence: load, total, render, write. A test passes three fakes. A PDF format is one new class.\n\nSay the cost too: one class became one class plus three interfaces. That is worth it here because formats and destinations really do multiply; for a ten-line script it would not be.",
+      "trace": "BEFORE\nclass ReportService {\n  public void Run(string format) {\n    var db = new SqlSalesDb();\n    decimal total = db.Load().Sum();\n    string text;\n    if (format == \"html\")\n      text = \"<h1>\" + total + \"</h1>\";\n    else\n      text = \"total,\" + total;\n    File.WriteAllText(\"r.txt\", text);\n  }\n}",
+      "code": "public interface ISalesSource {\n    List<decimal> Load();\n}\npublic interface IReportFormat {\n    string Render(decimal total);\n}\npublic interface IReportSink {\n    void Write(string text);\n}\npublic class HtmlFormat : IReportFormat {\n    public string Render(decimal total) =>\n        $\"<h1>{total}</h1>\";\n}\npublic class ReportService {\n    private readonly ISalesSource _source;\n    private readonly IReportFormat _format;\n    private readonly IReportSink _sink;\n\n    public ReportService(ISalesSource source,\n            IReportFormat format,\n            IReportSink sink) {\n        _source = source;\n        _format = format;\n        _sink = sink;\n    }\n\n    public void Run() {\n        decimal total = _source.Load().Sum();\n        _sink.Write(_format.Render(total));\n    }\n}",
+      "time": "n/a",
+      "space": "n/a",
+      "complexityWhy": "Cost is not the point here; the running time is the same before and after. What changed is the number of reasons `ReportService` has to be edited: three before, and after only a change to the sequence of steps itself."
+    },
+    {
+      "id": "oop-solid-p2",
+      "title": "Fix a Liskov violation",
+      "difficulty": "Medium",
+      "prompt": "`Account` has `Deposit` and a `virtual Withdraw`. `FixedDeposit : Account` overrides `Withdraw` to throw `NotSupportedException`, because its money is locked. `Bank.CollectFee(List<Account> accounts)` withdraws 1 from every account and now crashes as soon as the list contains a `FixedDeposit`. Fix the design so that this mistake cannot be written.",
+      "insight": "**Key insight:** A subclass that throws for an inherited method is breaking the base type's promise, so shrink the promise: `Account` keeps only what every account can do, and withdrawing moves to `IWithdrawable`. `CollectFee` then asks for `List<IWithdrawable>`, and handing it a `FixedDeposit` fails at compile time instead of at run time.\n\nThe base class made a promise, \"every account can withdraw\", that one subclass cannot keep. That is the Liskov break: `FixedDeposit` cannot stand in for `Account`.\n\nThe fix is to make the base type promise only what **every** account can do (hold a balance, accept a deposit) and to move withdrawing into a separate interface that only the accounts able to do it implement. `CollectFee` now asks for `IWithdrawable`, and passing it a `FixedDeposit` is a compile error instead of a crash at run time.\n\nTwo tempting patches are wrong. `if (a is FixedDeposit) continue;` in the caller has to be repeated by every caller and edited for every new account type. An override that does nothing hides the failure: the fee silently goes uncollected.",
+      "code": "public abstract class Account {\n    public decimal Balance { get; protected set; }\n\n    public void Deposit(decimal amt) {\n        if (amt <= 0) {\n            throw new ArgumentException(\"amt\");\n        }\n        Balance += amt;\n    }\n}\npublic interface IWithdrawable {\n    void Withdraw(decimal amt);\n}\npublic class Checking : Account, IWithdrawable {\n    public void Withdraw(decimal amt) {\n        if (amt <= 0 || amt > Balance) {\n            throw new ArgumentException(\"amt\");\n        }\n        Balance -= amt;\n    }\n}\npublic class FixedDeposit : Account {\n}\npublic class Bank {\n    public void CollectFee(\n            List<IWithdrawable> accounts) {\n        foreach (var a in accounts) {\n            a.Withdraw(1m);\n        }\n    }\n}",
+      "time": "n/a",
+      "space": "n/a",
+      "complexityWhy": "Cost is not the point. The gain is that a whole class of bug moved from run time to compile time: a list of `IWithdrawable` cannot contain an account that refuses to withdraw."
+    },
+    {
+      "id": "oop-solid-p3",
+      "title": "Split a fat interface",
+      "difficulty": "Medium",
+      "prompt": "`IDocStore` declares `Read(id)`, `Write(id, text)` and `Delete(id)`. `ArchiveStore` is read-only storage, so its `Write` and `Delete` throw `NotSupportedException`. `ReportJob` only ever reads, yet its test fake has to implement all three methods. Redesign the interfaces so that no class throws for something it cannot do and `ReportJob` depends only on what it uses.",
+      "insight": "**Key insight:** Reading and changing are two roles, so give each its own interface and let classes implement only the roles they really have. `ArchiveStore` is just an `IDocReader` with nothing left to throw, and `ReportJob` takes an `IDocReader`, so its test fake is one method. `Write` and `Delete` stay together because anything that can do one can do the other.\n\nThis is interface segregation. The fat interface describes two roles, reading and changing, and forces every implementer and every caller to take both.\n\nSplit it by role. `ArchiveStore` implements only `IDocReader`, so there is nothing left to throw. `LiveStore` implements both. `ReportJob` asks for an `IDocReader` and can be given either store, or a one-method fake in a test. A class that needs both roles simply asks for both interfaces.\n\nDo not overdo the split: `Write` and `Delete` stay together because everything that can do one can do the other. One interface per method is the opposite mistake.",
+      "code": "public interface IDocReader {\n    string Read(int id);\n}\npublic interface IDocWriter {\n    void Write(int id, string text);\n    void Delete(int id);\n}\npublic class ArchiveStore : IDocReader {\n    private readonly Dictionary<int, string> _d;\n\n    public ArchiveStore(\n            Dictionary<int, string> docs) {\n        _d = docs;\n    }\n    public string Read(int id) => _d[id];\n}\npublic class LiveStore : IDocReader, IDocWriter {\n    private readonly Dictionary<int, string> _d\n        = new();\n\n    public string Read(int id) => _d[id];\n    public void Write(int id, string text) {\n        _d[id] = text;\n    }\n    public void Delete(int id) { _d.Remove(id); }\n}\npublic class ReportJob {\n    private readonly IDocReader _reader;\n\n    public ReportJob(IDocReader reader) {\n        _reader = reader;\n    }\n    public int Length(int id) =>\n        _reader.Read(id).Length;\n}",
+      "time": "n/a",
+      "space": "n/a",
+      "complexityWhy": "Cost is not the point. Each store is still a dictionary with O(1) expected reads and writes; what changed is that the type of a parameter now says exactly what the code will do with it."
+    },
+    {
+      "id": "oop-solid-p4",
+      "title": "A payment processor you extend without editing",
+      "difficulty": "Hard",
+      "prompt": "`Checkout.Pay(kind, amount)` contains `switch (kind)` with a `case \"card\"` and a `case \"paypal\"`, each with its payment code inline. A new payment method is added every quarter, and each time `Checkout` is edited and retested. Redesign it so that a new method is a new class and `Checkout` is never opened again. The method is still chosen by a string that arrives at run time.",
+      "insight": "**Key insight:** Turn the `switch` into data: each method is an `IPayment` that knows its own `Name`, and `Checkout` builds a dictionary from those names once in its constructor. `Pay` becomes a lookup plus one `Charge` call, so adding a method is a new class registered where the program starts, and `Checkout` is never edited.\n\nOpen/closed and dependency inversion together. Each payment method becomes a class behind `IPayment`, and each one knows its own name. `Checkout` receives all of them through its constructor and indexes them by name once, so `Pay` is a dictionary lookup followed by one polymorphic call.\n\nThe `switch` has not disappeared so much as turned into data. Adding Apple Pay is one new class plus one entry in the list that is built where the program starts (the composition root); `Checkout` and the existing methods are untouched. Unknown names still fail loudly.\n\nTrade-off to say out loud: for two methods that never change, the original `switch` was shorter and easier to read. This design earns its keep because the list keeps growing.",
+      "code": "public interface IPayment {\n    string Name { get; }\n    void Charge(decimal amt);\n}\npublic class CardPayment : IPayment {\n    public string Name => \"card\";\n    public void Charge(decimal amt) {\n        Console.WriteLine($\"Card charged {amt}\");\n    }\n}\npublic class PayPalPayment : IPayment {\n    public string Name => \"paypal\";\n    public void Charge(decimal amt) {\n        Console.WriteLine($\"PayPal sent {amt}\");\n    }\n}\npublic class Checkout {\n    private readonly Dictionary<string, IPayment>\n        _by = new();\n\n    public Checkout(IEnumerable<IPayment> all) {\n        foreach (var p in all) _by[p.Name] = p;\n    }\n\n    public void Pay(string kind, decimal amt) {\n        if (!_by.TryGetValue(kind, out var m)) {\n            throw new ArgumentException(kind);\n        }\n        m.Charge(amt);\n    }\n}",
+      "time": "O(1) per payment",
+      "space": "O(m)",
+      "complexityWhy": "m is the number of payment methods. The constructor fills the dictionary once in O(m). Each `Pay` is one expected O(1) dictionary lookup and one call through the interface, however many methods exist, where the `switch` on strings also had to compare names."
+    }
+  ],
+  "questions": [
+    {
+      "id": "oop-solid-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Which SOLID principle does this class most clearly violate? (Method bodies are left out.)",
+      "code": "class Employee {\n    public string Name { get; set; }\n    public decimal Salary { get; set; }\n    public decimal CalculateTax() { ... }\n    public string ToHtmlPayslip() { ... }\n    public void SaveToDatabase() { ... }\n}",
+      "options": [
+        "Single responsibility",
+        "Open/closed",
+        "Liskov substitution",
+        "Interface segregation",
+        "Dependency inversion"
+      ],
+      "answer": 0,
+      "explanation": "The class has three unrelated reasons to change: the tax rules, the payslip layout and the storage. That is the definition of a **single responsibility** violation, and the fix is to move tax, rendering and saving into their own classes. Interface segregation is the nearest neighbour, but it is about callers forced to depend on a wide interface, and there is no interface here. Nothing is inherited, so Liskov does not apply, and there is no growing chain of cases for open/closed. Whether `SaveToDatabase` also creates its own connection, which would be a dependency inversion problem, cannot be seen from the signatures.",
+      "after": 7
+    },
+    {
+      "id": "oop-solid-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A new carrier is added every few months, and each time this method is edited and retested. Which SOLID principle does it most clearly violate?",
+      "code": "decimal ShippingCost(string carrier, decimal kg) {\n    if (carrier == \"post\") {\n        return 4m + 1m * kg;\n    } else if (carrier == \"courier\") {\n        return 9m + 2m * kg;\n    } else if (carrier == \"drone\") {\n        return 15m;\n    }\n    throw new ArgumentException(carrier);\n}",
+      "options": [
+        "Liskov substitution",
+        "Single responsibility",
+        "Dependency inversion",
+        "Open/closed",
+        "Interface segregation"
+      ],
+      "answer": 3,
+      "explanation": "Every new carrier means modifying code that already works, which is what **open/closed** forbids. With one `IShippingRate` class per carrier, a new carrier is a new class and this method never changes. Single responsibility is tempting, but the method has a single job (the shipping cost); the trouble is how new cases arrive. It creates no service objects, so dependency inversion is not the issue, and with no subclasses or interfaces the other two cannot apply.",
+      "after": 8
+    },
+    {
+      "id": "oop-solid-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`Sum` is existing code that has always worked with `Parser`. Which SOLID principle does adding `StrictParser` violate?",
+      "code": "class Parser {\n    public virtual int Parse(string s) {\n        return int.Parse(s.Trim());\n    }\n}\nclass StrictParser : Parser {\n    public override int Parse(string s) {\n        if (s != s.Trim()) {\n            throw new FormatException();\n        }\n        return int.Parse(s);\n    }\n}\nint Sum(Parser p, string[] cells) {\n    int sum = 0;\n    foreach (string c in cells) sum += p.Parse(c);\n    return sum;\n}",
+      "options": [
+        "Open/closed",
+        "Liskov substitution",
+        "Interface segregation",
+        "Single responsibility",
+        "Dependency inversion"
+      ],
+      "answer": 1,
+      "explanation": "`Parser` accepts text with spaces around the number. `StrictParser` rejects input its base class accepted, so `Sum` breaks when it is handed one for a cell such as `\" 42 \"`: the subclass cannot stand in for the base. That is **Liskov substitution**; a subclass may accept more than its base, never less. Open/closed is the tempting answer because behaviour was added by extension, but extending is exactly what open/closed asks for; the fault is that the extension broke the base's promise. `Sum` already takes its parser from outside, and no wide interface is involved.",
+      "after": 9
+    },
+    {
+      "id": "oop-solid-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`GreetingService` only ever calls `Find`. Its unit test still needs a fake with five methods, and it must be rebuilt whenever the signature of `ExportAll` changes. Which SOLID principle is most directly violated?",
+      "code": "interface IUserStore {\n    User Find(int id);\n    void Add(User u);\n    void Delete(int id);\n    void ResetPassword(int id);\n    void ExportAll(string path);\n}\nclass GreetingService {\n    private readonly IUserStore _users;\n    public GreetingService(IUserStore users) {\n        _users = users;\n    }\n    public string Greet(int id) =>\n        \"Hello \" + _users.Find(id).Name;\n}",
+      "options": [
+        "Dependency inversion",
+        "Liskov substitution",
+        "Single responsibility",
+        "Open/closed",
+        "Interface segregation"
+      ],
+      "answer": 4,
+      "explanation": "A caller is forced to depend on four methods it never uses: **interface segregation**. The fix is a small role interface, for example `IUserFinder` with only `Find`, which `GreetingService` asks for. Dependency inversion is already satisfied: the service receives an interface through its constructor. Single responsibility is the nearest neighbour and the class behind `IUserStore` may well break it, but the pain described here is on the caller's side, which is what interface segregation names.",
+      "after": 10
+    },
+    {
+      "id": "oop-solid-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "The repository is passed in through the constructor, yet a unit test still cannot run `Place` without a real SQL database. Which SOLID principle is still violated?",
+      "code": "class SqlOrderRepo {\n    public void Save(Order o) { ... }\n}\nclass OrderService {\n    private readonly SqlOrderRepo _repo;\n    public OrderService(SqlOrderRepo repo) {\n        _repo = repo;\n    }\n    public void Place(Order o) {\n        _repo.Save(o);\n    }\n}",
+      "options": [
+        "Single responsibility",
+        "Dependency inversion",
+        "Open/closed",
+        "Interface segregation",
+        "Liskov substitution"
+      ],
+      "answer": 1,
+      "explanation": "Injection alone is not inversion. The constructor parameter is a concrete class, so the high-level `OrderService` still depends on the low-level SQL detail: **dependency inversion** is violated until the parameter becomes an interface such as `IOrderRepo`. Open/closed is the tempting answer, since swapping the storage means editing `OrderService`, but that is a consequence; the cause is the dependency on a concrete type. There is no wide interface to segregate and no subclass to substitute.",
+      "after": 11
+    },
+    {
+      "id": "oop-solid-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`Square` inherits from `Rect` and overrides both setters so that width and height always stay equal. A method sets `Width = 4` and then `Height = 5` on a `Rect` and expects an area of 20, but gets 25 when it is handed a `Square`. Which change fixes the design?",
+      "options": [
+        "Keep the inheritance and add `if (r is Square)` to each method that resizes a `Rect`",
+        "Keep the inheritance but declare the `Square` setters with `new` instead of `override`",
+        "Remove the inheritance: `Rect` and `Square` each implement `IShape` with its own `Area()`",
+        "Keep the inheritance and make the `Square` setters throw `NotSupportedException`"
+      ],
+      "answer": 2,
+      "explanation": "A square cannot keep the promise that setting the height leaves the width alone, so it is not substitutable for a resizable rectangle and the \"is a\" link has to go. As two separate `IShape` classes, nothing can pass a square to code that resizes rectangles. Type checks push the problem into every caller and must be edited for each new shape. With `new`, the base setters run whenever the object is used through a `Rect` variable, and the square stops being square. Throwing still breaks every caller that worked with `Rect`: the same violation with a different symptom.",
+      "after": 9
+    },
+    {
+      "id": "oop-solid-q07",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`Invoice`, `Photo` and `LogEntry` are unrelated classes, and `Photo` already inherits from `MediaFile`. One `Archive(...)` method must accept any of them and call `byte[] ToBytes()` on it. What should the common type be?",
+      "options": [
+        "An abstract base class `Archivable` with an abstract `ToBytes()` method",
+        "An interface `IArchivable` that declares the `ToBytes()` method",
+        "A base class `Archivable` whose virtual `ToBytes()` returns an empty array",
+        "A static helper class with one `ToBytes` overload for each of the types"
+      ],
+      "answer": 1,
+      "explanation": "This is a capability shared by unrelated types, and a C# class can implement any number of interfaces. A base class, abstract or not, is impossible for `Photo`, whose single base-class slot is taken by `MediaFile`, and it would falsely claim the three are the same kind of thing; they share no state or code. Static overloads work today, but `Archive` could not accept the three through one parameter type and the helper must be edited for every new type.",
+      "after": 5
+    },
+    {
+      "id": "oop-solid-q08",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about C# interfaces and abstract classes are true? Select all that apply.",
+      "options": [
+        "A class can implement several interfaces but inherit from only one class",
+        "An abstract method has a body that subclasses may choose to replace",
+        "An abstract class can declare fields and a constructor",
+        "`new Shape()` compiles if the abstract class `Shape` has no abstract members",
+        "A concrete subclass must override every abstract method it inherits",
+        "A variable of an interface type can hold objects of only one class"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "C# has single inheritance for classes and no limit on interfaces. An abstract class is a real class with fields, constructors and finished methods; its constructor runs when a subclass is created. Any concrete subclass must `override` every inherited abstract method or it does not compile. An abstract method has **no** body; a method with a replaceable body is `virtual`. An abstract class can never be created with `new`, even with no abstract members. An interface variable can hold an object of any class that implements it, which is the whole point.",
+      "after": 5
+    },
+    {
+      "id": "oop-solid-q09",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`class IntStack : List<int>` adds `Push` and `Pop`. A caller writes `stack.Insert(0, 99)` and it compiles, putting a value at the bottom of the stack. What is the standard fix?",
+      "options": [
+        "Override `Insert` in `IntStack` so that it throws `NotSupportedException`",
+        "Declare `IntStack` as `sealed` so that the base-class methods cannot be called",
+        "Redeclare the inherited `Insert` method as `private` inside `IntStack`",
+        "Hold a private `List<int>` field and expose only `Push`, `Pop` and `Count`"
+      ],
+      "answer": 3,
+      "explanation": "Inheritance publishes the whole public surface of the base class, and a stack is not something that can stand in for a list. Composition (\"has a\" instead of \"is a\") keeps the list private and exposes only stack operations. `List<T>.Insert` is not virtual, so it cannot be overridden, and an override that throws would break Liskov substitution anyway. C# cannot reduce the visibility of an inherited member. `sealed` only stops further subclasses; it hides nothing.",
+      "after": 6
+    },
+    {
+      "id": "oop-solid-q10",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`OrderValidator` has five public methods: `CheckItems`, `CheckAddress`, `CheckStock`, `CheckLimits` and `Validate`, which calls the other four. A reviewer says it breaks single responsibility because it has five methods. What is the best reply?",
+      "options": [
+        "It breaks the rule: a class should expose one public method, so make four more classes",
+        "It is fine: all five change for one reason, the validation rules; the rule counts reasons",
+        "It breaks the rule: each check is a responsibility and needs its own interface and class",
+        "It is fine: single responsibility only applies to classes that do database or network work"
+      ],
+      "answer": 1,
+      "explanation": "Single responsibility is about **reasons to change**, not the number of methods. Every method here changes when the validation rules change and for no other reason, so the class is cohesive. Splitting it into one class per check would scatter one idea over five files, which is over-application. The rule is not limited to classes that do I/O: a class that both validates orders and formats emails breaks it without touching a database.",
+      "after": 7
+    },
+    {
+      "id": "oop-solid-q11",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A small internal tool has one `TaxCalculator` class: pure arithmetic, no I/O, one tax regime, tested directly. A reviewer asks for an `ITaxCalculator` interface, a factory and container registration \"to follow SOLID\". What is the strongest senior-level response?",
+      "options": [
+        "Agree: dependency inversion requires every class to be reached through an interface",
+        "Agree: any class without an interface violates open/closed because it cannot be extended",
+        "Decline for now: one implementation and nothing to fake, so add it when a second appears",
+        "Decline: interface calls are slow, so calculation code should never sit behind one"
+      ],
+      "answer": 2,
+      "explanation": "The principles are tools for containing change, and here nothing varies: one implementation, and nothing a test needs to replace because the class is pure arithmetic. An interface and a factory (a class whose only job is to create the object, a pattern from {{design-patterns}}) would add files and indirection with no benefit. Extract the interface when a second tax regime or a real need to fake it appears. Neither dependency inversion nor open/closed says every class needs an interface. The performance argument is wrong: an interface call costs a few nanoseconds.",
+      "after": 12
+    },
+    {
+      "id": "oop-solid-q12",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A base class `Storage` has `virtual void Save(string key, string data)`. Its documented promise: any non-null key is accepted, valid input never throws, and afterwards `Load(key)` returns the data. Which overrides break Liskov substitution? Select all that apply.",
+      "options": [
+        "One that throws `NotSupportedException` because the subclass is read-only",
+        "One that writes a log line and then calls `base.Save(key, data)`",
+        "One that throws an exception for keys longer than 8 characters",
+        "One that stores the data compressed; its `Load` returns the original text",
+        "One that silently skips the write when the disk is nearly full"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A subclass may not demand more or deliver less than its base promised. Throwing for every call and rejecting long keys both refuse input the base accepted (a stronger precondition: what a method demands before it will run). Silently dropping the data breaks the promise that `Load` returns it afterwards (a weaker postcondition: what a method guarantees once it has returned), and is the worst of the three because nothing fails at the time. Logging before delegating and compressing internally change **how** the promise is kept, not whether, so callers cannot tell the difference: those are safe.",
+      "after": 9
+    },
+    {
+      "id": "oop-solid-q13",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A `Utils` class contains `ParseDate`, `SendEmail`, `ResizeImage` and `HashPassword`. Forty other classes call it. Which description is accurate?",
+      "options": [
+        "High cohesion and low coupling",
+        "High cohesion and high coupling",
+        "Low cohesion and low coupling",
+        "Low cohesion and high coupling"
+      ],
+      "answer": 3,
+      "explanation": "**Cohesion** is how closely the contents of one class belong together: four unrelated jobs is low cohesion. **Coupling** is how much classes depend on each other: forty classes depending on this one, each for a different reason, is high coupling, so a change to any of the four jobs risks rebuilding and retesting all forty. The goal is the opposite pair, high cohesion and low coupling, which is what single responsibility and small interfaces produce.",
+      "after": 12
+    },
+    {
+      "id": "oop-solid-q14",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this print?",
+      "code": "class Visit {\n    public static int Total;\n    public int Mine;\n    public void Hit() {\n        Total++;\n        Mine++;\n    }\n}\nvar a = new Visit();\nvar b = new Visit();\na.Hit();\na.Hit();\nb.Hit();\nConsole.WriteLine(\n    $\"{a.Mine} {b.Mine} {Visit.Total}\");",
+      "options": [
+        "2 1 1",
+        "2 1 3",
+        "3 3 3",
+        "2 1 2"
+      ],
+      "answer": 1,
+      "explanation": "`Mine` is an instance field, so each object has its own copy: `a` was hit twice and `b` once. `Total` is `static`: one copy belongs to the class and is shared by every instance, so all three hits land on it. `3 3 3` treats both fields as shared. `2 1 2` and `2 1 1` treat `Total` as if each object had its own.",
+      "after": 2
+    },
+    {
+      "id": "oop-solid-q15",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code": "class Animal {\n    public virtual string Sound() => \"...\";\n    public string Kind() => \"animal\";\n}\nclass Dog : Animal {\n    public override string Sound() => \"woof\";\n    public new string Kind() => \"dog\";\n}\nAnimal a = new Dog();\nDog d = new Dog();\nConsole.WriteLine(\n    $\"{a.Sound()} {a.Kind()} {d.Kind()}\");",
+      "options": [
+        "woof dog dog",
+        "... animal dog",
+        "woof animal animal",
+        "woof animal dog"
+      ],
+      "answer": 3,
+      "explanation": "`Sound` is `virtual` and overridden, so the object's real type decides: the object is a `Dog`, giving `woof` even through an `Animal` variable. `Kind` is not virtual; `new` only hides it, so the **variable's** type decides: `a.Kind()` runs `Animal.Kind` and `d.Kind()` runs `Dog.Kind`. `woof dog dog` is what you would get if `Kind` were `virtual` and `override`.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q16",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "class Logger {\n    public string Log(string m) => Tag() + m;\n    public string Tag() => \"[base]\";\n}\nclass AuditLogger : Logger {\n    public new string Tag() => \"[audit]\";\n}\nvar log = new AuditLogger();\nConsole.WriteLine(log.Log(\"x\") + log.Tag());",
+      "options": [
+        "[audit]x[audit]",
+        "[base]x[base]",
+        "[base]x[audit]",
+        "[audit]x[base]"
+      ],
+      "answer": 2,
+      "explanation": "`Tag` is not virtual, so the call inside `Logger.Log` was bound to `Logger.Tag` when `Logger` was compiled, and it stays that way whatever the object's real type: `[base]x`. `log.Tag()` is called through a variable of type `AuditLogger`, so the hiding method runs: `[audit]`. `[audit]x[audit]` is what `virtual` plus `override` would give, and it is what the author almost certainly wanted. This is why `new` on a method is nearly always a bug.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q17",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "class Base {\n    public Base() {\n        Console.Write(\"B \");\n        Show();\n    }\n    protected virtual void Show() { }\n}\nclass Derived : Base {\n    private int _a = 5;\n    private int _b;\n    public Derived() {\n        _b = 7;\n        Console.Write(\"D \");\n    }\n    protected override void Show() {\n        Console.Write($\"{_a},{_b} \");\n    }\n}\nnew Derived();",
+      "options": [
+        "B 5,7 D",
+        "B 0,0 D",
+        "5,7 B D",
+        "B 5,0 D"
+      ],
+      "answer": 3,
+      "explanation": "Order of construction: the derived field initialisers (`_a = 5`), then the base constructor body, then the derived constructor body. The base constructor prints `B` and calls the virtual `Show`, which dispatches to the override in `Derived` even though the `Derived` constructor body has not run yet. At that moment `_a` is already 5 but `_b` is still 0. Then `_b = 7` and `D`. This is why calling virtual methods from a constructor is avoided: the override sees a half-built object.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q18",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `OrderService` so that it works with any `INotifier` that is handed to it.",
+      "code": "interface INotifier {\n    void Send(string to, string msg);\n}\nclass OrderService {\n    private readonly [[1]] _notifier;\n    public OrderService(INotifier notifier) {\n        [[2]];\n    }\n    public void Place(string who) {\n        _notifier.[[3]](who, \"Order placed\");\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "EmailNotifier",
+            "INotifier",
+            "OrderService"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "_notifier = notifier",
+            "notifier = _notifier",
+            "_notifier = new INotifier()"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "Place",
+            "Notify",
+            "Send"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The field is typed as the interface, so any implementation fits; typed as `EmailNotifier` it could not even be assigned from the `INotifier` parameter. The constructor stores what it was given: `_notifier = notifier`. The reverse assignment leaves the field null, and an interface cannot be created with `new`. `Send` is the only method `INotifier` declares. This is constructor injection: the class never chooses its own notifier.",
+      "after": 14
+    },
+    {
+      "id": "oop-solid-q19",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Every shape must supply its own `Area`. `Name` has a default that subclasses are allowed to replace. Complete the keywords.",
+      "code": "abstract class Shape {\n    public [[1]] double Area();\n    public [[2]] string Name() => \"shape\";\n}\nclass Circle : Shape {\n    private readonly double _r;\n    public Circle(double r) { _r = r; }\n    public [[3]] double Area() =>\n        3.14 * _r * _r;\n}",
+      "blanks": [
+        {
+          "options": [
+            "virtual",
+            "override",
+            "abstract"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "virtual",
+            "abstract",
+            "static"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "new",
+            "override",
+            "virtual"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`Area` has no body and must be supplied by every subclass: that is `abstract`. A `virtual` method needs a body. `Name` has a body that subclasses may replace: `virtual`. `abstract` cannot have a body, and a `static` method cannot be overridden at all. In `Circle`, `override` is the only keyword that implements the abstract method; with `new` or `virtual` the class would declare a second, unrelated `Area` and fail to compile because the abstract one is still unimplemented.",
+      "after": 5
+    },
+    {
+      "id": "oop-solid-q20",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`FileStore` can both read and write. `ReportJob` only reads, and must accept any reader, including a test fake that is not a `FileStore`. Complete the code.",
+      "code": "interface IReader {\n    string Read(string key);\n}\ninterface IWriter {\n    void Write(string key, string val);\n}\nclass FileStore : [[1]] {\n    public string Read(string key) => \"\";\n    public void Write(string key, string val) { }\n}\nclass ReportJob {\n    public int Size([[2]] src, string key) =>\n        src.Read(key).Length;\n}",
+      "blanks": [
+        {
+          "options": [
+            "IReader : IWriter",
+            "IReader, IWriter",
+            "IReader + IWriter"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "FileStore",
+            "IWriter",
+            "IReader"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A class implements several interfaces by listing them with commas. `ReportJob` should ask for the narrowest type that has what it uses, `IReader`: then any reader fits, and a fake needs one method. Typing the parameter as `FileStore` compiles but ties the job to one concrete class and rules out the fake. `IWriter` has no `Read` method. This is interface segregation seen from the caller's side.",
+      "after": 10
+    },
+    {
+      "id": "oop-solid-q21",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Salary` must be readable by anyone but changeable only inside `Employee`. A `Manager` always starts on a salary of 9000. Complete the code.",
+      "code": "class Employee {\n    public string Name { get; }\n    public decimal Salary { get; [[1]]; }\n    public Employee(string name, decimal salary) {\n        Name = name;\n        Salary = salary;\n    }\n    public void Raise(decimal pct) {\n        Salary += Salary * pct / 100;\n    }\n}\nclass Manager : Employee {\n    public Manager(string name) [[2]] { }\n}",
+      "blanks": [
+        {
+          "options": [
+            "set",
+            "private set",
+            "protected get"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            ": this(name, 9000m)",
+            ": Employee(name, 9000m)",
+            ": base(name, 9000m)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`{ get; private set; }` lets everyone read the property while only code inside `Employee`, such as `Raise`, can assign it. A plain `set` would let any caller overwrite the salary, and a property cannot declare two `get` accessors. A derived constructor passes arguments to its base class with `: base(...)`. `: this(...)` calls another constructor of the **same** class, and `Manager` has no two-argument one. Naming the base class after the colon is how C++ writes it; C# always uses the keyword `base`.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q22",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete `Checkout` so that it pays with whichever `IPayment` has the requested name, and a new payment class can be added without editing `Checkout`.",
+      "code": "interface IPayment {\n    string Name { get; }\n    void Charge(decimal amt);\n}\nclass Checkout {\n    private readonly Dictionary<string, IPayment>\n        _by = new();\n    public Checkout(IEnumerable<IPayment> all) {\n        foreach (var p in all) [[1]];\n    }\n    public void Pay(string k, decimal amt) {\n        if (![[2]]) {\n            throw new ArgumentException(k);\n        }\n        m.Charge(amt);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "_by.Add(p)",
+            "_by[p.Name] = p",
+            "_by[p] = p.Name"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "_by.ContainsKey(k)",
+            "_by.TryGetValue(k, out _)",
+            "_by.TryGetValue(k, out var m)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The dictionary maps a name to the object that handles it, so the constructor stores `_by[p.Name] = p`. `Add` on a dictionary needs a key and a value, and `_by[p] = p.Name` has the key and value types the wrong way round. `Pay` must both test for the key and obtain the handler: `TryGetValue(k, out var m)` does that in one lookup and declares `m` for the call that follows. `ContainsKey` and the discard `out _` never declare `m`, so `m.Charge` does not compile. A new payment type is now one new class in the list passed to the constructor.",
+      "after": 19
+    },
+    {
+      "id": "oop-solid-q23",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Wire the objects by hand and place an order. `ConsoleLog` has a constructor with no parameters, `EmailNotifier` takes a log, and `OrderService` takes a notifier and a log.",
+      "lines": [
+        "var log = new ConsoleLog();",
+        "var notifier = new EmailNotifier(log);",
+        "var service = new OrderService(notifier, log);",
+        "service.Place(\"ana\");"
+      ],
+      "explanation": "With constructor injection an object can only be built after everything it depends on exists, so construction runs from the leaves inwards: the log needs nothing, the notifier needs the log, and the service needs both. Only then can it be used. Any other order uses a variable before it is declared. Code like this lives in one place at the start of the program, the composition root, and a DI container automates exactly these lines.",
+      "after": 11
+    },
+    {
+      "id": "oop-solid-q24",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines of `Withdraw` so that an invalid amount changes nothing, and the log records the balance **after** the withdrawal.",
+      "lines": [
+        "public void Withdraw(decimal amt) {",
+        "    if (amt <= 0 || amt > _balance) {",
+        "        throw new ArgumentException(\"amt\");",
+        "    }",
+        "    _balance -= amt;",
+        "    _log.Write($\"balance {_balance}\");",
+        "}"
+      ],
+      "explanation": "Encapsulation means the method protects the invariant itself: check first, and throw before anything has changed. Subtracting before the check would compare the amount with an already reduced balance and leave the object changed when it throws. The log line comes last because it must report the new balance; placed before the subtraction it would log the old one, and inside the `if` block it would run only for invalid amounts.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q25",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`Checkout` must use whichever `IPayment` and `ILog` it is given, so that tests can pass fakes. Tap the buggy line.",
+      "code": "class Checkout {\n    private readonly IPayment _payment;\n    private readonly ILog _log;\n    public Checkout(IPayment pay, ILog log) {\n        _payment = new CardPayment();\n        _log = log;\n    }\n    public void Pay(decimal amt) {\n        _payment.Charge(amt);\n        _log.Write($\"charged {amt}\");\n    }\n}",
+      "bugLine": 5,
+      "fix": "        _payment = pay;",
+      "explanation": "The constructor accepts a payment object and then ignores it, creating a `CardPayment` of its own. The class looks injectable from outside, but a test that passes a fake still charges the real card class, and no other payment type can ever be used. Storing the parameter, `_payment = pay;`, restores dependency inversion. The field types are right: both are interfaces.",
+      "after": 11
+    },
+    {
+      "id": "oop-solid-q26",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "A `Team` must never hold more than `Max` members, whatever the calling code does. Tap the line that breaks that guarantee.",
+      "code": "class Team {\n    private readonly List<string> _all = new();\n    public int Max { get; }\n    public Team(int max) { Max = max; }\n    public List<string> Names => _all;\n    public bool Add(string name) {\n        if (_all.Count >= Max) return false;\n        _all.Add(name);\n        return true;\n    }\n}",
+      "bugLine": 5,
+      "fix": "    public IReadOnlyList<string> Names => _all.AsReadOnly();",
+      "explanation": "`Names` hands out the private list itself, so any caller can write `team.Names.Add(\"x\")` and go straight past the check in `Add`. That is the encapsulation leak. `readonly` on the field does not help: it stops the field being pointed at another list, not the list being changed. Returning a read-only view, `_all.AsReadOnly()` typed as `IReadOnlyList<string>`, lets callers read and nothing else. The check `_all.Count >= Max` in `Add` is correct.",
+      "after": 3
+    },
+    {
+      "id": "oop-solid-q27",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`PrintAll` should print each shape's own name, so `circle` for a `Circle`. It prints `shape` for every item. Tap the buggy line.",
+      "code": "class Shape {\n    public virtual string Name() => \"shape\";\n}\nclass Circle : Shape {\n    public new string Name() => \"circle\";\n}\nstatic void PrintAll(List<Shape> shapes) {\n    foreach (Shape s in shapes) {\n        Console.WriteLine(s.Name());\n    }\n}",
+      "bugLine": 5,
+      "fix": "    public override string Name() => \"circle\";",
+      "explanation": "`new` declares a separate method that merely hides `Shape.Name`. A call through a `Shape` variable still runs the base version, so a `Circle` cannot stand in for a `Shape` properly. `override` replaces the virtual method, and then the object's real type decides which code runs. The base method is already `virtual`, and the loop is right to use the base type: that is what polymorphism is for.",
+      "after": 4
+    },
+    {
+      "id": "oop-solid-q28",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "Each `Cart` must hold its own items: adding to one cart must not change the `Count` of another. Tap the buggy line.",
+      "code": "class Cart {\n    private static List<string> _items = new();\n    public int Count => _items.Count;\n    public void Add(string item) {\n        _items.Add(item);\n    }\n    public void Clear() {\n        _items.Clear();\n    }\n}",
+      "bugLine": 2,
+      "fix": "    private readonly List<string> _items = new();",
+      "explanation": "A `static` field belongs to the class, not to an object: there is one list, shared by every `Cart`, so an item added through one cart shows up in all of them and `Clear` empties everyone's cart. Removing `static` gives each object its own list, created when the object is. The methods are correct as written; they simply all reach the same shared list.",
+      "after": 2
+    },
+    {
+      "id": "oop-solid-q29",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`IClock` declares `DateTime Now { get; }`, and `SystemClock` is its real implementation, a `sealed` class. Which version of `ReportService` lets a unit test supply a fixed time?",
+      "optionsAreCode": true,
+      "options": [
+        "class ReportService {\n    public string Stamp() =>\n        \"At \" + DateTime.Now.ToString(\"HH:mm\");\n}",
+        "class ReportService {\n    private readonly IClock _clock =\n        new SystemClock();\n    public string Stamp() =>\n        \"At \" + _clock.Now.ToString(\"HH:mm\");\n}",
+        "class ReportService {\n    private readonly SystemClock _clock;\n    public ReportService(SystemClock clock) {\n        _clock = clock;\n    }\n    public string Stamp() =>\n        \"At \" + _clock.Now.ToString(\"HH:mm\");\n}",
+        "class ReportService {\n    private readonly IClock _clock;\n    public ReportService(IClock clock) {\n        _clock = clock;\n    }\n    public string Stamp() =>\n        \"At \" + _clock.Now.ToString(\"HH:mm\");\n}"
+      ],
+      "answer": 3,
+      "explanation": "Only the version that takes an `IClock` through its constructor lets a test pass a fake clock with a fixed `Now`. Calling `DateTime.Now` directly welds the class to the real clock. A field typed as the interface but initialised with `new SystemClock()` still makes the choice inside the class. Injecting the concrete `SystemClock` is injection without inversion: the class is sealed, so nothing else can be passed.",
+      "after": 15
+    },
+    {
+      "id": "oop-solid-q30",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`Playlist` must stay in control of every change to its songs. Which declaration lets callers read the songs but gives them no way to add or remove one?",
+      "optionsAreCode": true,
+      "options": [
+        "public readonly List<string> Songs = new();",
+        "private readonly List<string> _songs = new();\npublic IReadOnlyList<string> Songs =>\n    _songs.AsReadOnly();",
+        "public List<string> Songs { get; private set; }\n    = new();",
+        "private readonly List<string> _songs = new();\npublic List<string> Songs => _songs;"
+      ],
+      "answer": 1,
+      "explanation": "`AsReadOnly()` returns a wrapper with no `Add` or `Remove`, so callers can only read; the class keeps the real list private. `readonly` and `private set` protect the **reference**: nobody outside can replace the list with another one, but `playlist.Songs.Add(\"x\")` still compiles because the list itself is handed out. A property that returns the private field has the same hole. Encapsulation is about what callers can do to the object they receive.",
+      "after": 3
+    },
+    {
+      "id": "oop-solid-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`ReportService` sends reports by email today, and SMS is planned. Which design means `ReportService` itself is not edited when SMS arrives?",
+      "options": [
+        "It creates a `new EmailSender()` in its own constructor",
+        "It inherits from `EmailSender` to reuse its `Send` method",
+        "It receives an `ISender` in its constructor and calls that",
+        "It calls a static `EmailSender.Send` wherever it needs to"
+      ],
+      "answer": 2,
+      "explanation": "Put the part that varies (how a report is sent) behind an interface, and pass the object that implements it in through the constructor. `ReportService` then knows only `ISender`, so SMS is one new class and a test can hand in a fake. Creating `new EmailSender()` inside, or calling a static method on it, welds the class to email, so adding SMS means editing it. Inheriting from `EmailSender` fixes the choice when the code is compiled."
+    },
+    {
+      "id": "oop-solid-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this print?",
+      "code": "var a = new Jar();\nvar b = new Jar();\na.Put(5);\nb.Put(2);\na.Put(1);\nConsole.WriteLine($\"{a.Coins} {b.Coins}\");\nclass Jar {\n    private int _coins;\n    public int Coins => _coins;\n    public void Put(int n) {\n        _coins += n;\n    }\n}",
+      "options": [
+        "8 8",
+        "6 2",
+        "1 2",
+        "6 8"
+      ],
+      "answer": 1,
+      "explanation": "`a` and `b` are two objects built from one class, and each has its own copy of the field `_coins`. `a` received 5 and then 1, and `b` received 2: `6 2`. `8 8` treats the field as one value shared by both objects, which a plain field is not. `1 2` reads `Put` as replacing the count, but `+=` adds to it."
+    },
+    {
+      "id": "oop-solid-c03",
+      "after": 1,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the class so that `new Lamp(true)` creates a lamp that is on, and callers can read `IsOn` but cannot assign it.",
+      "code": "public class Lamp {\n    private bool _on;\n    public bool IsOn => [[1]];\n    public [[2]](bool on) {\n        _on = on;\n    }\n    public void Toggle() {\n        _on = !_on;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "on",
+            "_on",
+            "this"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "void Lamp",
+            "new Lamp",
+            "Lamp"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A property written with `=>` runs code to produce its value; here it returns the private field `_on`. The parameter `on` exists only inside the constructor, and `this` is the whole lamp, not a `bool`. A constructor has the class's name and **no** return type, so it is `public Lamp(bool on)`. With `void` in front it would be an ordinary method that shares the class's name, which C# rejects, and `new` is what the caller writes, not part of the declaration."
+    },
+    {
+      "id": "oop-solid-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "A `Dial` must keep its level between 0 and 10, whatever calling code does. Which class guarantees that?",
+      "options": [
+        "class Dial {\n    public int Level;\n}",
+        "class Dial {\n    private int _level;\n    public int Level => _level;\n    public void Set(int v) { _level = v; }\n}",
+        "class Dial {\n    public int Level;\n    public void Set(int v) {\n        if (v < 0 || v > 10) return;\n        Level = v;\n    }\n}",
+        "class Dial {\n    private int _level;\n    public int Level => _level;\n    public void Set(int v) {\n        if (v < 0 || v > 10) return;\n        _level = v;\n    }\n}"
+      ],
+      "optionsAreCode": true,
+      "answer": 3,
+      "explanation": "Encapsulation needs both halves: the data is private, and the only way to change it is a method that enforces the rule. A public field can be set to 99 by any caller, and a checked `Set` beside a public field changes nothing, because callers can still write to the field directly. A private field with a `Set` that checks nothing hides the data but not the mistake. Only the private field with a checked method keeps the rule in one place."
+    },
+    {
+      "id": "oop-solid-c05",
+      "after": 6,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Composition is preferred unless the relationship is a true \"is a\". Which of these passes that test, so that inheritance is the sound choice?",
+      "options": [
+        "`Car : Engine`, so that a `Car` can call the inherited `Start()`",
+        "`Team : List<string>`, so that a `Team` gets `Add` and `Count` free",
+        "`Order : Logger`, so that every `Order` can call `Write()` itself",
+        "`SavingsAccount : Account`, usable wherever an `Account` is expected"
+      ],
+      "answer": 3,
+      "explanation": "Inheritance is right when the subclass can stand in for the base everywhere: a savings account is an account. The other three inherit only to reuse a few methods. A car has an engine, a team has a list of names and an order has a logger, so each should hold that object in a private field and expose what it chooses. Inheriting would also publish every base method, such as `Clear()` on a `Team`."
+    },
+    {
+      "id": "oop-solid-c06",
+      "after": 8,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`Report.Export(string format)` has one branch for `\"csv\"` and one for `\"json\"`, and a new format is requested every quarter. Which redesign follows open/closed?",
+      "options": [
+        "An `IExporter` interface with one class per format, handed to `Report`",
+        "A `switch` on `format` in place of the `if`/`else` chain in `Export`",
+        "An `enum Format` in place of the strings, with the same two branches",
+        "One method per format on `Report`, such as `ExportCsv` and `ExportJson`"
+      ],
+      "answer": 0,
+      "explanation": "Open/closed asks that a new case arrives as new code. With an `IExporter` interface each format is its own class, so XML is one more class and `Report` is not opened or retested. A `switch` or an `enum` only changes how the chain is spelled: every new format still edits `Export`. A method per format also edits `Report` each time, and every caller then has to choose the method."
+    },
+    {
+      "id": "oop-solid-c07",
+      "after": 9,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`AuditList : ItemList` overrides `Add` so that it does nothing once 100 items are stored. `Import(ItemList list)` adds 500 items and then relies on `list.Count` being 500. Everything compiles. What is the right verdict?",
+      "options": [
+        "Fine: every override compiles, so `AuditList` can stand in for `ItemList`",
+        "Fine, provided `Import` first tests `if (list is AuditList)`",
+        "A Liskov break: the subclass delivers less than the base class promised",
+        "An interface segregation break: `ItemList` declares too many methods"
+      ],
+      "answer": 2,
+      "explanation": "Liskov substitution is about promises, not signatures. `ItemList.Add` promises that the item is stored; an override that silently does nothing breaks that promise, so code written for the base class goes wrong when it is handed the subclass. Compiling proves only that the signatures match. A type test in `Import` would push the problem into every caller, which is itself one of the signs of this violation."
+    },
+    {
+      "id": "oop-solid-c08",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`RouteService` is business logic and contains the line `var origin = new Point(0, 0);`, where `Point` is a small class that holds two numbers. A reviewer calls that `new` a dependency inversion violation. Is it?",
+      "options": [
+        "Yes: any `new` inside business logic must go behind an interface",
+        "No: plain values are created directly; the rule is for swappable services",
+        "Yes: the `Point` should be injected through the constructor as `IPoint`",
+        "No: the rule applies only to classes that have two or more subclasses"
+      ],
+      "answer": 1,
+      "explanation": "Dependency inversion is about services whose behaviour you may want to swap or fake: a mailer, a repository, a clock. A point is plain data with nothing to swap, so `new Point(0, 0)` is fine, and an `IPoint` would add a type and a hop for no gain. The smell is `new SomeService()` inside logic, not every `new`. How many subclasses a class has plays no part in the rule."
+    },
+    {
+      "id": "oop-solid-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`Fee(bool weekend)` contains one `if` that picks between two rates. No third rate is expected, and the `if` appears nowhere else. A teammate wants an `IRate` interface with two classes, \"for open/closed\". What is the better call?",
+      "options": [
+        "Add the interface: any `if` that picks between cases breaks open/closed",
+        "Add the interface: each rate is a responsibility and needs its own class",
+        "Keep the `if`: open/closed pays off only where new cases keep arriving",
+        "Keep the `if`, but move it to a static helper so `Fee` is closed to change"
+      ],
+      "answer": 2,
+      "explanation": "Two fixed cases in one place are clearest as a plain `if`. Open/closed earns its extra types where a chain grows with every new case or is repeated across methods, and neither is true here. Single responsibility counts reasons to change, and both rates change for the same reason, so it does not demand a class each. Moving the `if` into a helper changes where it lives, not what it is."
+    },
+    {
+      "id": "oop-solid-c10",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`INotifier` declares `void Send(string to, string msg)`. The first two lines run; the classes they use follow. What is printed?",
+      "code": "var svc = new OrderService(new PushNotifier());\nsvc.Place(\"li\", 8);\nclass PushNotifier : INotifier {\n    public void Send(string to, string msg) {\n        Console.WriteLine($\"Push {to}: {msg}\");\n    }\n}\nclass OrderService {\n    private readonly INotifier _notifier;\n    public OrderService(INotifier notifier) {\n        _notifier = notifier;\n    }\n    public void Place(string who, int total) {\n        _notifier.Send(who, $\"Total {total}\");\n    }\n}",
+      "options": [
+        "Push Total 8: li",
+        "Push li: 8",
+        "Nothing is printed",
+        "Push li: Total 8"
+      ],
+      "answer": 3,
+      "explanation": "`Place` calls `_notifier.Send(\"li\", \"Total 8\")`. The field is typed as the interface, but the object behind it is the `PushNotifier` that was passed to the constructor, so that class's `Send` runs: `Push li: Total 8`. An interface holds no code of its own, yet a call through one is never empty: it runs the method of whichever object is there. `OrderService` needed no edit to work with this new notifier."
+    },
+    {
+      "id": "oop-solid-c11",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`ReportService` is given its source, format and sink through its constructor, and `Run` is shown. A unit test passes a fake source whose `Load()` returns the amounts 10 and 5, a fake format whose `Render(total)` returns `\"T=\" + total`, and a fake sink that keeps the text it is given. What does the sink hold after `Run()`?",
+      "code": "public void Run() {\n    decimal total = _source.Load().Sum();\n    _sink.Write(_format.Render(total));\n}",
+      "options": [
+        "`T=10`",
+        "`<h1>15</h1>`",
+        "`T=15`",
+        "Nothing: no file exists"
+      ],
+      "answer": 2,
+      "explanation": "`Run` loads 10 and 5 from whatever source it was given, adds them to 15, asks whatever format it was given to render that, and hands the text to whatever sink it was given: `T=15`. No database, HTML or file is involved, because `ReportService` creates none of them itself. `<h1>15</h1>` would need a real HTML format to be passed in. That is what the refactoring bought: the class can be tested with three small fakes."
+    },
+    {
+      "id": "oop-solid-c12",
+      "after": 17,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "After the fix: `Checking : Account, IWithdrawable`, `FixedDeposit : Account`, and `CollectFee(List<IWithdrawable> accounts)` withdraws 1 from each entry. A colleague writes `accounts.Add(new FixedDeposit());` to build that list. What happens?",
+      "options": [
+        "It compiles, and `Withdraw` throws `NotSupportedException` when called",
+        "It does not compile: a `FixedDeposit` is not an `IWithdrawable`",
+        "It compiles, and `Withdraw` quietly does nothing for that account",
+        "It compiles, and 1 is withdrawn, since every `Account` can withdraw"
+      ],
+      "answer": 1,
+      "explanation": "`FixedDeposit` no longer has a `Withdraw` method and does not implement `IWithdrawable`, so it cannot go into a `List<IWithdrawable>`: the compiler rejects the line. Before the fix the same mistake compiled and crashed at run time with `NotSupportedException`. An override that does nothing would be worse, because the fee would silently go uncollected. The base type now promises only what every account can do."
+    },
+    {
+      "id": "oop-solid-c13",
+      "after": 18,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`ArchiveStore` implements only `IDocReader`, and its constructor takes a dictionary such as `docs`. `LiveStore` implements both `IDocReader` and `IDocWriter`, and its constructor takes nothing. Which line does **not** compile?",
+      "options": [
+        "IDocReader r = new ArchiveStore(docs);",
+        "IDocReader r = new LiveStore();",
+        "IDocWriter w = new LiveStore();",
+        "IDocWriter w = new ArchiveStore(docs);"
+      ],
+      "optionsAreCode": true,
+      "answer": 3,
+      "explanation": "A variable of an interface type can hold only objects whose class implements that interface. `ArchiveStore` is read-only storage and implements just `IDocReader`, so assigning it to an `IDocWriter` variable is a compile error. With the old fat interface the same mistake compiled and then threw `NotSupportedException` at run time. `LiveStore` implements both roles, so it fits either variable."
+    },
+    {
+      "id": "oop-solid-c14",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`_by` is a `Dictionary<string, IPayment>` that holds two entries, `card` and `paypal`. What does `Pay(\"cash\", 5m)` do?",
+      "code": "public void Pay(string kind, decimal amt) {\n    if (!_by.TryGetValue(kind, out var m)) {\n        throw new ArgumentException(kind);\n    }\n    m.Charge(amt);\n}",
+      "options": [
+        "It throws `KeyNotFoundException` from the dictionary",
+        "It returns quietly without charging anything",
+        "It throws `NullReferenceException` at `m.Charge`",
+        "It throws `ArgumentException` from the `if` block"
+      ],
+      "answer": 3,
+      "explanation": "`TryGetValue` does not throw for a missing key: it returns `false`, so the `if` block runs and throws `ArgumentException` carrying the unknown name. `KeyNotFoundException` is what the indexer `_by[kind]` would throw. `m.Charge` is never reached, so there is no call on a null, and nothing is skipped silently: an unknown payment method fails loudly, which is what you want when money is involved."
+    }
+  ]
+}

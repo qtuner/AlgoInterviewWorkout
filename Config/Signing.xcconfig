@@ -1,0 +1,10 @@
+// Signing and bundle id. Don't put your own values here: copy Local.example.xcconfig to
+// Local.xcconfig (git ignores it) and set them there.
+DEVELOPMENT_TEAM =
+APP_BUNDLE_ID = com.example.algoreps
+
+// Automatic signing with your team. To build only the Mac app without a team, run
+// xcodebuild with CODE_SIGNING_ALLOWED=NO (see the README).
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

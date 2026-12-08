@@ -1,0 +1,1037 @@
+{
+  "id": "mono-stack",
+  "title": "Monotonic Stack",
+  "tagline": "Keep a stack sorted by value so every element finds its nearest greater or smaller neighbour in O(n) total instead of O(n^2).",
+  "lesson": {
+    "idea": "Many problems ask, for every element, about the **nearest element on one side that is greater (or smaller)**: the next warmer day, how far a bar can extend, how long a price has been the highest. Brute force scans outward from each element: O(n^2).\n\nA stack is a list you add to (push) and remove from (pop) at one end only, the top. A monotonic stack holds the indices that are still **waiting for their answer**, with their values kept in sorted order (for 'next greater', decreasing from bottom to top). When a new element arrives, it is the answer for every waiting element it beats, so pop those and record. Then push the new index: it is now waiting too.\n\nThe invariant (the fact that stays true after every step): after the pops, everything left on the stack is >= the new value (for strict 'next greater'), so the stacked values stay non-increasing from bottom to top. Anything still on the stack at the end never met a greater element and keeps the default answer.\n\nEvery index is pushed once and popped at most once, so although there is a `while` inside a `for`, the total work is O(n).",
+    "deepDive": [
+      {
+        "title": "The problem: the nearest bigger value",
+        "blocks": [
+          {
+            "text": "For every element of an array, find the first element to its **right** that is larger. This is the **next greater element**. If nothing to the right is larger, the answer is -1."
+          },
+          {
+            "figure": "index:  0  1  2  3   4   5\na:      5  3  1  4   6   2\nnext:   6  4  4  6  -1  -1"
+          },
+          {
+            "text": "The 3 at index 1 looks right, skips the 1 and stops at the 4. The 6 and the last 2 find nothing bigger.\n\nThe obvious code scans to the right from every index until it meets a larger value. On a falling array such as 9, 8, 7, 6 and so on, every scan runs to the end, so the cost is O(n^2). The scans also repeat each other: above, 3 and 1 both walk forward to discover the same 4."
+          }
+        ]
+      },
+      {
+        "title": "Turn it around: who is still waiting?",
+        "blocks": [
+          {
+            "text": "Walk the array once, left to right, and keep the elements that have **not found their answer yet**. Call them waiting. When a new value `x` arrives, ask the question from the other side: for which waiting elements is `x` the answer? Every waiting element smaller than `x` has just met its first bigger value, so record `x` for it and remove it. Then `x` starts waiting too.\n\nTwo facts make this cheap. First, **the waiting values never increase from oldest to newest**. If a waiting value were smaller than one that arrived after it, that later arrival would already have answered and removed it.\n\nSecond, because of that order, the newest waiting value is the smallest one. So compare `x` with the **newest only**. If `x` does not beat it, `x` beats nothing older either, and you stop. If `x` does beat it, remove it and look at the next newest.\n\nAdding and removing only at the newest end is exactly a **stack** (last in, first out; the newest item is the **top**). **Monotonic** means the values run in one direction only, here downwards from the bottom to the top. That is the whole technique: a stack whose contents you keep sorted by popping before you push."
+          }
+        ]
+      },
+      {
+        "title": "Trace: the stack after every element",
+        "blocks": [
+          {
+            "figure": "a = [5, 3, 1, 4, 6, 2]\nstack: bottom on left, top on right\n\nx=5  stack empty, no pop   [5]\nx=3  5 > 3, no pop         [5, 3]\nx=1  3 > 1, no pop         [5, 3, 1]\nx=4  pop 1, pop 3          [5, 4]\n     answer for both is 4\nx=6  pop 4, pop 5          [6]\n     answer for both is 6\nx=2  6 > 2, no pop         [6, 2]\n\nend: 6 and 2 were never popped: -1"
+          },
+          {
+            "text": "Look at `x=4`. It pops 1, then 3, then meets 5 and stops. Stopping there is safe because everything under the 5 is at least 5. After the pops the 4 is pushed, and the stack is in decreasing order again.\n\nWhatever is still on the stack when the array ends never met a bigger value. Those elements keep the default answer."
+          }
+        ]
+      },
+      {
+        "title": "The C# code, with indices on the stack",
+        "blocks": [
+          {
+            "text": "The type is `Stack<int>`. Four members are all you need:"
+          },
+          {
+            "code": "var st = new Stack<int>();\nst.Push(7);\nst.Push(9);\nint top = st.Peek();   // 9, still on the stack\nint x = st.Pop();      // 9, now removed\nint left = st.Count;   // 1"
+          },
+          {
+            "text": "`Peek` and `Pop` throw `InvalidOperationException` on an empty stack, so test `st.Count > 0` first.\n\nReal solutions push **indices**, not values. An index gives you the value through `a[idx]` and also the position, which you need to write the answer into the right slot or to measure a distance. Here is the distance version: for each day, how many days until a warmer one (0 if never)."
+          },
+          {
+            "code": "int[] DaysUntilWarmer(int[] t) {\n    int n = t.Length;\n    int[] res = new int[n];\n    var st = new Stack<int>();\n    for (int i = 0; i < n; i++) {\n        while (st.Count > 0\n               && t[st.Peek()] < t[i]) {\n            int j = st.Pop();\n            res[j] = i - j;\n        }\n        st.Push(i);\n    }\n    return res;\n}"
+          },
+          {
+            "text": "For `t = [5, 3, 1, 4, 6, 2]` it returns `[4, 2, 1, 1, 0, 0]`. The loop is a `while`, not an `if`, because one arrival can answer several waiting days. The `Count` test comes first so that `&&` skips the `Peek` on an empty stack. The `Push` is unconditional: every index goes on exactly once."
+          }
+        ]
+      },
+      {
+        "title": "Why a loop inside a loop is still O(n)",
+        "blocks": [
+          {
+            "text": "A `while` inside a `for` looks like O(n^2). Count stack operations instead of loop iterations. Every index is **pushed exactly once**, by the single `Push` at the bottom of the `for` body. Every index is **popped at most once**, because nothing that was popped is ever pushed again.\n\nSo the whole run does at most n pushes and n pops. Each pass through the `while` body is one pop, so the body runs at most n times in total, however those pops are spread over the `for` iterations. In the trace above: 6 pushes and 4 pops for 6 elements.\n\nOne arrival can be expensive, like the 6 that popped twice, but it pays by removing elements that can never cost anything again. This kind of bound, the total over the whole run rather than per step, is called **amortised**. Memory is O(n): a falling input never pops, so every index ends up on the stack."
+          }
+        ]
+      },
+      {
+        "title": "The four variants",
+        "blocks": [
+          {
+            "text": "There are two choices: greater or smaller, and next (to the right) or previous (to the left).\n\nThe comparison in the `while` decides what gets popped: pop smaller tops for a \"greater\" question, pop larger tops for a \"smaller\" question. Where you read the answer decides the side. For **next**, the answer belongs to the index being popped, and it is the arriving element. For **previous**, the answer belongs to the arriving element, and it is the top that remains **after the pops, before the push**."
+          },
+          {
+            "figure": "question      pop while  answer\nnext greater  top <  x   popped gets x\nnext smaller  top >  x   popped gets x\nprev greater  top <= x   x gets new top\nprev smaller  top >= x   x gets new top"
+          },
+          {
+            "text": "The previous rows pop on equality too. What remains after the pops is exactly what was not popped, so popping `<=` leaves only strictly greater values. Popping with `<` would leave equal values and give the previous greater-or-equal element. With duplicates in the input, this one character decides the result."
+          },
+          {
+            "code": "while (st.Count > 0\n       && a[st.Peek()] <= a[i]) {\n    st.Pop();\n}\nres[i] = st.Count > 0 ? a[st.Peek()] : -1;\nst.Push(i);"
+          },
+          {
+            "figure": "previous greater, a = [5, 3, 1, 4, 6, 2]\n\nx=5  no pop      top: none   -1\nx=3  no pop      top: 5       5\nx=1  no pop      top: 3       3\nx=4  pop 1, 3    top: 5       5\nx=6  pop 4, 5    top: none   -1\nx=2  no pop      top: 6       6"
+          },
+          {
+            "text": "Record a distance instead of a value and the same loop answers the stock **span** question (\"for how many days in a row, ending today, was the price no higher?\"): the span is `i - st.Peek()`, or `i + 1` when the stack is empty."
+          }
+        ]
+      },
+      {
+        "title": "Next greater, scanned from the right",
+        "blocks": [
+          {
+            "text": "You will also meet next greater written as a loop from the **last** index down to 0. It is the previous-greater code mirrored: when you walk right to left, what you have already passed is what lies to the **right** in the array, so \"previous\" in the walk means \"next\" in the array."
+          },
+          {
+            "code": "for (int i = n - 1; i >= 0; i--) {\n    while (st.Count > 0\n           && a[st.Peek()] <= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? a[st.Peek()] : -1;\n    st.Push(i);\n}"
+          },
+          {
+            "figure": "a = [5, 3, 1, 4, 6, 2], right to left\n\ni=5 x=2  no pop     top: none  -1\ni=4 x=6  pop 2      top: none  -1\ni=3 x=4  no pop     top: 6      6\ni=2 x=1  no pop     top: 4      4\ni=1 x=3  pop 1      top: 4      4\ni=0 x=5  pop 3, 4   top: 6      6"
+          },
+          {
+            "text": "In this style the stack does not hold elements waiting for an answer. It holds **candidates**: values to the right that could still be somebody's answer. A candidate no bigger than `a[i]` is popped because `a[i]` now stands in front of it and hides it from everything further left.\n\nThe answers are the same as the left-to-right version (6, 4, 4, 6, -1, -1) and so is the O(n) cost. Use whichever you can derive more easily; the lesson's template is the left-to-right one."
+          }
+        ]
+      },
+      {
+        "title": "Both sides at once: the histogram",
+        "blocks": [
+          {
+            "text": "Bars of width 1 stand side by side with heights `h`. Find the largest rectangle that fits inside them. The widest rectangle that uses a bar's full height stretches left and right until it hits a **shorter** bar, so every bar needs its previous smaller and its next smaller bar.\n\nOne stack of rising heights gives both at the moment of a pop. The arriving shorter bar `i` is the right wall. The index left on top of the stack, directly under the popped bar, is the left wall. The width between the walls is `i - left - 1`. An empty stack means nothing shorter exists on the left: use -1."
+          },
+          {
+            "figure": "h = [3, 5, 4, 2], then a final 0\n\ni=0 h=3  push            [0]\ni=1 h=5  push            [0, 1]\ni=2 h=4  pop 1 (h=5)\n         walls 0 and 2   5 x 1 = 5\n         push            [0, 2]\ni=3 h=2  pop 2 (h=4)\n         walls 0 and 3   4 x 2 = 8\n         pop 0 (h=3)\n         walls -1 and 3  3 x 3 = 9\n         push            [3]\ni=4 h=0  pop 3 (h=2)\n         walls -1 and 4  2 x 4 = 8\n\nbest = 9"
+          },
+          {
+            "text": "The extra height 0 after the last bar is a **sentinel**: an artificial bar of height 0, so the normal loop pops every bar still waiting. Without it you need a second loop to empty the stack.\n\nWith equal heights the bar under the popped one can be just as tall, which makes that width too small. It does no harm: the equal bar is popped later with the full width, and only the maximum counts.\n\nThe same two walls answer counting questions. A bar at index `j` is the minimum of every subarray that starts after its left wall and ends before its right wall `i`: that is `(j - left) * (i - j)` subarrays. In `[3, 1, 2]` the 1 has walls -1 and 3, so it is the minimum of 2 * 2 = 4 subarrays. Ties are not counted twice, because the loop pops on `>`: the right wall is strictly smaller while the left wall may be equal."
+          }
+        ]
+      },
+      {
+        "title": "Window maximum: the same idea on a deque",
+        "blocks": [
+          {
+            "text": "\"The largest value in every window of `k` neighbours\" needs one more move: an index must also leave when the window slides past it, and that happens at the **oldest** end. A stack cannot remove there, so use a **deque** (double-ended queue), which adds and removes at both ends. In C# that is a `LinkedList<int>`.\n\nKeep the values decreasing as before, but pop on `<=`: a waiting value that is older and no bigger can never be a maximum again. The oldest survivor, at the front, is the maximum of the current window."
+          },
+          {
+            "code": "var dq = new LinkedList<int>();\nfor (int i = 0; i < a.Length; i++) {\n    while (dq.Count > 0\n           && a[dq.Last.Value] <= a[i]) {\n        dq.RemoveLast();\n    }\n    dq.AddLast(i);\n    if (dq.First.Value <= i - k) {\n        dq.RemoveFirst();\n    }\n    if (i >= k - 1) {\n        res[i - k + 1] = a[dq.First.Value];\n    }\n}"
+          },
+          {
+            "figure": "a = [5, 3, 4, 1, 2], k = 3\ndeque shown as values, front on left\n\ni=0 x=5             [5]\ni=1 x=3             [5, 3]\ni=2 x=4  pop 3      [5, 4]   max 5\ni=3 x=1  5 leaves   [4, 1]   max 4\ni=4 x=2  pop 1      [4, 2]   max 4"
+          },
+          {
+            "text": "`res` has `a.Length - k + 1` slots, one per window. Each index enters once and leaves once, so this is O(n) too. For the window **minimum**, flip the test to `>=`."
+          }
+        ]
+      },
+      {
+        "title": "How to recognise it",
+        "blocks": [
+          {
+            "bullets": [
+              "The words \"next\", \"previous\" or \"nearest\" next to \"greater\", \"smaller\", \"warmer\", \"taller\".",
+              "\"How many days until\", \"how long has it been the highest\", \"how far can this bar extend\".",
+              "Your brute force scans outwards from each index and stops at the first bigger or smaller value.",
+              "Building the smallest or largest result by deleting items in order: pop while the top is worse than the arrival.",
+              "The maximum or minimum of every window of `k` neighbours: the deque version."
+            ]
+          },
+          {
+            "text": "What it gets confused with. Matching brackets uses a **plain stack**: you pop when a closer matches, not by comparing sizes. The k largest values overall is a job for a **heap**, a structure that always hands back its smallest or largest item (see {{heap}}): position does not matter there, and a monotonic stack throws away values a heap must keep.\n\nFor a circular array, run the loop over `2 * n` positions, read `a[i % n]`, and push only while `i < n`. The second lap exists only to pop."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "one pass over n elements  O(n) time\none element, amortised    O(1)\none element, worst case   O(n) pops\nstack size, worst case    O(n)\ncircular, two laps        O(n) time\nwindow maximum, deque     O(n) time"
+          },
+          {
+            "text": "The O(n) rests on each index being pushed once and popped at most once, and on `Push`, `Pop` and `Peek` being O(1). Faking the stack with string concatenation, or with a `List` whose top is kept at the front (`Insert(0, x)` and `RemoveAt(0)` shift every item), makes each operation O(n) and brings the O(n^2) back."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "'Next greater', 'next smaller', 'previous greater' or 'previous smaller' element, or the distance to it.",
+      "'How many days until a warmer one' or 'how many consecutive earlier days were no higher' (span problems).",
+      "'How far can this bar extend left and right before a shorter one': rectangles in a histogram, subarrays in which an element is the minimum.",
+      "Build the smallest or largest sequence by deleting elements while keeping order (the worked problem Remove K Digits): pop while the top is worse than the incoming element.",
+      "The brute force is a nested loop that scans outward from each index and stops at the first bigger or smaller value.",
+      "Maximum or minimum of a sliding window (every block of k neighbours, the kind of window {{sliding-window-fixed}} slides): the same idea with a deque, so stale indices can also leave from the front."
+    ],
+    "notWhen": [
+      "If you are matching pairs such as brackets, use a **plain stack**: you pop on a matching closer, not by comparing sizes.",
+      "If you need the k-th largest or the top k overall, use a **heap** (a structure that always hands back its smallest or largest item; see {{heap}}): a monotonic stack discards elements that could still be in the top k.",
+      "If Trapping Rain Water (bars of different heights; how much rain collects in the dips between them) must use O(1) extra space, use **two pointers** with running left and right maximums, as the {{two-pointers-opposite}} lesson does; the stack version needs O(n) space.",
+      "If n is tiny, or you need every greater element rather than the nearest one, plain **nested loops** are simpler and the stack gains nothing."
+    ],
+    "template": "int[] NextGreater(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    Array.Fill(res, -1);\n    var st = new Stack<int>();\n    for (int i = 0; i < n; i++) {\n        while (st.Count > 0\n               && a[st.Peek()] < a[i]) {\n            res[st.Pop()] = a[i];\n        }\n        st.Push(i);\n    }\n    return res;\n}",
+    "templateNotes": [
+      "The stack stores **indices**, not values: an index gives you both the value (`a[idx]`) and the position to write the answer or compute a distance.",
+      "`a[st.Peek()] < a[i]` pops strictly smaller values, so `a[i]` is the next **strictly greater** element. With `<=` it would be the next greater-or-equal element.",
+      "Always check `st.Count > 0` first: `Peek` and `Pop` throw `InvalidOperationException` on an empty stack.",
+      "Indices left on the stack when the loop ends have no greater element to their right; `Array.Fill(res, -1)` already gave them the default.",
+      "To customise: flip the comparison for next smaller, record `i - st.Pop()` for a distance, or read `st.Peek()` after the pops (before the push) to get the previous greater-or-equal element of `i`."
+    ],
+    "walkthrough": "Take `a = [2, 1, 5, 3]`. The stack holds indices and `res` starts as all -1.\n`i = 0`: the stack is empty, push 0. Stack [0].\n`i = 1`: `a[0]` = 2 is not < 1, so nothing pops; push 1. Stack [0, 1] (values 2, 1).\n`i = 2`: the value 5 beats `a[1]` = 1, so pop 1 and set `res[1]` = 5. It also beats `a[0]` = 2, so pop 0 and set `res[0]` = 5. Push 2. Stack [2].\n`i = 3`: `a[2]` = 5 is not < 3, so nothing pops; push 3. Stack [2, 3] (values 5, 3).\nThe loop ends with indices 2 and 3 still waiting, so they keep -1.\nResult: `[5, 5, -1, -1]`.",
+    "time": "O(n)",
+    "space": "O(n)",
+    "complexityWhy": "The inner `while` can pop many elements in one iteration, but each index is pushed exactly once and can be popped at most once, so there are at most n pushes and n pops over the whole run: O(n) amortised. The stack can hold all n indices (a non-increasing input never pops), so space is O(n). The bound relies on O(1) push and pop: faking the stack with string concatenation, or with a `List` whose top is kept at the front (`Insert(0, x)` and `RemoveAt(0)` both shift every item), breaks it.",
+    "pitfalls": [
+      "Using `if` instead of `while`: one new element can resolve many waiting ones.",
+      "Pushing values when you need distances or widths; push indices and read the value through the array.",
+      "Wrong strictness with duplicates: `<` versus `<=` decides whether an equal element counts as 'greater'. When counting the subarrays in which each element is the minimum, stop at an equal value on one side only (`<` one way, `<=` the other), or a subarray with two equal minimums is counted twice.",
+      "Forgetting what is left on the stack: defaults for next-greater, a final flush (or a sentinel bar of height 0) for the histogram, trimming the leftover `k` in Remove K Digits.",
+      "Calling `Peek` or `Pop` without checking `Count > 0`, especially right after a pop inside the loop body.",
+      "Circular arrays: looping only n times, or pushing second-pass indices that are out of range (push `i` only while `i < n`)."
+    ],
+    "csharpTips": [
+      "`Stack<int>` has `Push`, `Pop`, `Peek` and `Count`; `Pop` and `Peek` throw `InvalidOperationException` when empty, and `TryPeek(out int top)` avoids the separate `Count` check.",
+      "Store pairs with a tuple stack: `new Stack<(int price, int span)>()`, then read `st.Peek().price`.",
+      "For a stack of characters that becomes a string, use a `StringBuilder`: `sb.Append(c)` pushes, `sb[sb.Length - 1]` peeks and `sb.Length--` pops.",
+      "For a monotonic deque use `LinkedList<int>`: `AddLast`, `RemoveLast`, `RemoveFirst`, and `First.Value` / `Last.Value` (`First` is null when the list is empty)."
+    ]
+  },
+  "problems": [
+    {
+      "id": "mono-stack-p1",
+      "title": "Final prices with a next-cheaper discount",
+      "difficulty": "Easy",
+      "prompt": "`p[i]` is the price of item i. Buying item i gives a discount equal to the price of the first later item `j > i` with `p[j] <= p[i]`; if there is none, there is no discount. Return the price paid for each item. Example: `[8, 4, 6, 2, 3]` gives `[4, 2, 4, 2, 3]`.",
+      "insight": "**Key insight:** Flip the question: instead of asking where item i's discount comes from, ask which earlier items a newly seen price discounts. `st` holds indices still waiting, prices rising upwards, so a new `p[i]` pops and discounts every waiting item whose price is >= `p[i]`, and whatever is never popped keeps its full price in `res`.\n\nEach item needs its **next smaller-or-equal** element to the right. Keep a stack of indices still waiting for a discount; their prices are strictly increasing from bottom to top. A new price `p[i]` is the discount for every waiting item whose price is >= `p[i]`, so pop those and subtract. The non-strict `>=` matters: an equal later price does count as a discount. `res` starts as a copy of the prices (`Clone`), so an item that is never popped pays full price.\n\nThe trace runs the example. The stack is shown as prices, bottom on the left; the code stores their indices.",
+      "code": "int[] FinalPrices(int[] p) {\n    int n = p.Length;\n    int[] res = (int[])p.Clone();\n    var st = new Stack<int>();\n    for (int i = 0; i < n; i++) {\n        while (st.Count > 0\n               && p[st.Peek()] >= p[i]) {\n            res[st.Pop()] -= p[i];\n        }\n        st.Push(i);\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of items. Each index is pushed once and popped at most once, so the inner loop runs at most n times in total. A strictly increasing price list never pops, so the stack can hold all n indices.",
+      "trace": "p = [8, 4, 6, 2, 3]\n\ni  p[i]  popped, new price   stack after\n0  8     none                8\n1  4     8 pays 4            4\n2  6     none                4 6\n3  2     6 pays 4, 4 pays 2  2\n4  3     none                2 3\n\n2 and 3 are never popped: full price\nres = [4, 2, 4, 2, 3]"
+    },
+    {
+      "id": "mono-stack-p2",
+      "title": "Next greater element in a circular array",
+      "difficulty": "Medium",
+      "prompt": "Given a circular array `a` (after the last element comes the first), return for each element the first strictly greater value met when walking forward and wrapping around, or -1 if none exists. Example: `[3, 1, 2]` gives `[-1, 2, 3]`: the 2 wraps around to find the 3.",
+      "insight": "**Key insight:** Walk the array twice with `i % n`, so the second lap replays the front of the array for indices still waiting on the stack. A popped index has met its first greater value; only the first lap pushes, so each index gets exactly one chance, and indices never popped hold the maximum and keep -1.\n\nWalking the array twice simulates the wrap: positions `n .. 2n - 1` replay the elements through `i % n`. The first pass pushes every index and resolves what it can; the second pass only pops, giving the leftover indices a chance to meet elements from the front of the array. Indices still on the stack after both passes hold the maximum value and keep -1.\n\nThe trace runs the example. Rows 3 to 5 are the second lap: `x` is `a[i % 3]` and nothing is pushed. Index 0 holds the maximum, is never popped and keeps -1.",
+      "code": "int[] NextGreaterCircular(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    Array.Fill(res, -1);\n    var st = new Stack<int>();\n    for (int i = 0; i < 2 * n; i++) {\n        int x = a[i % n];\n        while (st.Count > 0 && a[st.Peek()] < x) {\n            res[st.Pop()] = x;\n        }\n        if (i < n) st.Push(i);\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is `a.Length`. The loop runs 2n iterations, and each index is pushed once (only while `i < n`) and popped at most once, so the total is O(n). The stack and the result each hold up to n entries.",
+      "trace": "a = [3, 1, 2], n = 3\n\ni  x  popped index     stack  res\n0  3  none             0      -1 -1 -1\n1  1  none             0 1    -1 -1 -1\n2  2  1: res[1] = 2    0 2    -1  2 -1\n3  3  2: res[2] = 3    0      -1  2  3\n4  1  none             0      -1  2  3\n5  2  none             0      -1  2  3"
+    },
+    {
+      "id": "mono-stack-p3",
+      "title": "Remove K Digits",
+      "difficulty": "Medium",
+      "prompt": "Given a non-negative integer as a digit string `num` and an integer `k` (`0 <= k <= num.Length`), delete exactly `k` digits so that the remaining digits, in their original order, form the smallest possible number. Return it without leading zeros (`\"0\"` if nothing is left). Example: `num = \"1432219\"`, `k = 3` gives `\"1219\"`.",
+      "insight": "**Key insight:** Among numbers of the same length the leftmost digit matters most, so whenever an incoming digit is smaller than the last kept digit, deleting that kept digit is always an improvement. Pop while `k > 0` and the top is bigger, which keeps `sb` non-decreasing; any budget left means the digits only go up, so trim from the tail.\n\nA smaller digit earlier always beats anything later, so whenever the incoming digit is smaller than the last kept digit, deleting that kept digit is an improvement: pop while there is budget. This keeps the kept digits non-decreasing, i.e. a monotonic stack with a limited number of pops. If budget remains at the end, the digits are non-decreasing, so drop them from the tail. A `StringBuilder` serves as the stack and yields the string directly.\n\nThe trace runs the example: each row is one digit `c`, what it does, the kept digits afterwards and the deletions left. A digit that pops is then appended itself.\n\nThe last lines tidy up. Leading zeros are skipped, stopping one short of the end so a lone 0 survives: `10200` with `k = 1` keeps `0200` and returns `200`. An empty result (every digit deleted) is returned as `\"0\"`.",
+      "code": "string RemoveKDigits(string num, int k) {\n    var sb = new StringBuilder();\n    foreach (char c in num) {\n        while (k > 0 && sb.Length > 0\n               && sb[sb.Length - 1] > c) {\n            sb.Length--;\n            k--;\n        }\n        sb.Append(c);\n    }\n    sb.Length -= Math.Min(k, sb.Length);\n    int i = 0;\n    while (i < sb.Length - 1 && sb[i] == '0') i++;\n    string res = sb.ToString(i, sb.Length - i);\n    return res.Length == 0 ? \"0\" : res;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is `num.Length`. Every digit is appended once and removed at most once, and each of those is O(1) on a `StringBuilder`, so the scan is O(n); trimming and stripping zeros are one more pass. The builder holds up to n characters.",
+      "trace": "num = \"1432219\", k = 3\n\nc  action   kept   k left\n1  append   1      3\n4  append   14     3\n3  pop 4    13     2\n2  pop 3    12     1\n2  append   122    1\n1  pop 2    121    0\n9  append   1219   0"
+    },
+    {
+      "id": "mono-stack-p4",
+      "title": "Largest rectangle in a histogram",
+      "difficulty": "Hard",
+      "prompt": "`h[i]` is the height of a bar of width 1. Return the area of the largest axis-aligned rectangle that fits entirely inside the histogram. Example: `[2, 1, 5, 6, 2, 3]` gives 10 (the bars 5 and 6, height 5, width 2).",
+      "insight": "**Key insight:** Each bar limits exactly one best rectangle: the one that stretches left and right until a strictly shorter bar. A stack of indices with non-decreasing heights finds both walls at once: when `cur` is shorter than the top, `i` is its right wall and the index beneath it, `l`, its left wall, so the width is `i - l - 1`. The height 0 at `i == n` flushes every bar left on the stack.\n\nFor each bar, the best rectangle using its full height extends left and right until a strictly shorter bar. Keep a stack of indices with non-decreasing heights. When bar `i` is shorter than the top, the top's right boundary is `i` and its left boundary is the index beneath it on the stack, so its width is `i - left - 1`. Running the loop one step past the end with a height of 0 is a sentinel that flushes every remaining bar. With equal heights the first one popped gets a too-narrow width, but the equal bar beneath it is popped next and gets the full one, and only the maximum counts. The last iteration also pushes `n`; nothing reads it, because the loop ends there.\n\nThe trace runs the example and lists only the pops. `walls` are the popped bar's left and right boundary indices (the index beneath it on the stack, or -1, and then `i`), and the width is the gap between them.",
+      "code": "int LargestRectangle(int[] h) {\n    int n = h.Length, best = 0;\n    var st = new Stack<int>();\n    for (int i = 0; i <= n; i++) {\n        int cur = i == n ? 0 : h[i];\n        while (st.Count > 0\n               && h[st.Peek()] > cur) {\n            int top = h[st.Pop()];\n            int l = st.Count > 0 ? st.Peek() : -1;\n            int area = top * (i - l - 1);\n            best = Math.Max(best, area);\n        }\n        st.Push(i);\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of bars. Each index is pushed once and popped at most once across the n + 1 iterations, and each pop does O(1) arithmetic. An increasing histogram keeps every index on the stack until the sentinel, so space is O(n).",
+      "trace": "h = [2, 1, 5, 6, 2, 3], then cur = 0\n\ni  cur  popped   walls   width  area\n1  1    h[0]=2   -1, 1   1      2\n4  2    h[3]=6    2, 4   1      6\n        h[2]=5    1, 4   2      10\n6  0    h[5]=3    4, 6   1      3\n        h[4]=2    1, 6   4      8\n        h[1]=1   -1, 6   6      6\n\ni = 0, 2, 3, 5 only push.  best = 10"
+    }
+  ],
+  "questions": [
+    {
+      "id": "mono-stack-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given daily temperatures, return for each day how many days you must wait for a strictly warmer one (0 if it never comes). `n` is up to 10^5. Which approach fits best?",
+      "options": [
+        "Prefix maximum array scanned left to right",
+        "Two pointers moving inward from both ends",
+        "Monotonic stack of indices, temperatures decreasing",
+        "Sort the days by temperature, then binary search"
+      ],
+      "answer": 2,
+      "explanation": "Each day needs its **next greater element** and the distance to it: keep a stack of days still waiting, pop every day the current temperature beats, and record `i - j`. That is O(n). A prefix maximum (the largest value among the days up to each index) only knows the hottest day so far, not the nearest warmer day ahead. Sorting loses the 'first one to the right' ordering, and two pointers from the ends ({{two-pointers-opposite}}) have no rule for which side to move.",
+      "after": 10
+    },
+    {
+      "id": "mono-stack-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given the bar heights of a histogram (each bar has width 1), find the area of the largest rectangle that fits inside it. Which approach gives O(n)?",
+      "options": [
+        "Two pointers at both ends, moving the shorter side inward",
+        "Monotonic stack of indices with increasing heights",
+        "Prefix sums of heights with a fixed-size window",
+        "Max-heap of bars, expanding from the tallest first"
+      ],
+      "answer": 1,
+      "explanation": "A rectangle that uses bar `i` at full height extends until the nearest shorter bar on each side, which is a previous-smaller / next-smaller question: an increasing stack gives both boundaries at the moment a bar is popped. Two pointers moving inward solves a different problem, Container With Most Water (pick the two lines that hold the most water between them, worked in {{two-pointers-opposite}}), where only the two end lines matter; here every bar in between limits the height, so that move can skip the answer. Prefix sums (running totals; see {{prefix-sum}}) measure total height, not the minimum over a range.",
+      "after": 10
+    },
+    {
+      "id": "mono-stack-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Check whether a string made of `(`, `)`, `[`, `]`, `{` and `}` is properly nested and balanced. Which approach fits?",
+      "options": [
+        "Plain stack: push openers, pop on a matching closer",
+        "Monotonic stack keeping bracket indices increasing",
+        "One counter: +1 for an opener, -1 for a closer",
+        "Two pointers comparing the first and last characters"
+      ],
+      "answer": 0,
+      "explanation": "Matching needs last-in-first-out pairing, so a plain stack is right: push each opener and, on a closer, pop and check that the types match. Nothing is compared by size, so there is no monotonic invariant to maintain; a monotonic stack is for nearest greater/smaller questions. A single counter cannot tell `(]` from `()`, and two pointers from the ends ({{two-pointers-opposite}}) reject valid strings like `()[]`.",
+      "after": 10,
+      "uses": "csharp-collections"
+    },
+    {
+      "id": "mono-stack-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Return the k-th largest value in an unsorted array of `n` integers (`k` is much smaller than `n`). Which approach fits best?",
+      "options": [
+        "Monotonic decreasing stack, then read the k-th entry",
+        "Monotonic deque of size k slid across the array",
+        "Next-greater pass, following k links from the minimum",
+        "Min-heap of size k: evict the smallest on overflow"
+      ],
+      "answer": 3,
+      "explanation": "A min-heap of size k (a heap hands back its smallest item first; the {{heap}} lesson teaches this size-k pattern) keeps the k largest values seen so far, and its root, the smallest of them, is the k-th largest: O(n log k). A monotonic stack is the wrong tool because popping **discards** elements permanently when a bigger one arrives; after `[5, 1, 9]` a decreasing stack holds only 9, yet 5 is the 2nd largest. Monotonic structures answer nearest-neighbour questions about position, not questions about global rank.",
+      "after": 10,
+      "uses": "heap"
+    },
+    {
+      "id": "mono-stack-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Return the sum of `min(sub)` over **all** contiguous subarrays `sub` of an array of `n` integers, with `n` up to 10^5. Which approach reaches O(n)?",
+      "options": [
+        "Monotonic stack: count the subarrays each element is the min of",
+        "Fixed window for every length, tracking a running minimum",
+        "Prefix sums, subtracting to isolate each subarray's minimum",
+        "Min-heap that receives the minimum of every subarray"
+      ],
+      "answer": 0,
+      "explanation": "Flip the question from 'the minimum of each subarray' (there are O(n^2) subarrays) to 'for each element, in how many subarrays is it the minimum'. That count is (distance to the previous smaller element) times (distance to the next smaller element), and a monotonic stack finds both in O(n). Any approach that enumerates subarrays or window lengths is at least O(n^2), and a minimum cannot be obtained by subtracting prefix sums (running totals; see {{prefix-sum}}).",
+      "after": 10
+    },
+    {
+      "id": "mono-stack-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Trapping Rain Water: bars of width 1 with heights `h[i]` stand side by side, and rain collects in the dips between taller bars. Compute the total trapped water in O(n) time. The interviewer adds: use **O(1) extra space**. Which approach?",
+      "options": [
+        "Two pointers from both ends with leftMax and rightMax",
+        "Monotonic decreasing stack of indices, filling in layers",
+        "Arrays of prefix maximums and suffix maximums",
+        "Sort bar indices by height and sweep downward"
+      ],
+      "answer": 0,
+      "explanation": "Two pointers (the solution the {{two-pointers-opposite}} lesson works for this problem), the stack and the prefix/suffix arrays are all O(n) time, but only two pointers uses O(1) space: the water above a bar depends on the smaller of the two side maximums, and moving the pointer on the lower side makes that maximum known without storing anything. The monotonic stack is a valid solution but can hold all n indices (a descending staircase), and the prefix/suffix arrays are O(n) by construction.",
+      "after": 12,
+      "uses": "two-pointers-opposite"
+    },
+    {
+      "id": "mono-stack-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The next-greater template has a `while` loop inside a `for` loop over `n` elements. What is its worst-case running time?",
+      "options": [
+        "O(n^2)",
+        "O(n log n)",
+        "O(n)",
+        "O(n * h), h = largest value"
+      ],
+      "answer": 2,
+      "explanation": "Each index is pushed exactly once, and a pop removes an index for good, so there are at most n pops across the **entire** run, however they are distributed among iterations. Total work is at most 2n stack operations: O(n). O(n^2) comes from multiplying the two loops, which overcounts because the inner loop can only consume elements that were pushed earlier. Nothing is sorted, so there is no log factor.",
+      "after": 5
+    },
+    {
+      "id": "mono-stack-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Daily Temperatures with a stack of indices that pops while the top is strictly colder than today. Which input makes the stack grow to all `n` indices?",
+      "options": [
+        "Strictly increasing temperatures",
+        "Strictly decreasing temperatures",
+        "Temperatures alternating low, high, low, high",
+        "A rise to a single peak, then a fall"
+      ],
+      "answer": 1,
+      "explanation": "A pop happens only when today is warmer than the day on top. If temperatures strictly decrease, no day is ever warmer than an earlier one, so nothing is popped and the stack ends with all n indices: O(n) space, and every answer stays 0. With strictly increasing temperatures each day immediately pops the previous one, so the stack never holds more than one index. In the other two shapes the first day is popped by a warmer day right after it, so the stack can never hold all n indices.",
+      "after": 5
+    },
+    {
+      "id": "mono-stack-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Next Greater Element I: `nums1` (length `m`) is a subset of `nums2` (length `n`, distinct values). For each value of `nums1` you need its next greater value in `nums2`. One monotonic-stack pass over `nums2` fills a `Dictionary<int, int>`, then each query is a lookup. Total time?",
+      "options": [
+        "O(m + n)",
+        "O(m * n)",
+        "O(n log n + m)",
+        "O(m log n)"
+      ],
+      "answer": 0,
+      "explanation": "The stack pass over `nums2` is O(n): each value is pushed once and popped at most once, with an O(1) average dictionary write per pop. Then each of the m queries is one O(1) average lookup, giving O(m + n). O(m * n) is the brute force that finds each query in `nums2` and scans right from there. Nothing is sorted or searched with a {{binary-search|binary search}}.",
+      "after": 11
+    },
+    {
+      "id": "mono-stack-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Remove K Digits on a string of `n` digits. A solution uses a `string res` as its stack: `res += c` to push and `res = res.Substring(0, res.Length - 1)` to pop. Worst-case running time?",
+      "options": [
+        "O(n)",
+        "O(n + k)",
+        "O(n log n)",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "The algorithm still performs at most n pushes and at most k pops, but strings are immutable: every `+=` and every `Substring` allocates and copies the whole current string, which can be O(n) long. That turns the n pushes alone into O(n^2), even when k is 0. A `StringBuilder` (`Append`, `Length--`) or a `Stack<char>` makes each operation O(1) and restores O(n).",
+      "after": 17
+    },
+    {
+      "id": "mono-stack-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Sliding window maximum with a monotonic deque of indices: pop smaller values from the back, drop the front when it leaves the window. For `n` elements and window `k`, what are the tightest time and extra-space bounds (excluding the output)?",
+      "options": [
+        "O(n log k) time, O(k) space",
+        "O(n * k) time, O(1) space",
+        "O(n) time, O(k) space",
+        "O(n) time, O(n) space"
+      ],
+      "answer": 2,
+      "explanation": "Each index is added to the back once and removed at most once (from either end), so the time is O(n) regardless of k. The deque only ever contains indices inside the current window, at most k of them, so space is O(k); O(n) is an upper bound but not the tightest. O(n log k) is the cost of keeping the window in a heap or a sorted set, where every add and remove is O(log k) (see {{heap}}), and O(n * k) is rescanning each window.",
+      "after": 11
+    },
+    {
+      "id": "mono-stack-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Online Stock Span: `Next(price)` pops every stacked (price, span) pair with a price <= today's, adding up their spans, then pushes one pair. Over `n` calls, which statement is correct?",
+      "options": [
+        "Each call is O(1) in the worst case",
+        "Each call is O(log n) in the worst case",
+        "One call can take O(n), so n calls can take O(n^2)",
+        "One call can take O(n), but n calls take O(n) in total"
+      ],
+      "answer": 3,
+      "explanation": "A single call can pop almost everything: after n - 1 falling prices, one high price pops them all, so the worst case for one call is O(n). But each call pushes exactly one pair and a pair can be popped only once, so all the pops over n calls total at most n: amortised O(1) per call, O(n) overall. O(n^2) wrongly assumes the expensive call can repeat; after a big pop the stack is short again.",
+      "after": 11
+    },
+    {
+      "id": "mono-stack-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the template: `res[j]` gets the next **strictly greater** value to the right of index `j` (`res` is pre-filled with -1).",
+      "code": "var st = new Stack<int>();\nfor (int i = 0; i < n; i++) {\n    while (st.Count > 0\n           && a[st.Peek()] [[1]] a[i]) {\n        res[st.Pop()] = a[i];\n    }\n    st.Push([[2]]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "<=",
+            "<",
+            ">"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[i]",
+            "i",
+            "res[i]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The stack holds indices whose answer is still unknown. `a[i]` is the answer for a waiting index exactly when the waiting value is strictly smaller, so the pop condition is `<`; with `<=` an equal value would be reported as 'greater', and `>` finds the next smaller value instead. The stack must hold **indices**, because the code reads `a[st.Peek()]` and writes `res[st.Pop()]`; pushing `a[i]` would use a value as an index.",
+      "after": 4
+    },
+    {
+      "id": "mono-stack-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Next **strictly greater** value (-1 if none), scanning **right to left**. Here the stack holds **values** to the right of `i` that could still be an answer. Complete it.",
+      "code": "var st = new Stack<int>();\nfor (int i = n - 1; i >= 0; i--) {\n    while (st.Count > 0\n           && st.Peek() [[1]] a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? [[2]] : -1;\n    st.Push(a[i]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "<",
+            "<=",
+            ">="
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "st.Pop()",
+            "a[i]",
+            "st.Peek()"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Scanning from the right, anything on the stack that is not strictly greater than `a[i]` can never be the answer for `i` or for anything further left (`a[i]` is closer and at least as big), so pop while the top is `<=`. With `<`, an equal value survives and is reported as 'greater'. The answer is then **read** with `Peek`: it must stay on the stack because it may also be the answer for elements further left; `Pop` would throw it away.",
+      "after": 7
+    },
+    {
+      "id": "mono-stack-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Next greater element in a **circular** array (`res` is pre-filled with -1 and `n = a.Length`). Complete the loop bound and the push guard.",
+      "code": "for (int i = 0; i < [[1]]; i++) {\n    int x = a[i % n];\n    while (st.Count > 0 && a[st.Peek()] < x) {\n        res[st.Pop()] = x;\n    }\n    if ([[2]]) st.Push(i);\n}",
+      "blanks": [
+        {
+          "options": [
+            "n",
+            "n + 1",
+            "2 * n"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "i < n",
+            "i >= n",
+            "i % n == 0"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Each element may need to look past the end and through the start of the array, so the scan covers two laps: `2 * n` iterations with `a[i % n]`. One extra step (`n + 1`) only revisits `a[0]`; in `[1, 3, 2]` the 2 needs to reach index 1. Only the first lap pushes: every real index goes on the stack once, and in the second lap `i` is not a valid index, so pushing it would make `a[st.Peek()]` throw.",
+      "after": 16
+    },
+    {
+      "id": "mono-stack-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Largest rectangle in a histogram: a bar has just been popped because bar `i` is shorter (`i == n` acts as a 0-height sentinel). Complete the width `w` of the popped bar's rectangle.",
+      "code": "for (int i = 0; i <= n; i++) {\n    int cur = i == n ? 0 : h[i];\n    while (st.Count > 0 && h[st.Peek()] > cur) {\n        int top = h[st.Pop()];\n        int w = st.Count == 0\n            ? [[1]] : [[2]];\n        best = Math.Max(best, top * w);\n    }\n    st.Push(i);\n}",
+      "blanks": [
+        {
+          "options": [
+            "i - 1",
+            "i",
+            "i + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i - st.Peek()",
+            "i - st.Peek() + 1",
+            "i - st.Peek() - 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The popped bar can extend right up to index `i - 1`, because bar `i` is the first shorter one. On the left, the new stack top is the nearest bar that is no taller, so the rectangle spans `st.Peek() + 1 .. i - 1`: width `i - st.Peek() - 1`. If the stack is empty, every bar to the left is at least as tall, so it spans `0 .. i - 1`: width `i`. Both boundaries are exclusive, which is where the `- 1` comes from; `i - st.Peek()` wrongly includes the bar on the left.",
+      "after": 18
+    },
+    {
+      "id": "mono-stack-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Next Greater Element I: the values in `nums2` are distinct. Build `next[v]` = the next greater value after `v` in `nums2`, then answer each query in `nums1` (-1 if there is none). Complete it.",
+      "code": "var next = new Dictionary<int, int>();\nvar st = new Stack<int>();\nforeach (int x in nums2) {\n    while (st.Count > 0 && st.Peek() < x) {\n        next[[[1]]] = x;\n    }\n    st.Push(x);\n}\nfor (int i = 0; i < nums1.Length; i++) {\n    res[i] = next.TryGetValue(nums1[i], out int v)\n        ? v : [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "st.Peek()",
+            "st.Pop()",
+            "x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "-1",
+            "0",
+            "nums1[i]"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Because the values are distinct, the stack can hold values directly and the popped value is the dictionary key: `next[st.Pop()] = x` records the answer **and** removes the entry, which is what lets the `while` loop make progress. `Peek` (or `x`) would leave the top in place and loop forever. Values still on the stack at the end never get a key, so `TryGetValue` fails for them and the required default is -1.",
+      "after": 4
+    },
+    {
+      "id": "mono-stack-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Each item's discount is the price of the first later item that is **<=** its own price. `res` starts as a copy of `p`. Arrange the loop that subtracts each item's discount.",
+      "lines": [
+        "for (int i = 0; i < n; i++) {",
+        "    while (st.Count > 0 && p[st.Peek()] >= p[i]) {",
+        "        res[st.Pop()] -= p[i];",
+        "    }",
+        "    st.Push(i);",
+        "}"
+      ],
+      "explanation": "Waiting items sit on the stack until a price that is less than or equal to theirs arrives; the `while` pops each of them and subtracts the current price. The push comes after the loop, so that item `i` joins the waiting items only once it has finished serving as a discount for earlier ones. Pushing first would leave `i` on top, pop it against itself (`p[i] >= p[i]`) and subtract its own price.",
+      "after": 15
+    },
+    {
+      "id": "mono-stack-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Trapping Rain Water: bars of width 1 with heights `h[i]` stand side by side, and `water` must end up as the amount of rain held in the dips between taller bars. The solution keeps a stack of indices whose heights decrease. Bar `i` is taller than the top. Arrange the `while` loop that adds the water layers that bar `i` closes off; `st.Push(i)` follows the loop.",
+      "lines": [
+        "while (st.Count > 0 && h[st.Peek()] < h[i]) {",
+        "    int bottom = h[st.Pop()];",
+        "    if (st.Count == 0) break;",
+        "    int l = st.Peek();",
+        "    int depth = Math.Min(h[l], h[i]) - bottom;",
+        "    water += depth * (i - l - 1);",
+        "}"
+      ],
+      "explanation": "The popped bar is the **floor** of a basin; the bar now on top is its left wall and `i` is its right wall. If the pop empties the stack there is no left wall, so no water can be held and the loop must stop before `Peek` is called. The layer's depth is the lower wall minus the floor, and its width is the gap strictly between the walls, `i - l - 1`. Each line depends on the one before it: floor, guard, left wall, depth, then area. The problem itself (how much rain collects in the dips between bars of different heights) is worked with two pointers in {{two-pointers-opposite}}.",
+      "after": 18
+    },
+    {
+      "id": "mono-stack-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Stock span: `st` is a `Stack<(int price, int span)>`. Arrange the body of `Next(int price)`, which returns how many consecutive days up to and including today had a price <= today's.",
+      "lines": [
+        "int span = 1;",
+        "while (st.Count > 0 && st.Peek().price <= price) {",
+        "    span += st.Pop().span;",
+        "}",
+        "st.Push((price, span));",
+        "return span;"
+      ],
+      "explanation": "Today always counts, so `span` starts at 1. Every stacked day with a price <= today's is absorbed: popping it adds its whole span, which already includes the days it absorbed earlier, so they never need to be visited again. Only then is today pushed with its total span; pushing before the loop would make today pop itself. The stack keeps strictly decreasing prices from bottom to top.",
+      "after": 14
+    },
+    {
+      "id": "mono-stack-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should set `res[j]` to the next strictly greater value to the right of index `j`, or -1 if there is none. Tap the buggy line.",
+      "code": "int[] res = new int[n];\nArray.Fill(res, -1);\nvar st = new Stack<int>();\nfor (int i = 0; i < n; i++) {\n    if (st.Count > 0 && a[st.Peek()] < a[i]) {\n        res[st.Pop()] = a[i];\n    }\n    st.Push(i);\n}\nreturn res;",
+      "bugLine": 5,
+      "fix": "    while (st.Count > 0 && a[st.Peek()] < a[i]) {",
+      "explanation": "One new element can be the next greater value for **several** waiting indices, so the pop must repeat until the top is no longer smaller. With `if`, on `[2, 1, 5]` the 5 resolves index 1 but leaves index 0 buried, and it wrongly keeps -1. The stack is also no longer monotonic afterwards, so later answers can be missed as well.",
+      "after": 4
+    },
+    {
+      "id": "mono-stack-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the area of the largest rectangle in the histogram `h` (bars of width 1). Tap the buggy line.",
+      "code": "int best = 0, n = h.Length;\nvar st = new Stack<int>();\nfor (int i = 0; i < n; i++) {\n    int cur = i == n ? 0 : h[i];\n    while (st.Count > 0 && h[st.Peek()] > cur) {\n        int top = h[st.Pop()];\n        int l = st.Count > 0 ? st.Peek() : -1;\n        best = Math.Max(best, top * (i - l - 1));\n    }\n    st.Push(i);\n}\nreturn best;",
+      "bugLine": 3,
+      "fix": "for (int i = 0; i <= n; i++) {",
+      "explanation": "The loop needs one extra iteration with `i == n`, where `cur` becomes 0 and acts as a sentinel that pops every bar still on the stack. With `i < n` that iteration never happens, so bars that never met a shorter bar to their right are never evaluated: `[1, 2, 3]` returns 0 instead of 4. The line `int cur = i == n ? 0 : h[i]` shows that the sentinel was intended. The width `i - l - 1` and the `-1` for an empty stack are correct.",
+      "after": 18
+    },
+    {
+      "id": "mono-stack-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should delete exactly `k` digits from `num` (`0 <= k < num.Length`) to form the smallest possible number, returned without extra leading zeros. Tap the buggy line.",
+      "code": "var sb = new StringBuilder();\nforeach (char c in num) {\n    while (k > 0 && sb.Length > 0\n           && sb[sb.Length - 1] >= c) {\n        sb.Length--;\n        k--;\n    }\n    sb.Append(c);\n}\nsb.Length -= k;\nint i = 0;\nwhile (i < sb.Length - 1 && sb[i] == '0') i++;\nreturn sb.ToString(i, sb.Length - i);",
+      "bugLine": 4,
+      "fix": "           && sb[sb.Length - 1] > c) {",
+      "explanation": "Popping on `>=` throws away a digit that is **equal** to the incoming one, which wastes a deletion without making the number smaller. On `112` with `k = 1` it pops the first 1 when the second arrives and returns `12`; the correct answer keeps both 1s and drops the 2, giving `11`. Only a strictly larger kept digit should be popped. The rest is right: the leftover `k` is trimmed from the tail, and leading zeros are skipped while keeping at least one digit.",
+      "after": 17
+    },
+    {
+      "id": "mono-stack-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`t` holds daily temperatures and `res` starts as all 0. Which body of `for (int i = 0; i < n; i++)` sets `res[j]` to the number of days from day `j` until a strictly warmer day?",
+      "optionsAreCode": true,
+      "options": [
+        "while (st.Count > 0 && t[st.Peek()] <= t[i]) {\n    int j = st.Pop();\n    res[j] = i - j;\n}\nst.Push(i);",
+        "while (st.Count > 0 && st.Peek() < t[i]) {\n    int j = st.Pop();\n    res[j] = i - j;\n}\nst.Push(t[i]);",
+        "while (st.Count > 0 && t[st.Peek()] < t[i]) {\n    int j = st.Pop();\n    res[i] = i - j;\n}\nst.Push(i);",
+        "while (st.Count > 0 && t[st.Peek()] < t[i]) {\n    int j = st.Pop();\n    res[j] = i - j;\n}\nst.Push(i);"
+      ],
+      "answer": 3,
+      "explanation": "The stack must hold **indices**: the distance `i - j` and the slot `res[j]` both need the position of the waiting day. Popping on `<=` treats an equally warm day as warmer, which the problem excludes. Pushing temperatures and then using a popped temperature as `j` writes to the wrong slot or out of range. Writing `res[i]` stores the distance on the warmer day instead of on the day that was waiting.",
+      "after": 4
+    },
+    {
+      "id": "mono-stack-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Which snippet sets `res[i]` to the index of the nearest element to the **left** of `i` that is **strictly smaller** than `a[i]`, or -1 if there is none?",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = 0; i < n; i++) {\n    while (st.Count > 0 && a[st.Peek()] > a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? st.Peek() : -1;\n    st.Push(i);\n}",
+        "for (int i = 0; i < n; i++) {\n    while (st.Count > 0 && a[st.Peek()] >= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? st.Peek() : -1;\n    st.Push(i);\n}",
+        "for (int i = 0; i < n; i++) {\n    while (st.Count > 0 && a[st.Peek()] <= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? st.Peek() : -1;\n    st.Push(i);\n}",
+        "for (int i = n - 1; i >= 0; i--) {\n    while (st.Count > 0 && a[st.Peek()] >= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? st.Peek() : -1;\n    st.Push(i);\n}"
+      ],
+      "answer": 1,
+      "explanation": "Scanning left to right, the stack holds indices to the left of `i`. Everything that is >= `a[i]` is popped (it can never be the previous smaller element for `i` or for anything later, since `a[i]` is closer and no larger), so the top that remains is strictly smaller. Popping only on `>` leaves an **equal** element on top and reports it as smaller. Popping on `<=` finds the previous greater element, and scanning right to left finds the nearest smaller element on the right.",
+      "after": 6
+    },
+    {
+      "id": "mono-stack-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Sliding window maximum: `dq` is a `LinkedList<int>` of indices and this is the body of `for (int i = 0; i < n; i++)`. Which version appends the maximum of every window of size `k` to `res`?",
+      "optionsAreCode": true,
+      "options": [
+        "while (dq.Count > 0 && a[dq.Last.Value] <= a[i]) {\n    dq.RemoveLast();\n}\ndq.AddLast(i);\nif (dq.First.Value < i - k) dq.RemoveFirst();\nif (i >= k - 1) res.Add(a[dq.First.Value]);",
+        "while (dq.Count > 0 && a[dq.Last.Value] <= a[i]) {\n    dq.RemoveLast();\n}\ndq.AddLast(i);\nif (i >= k - 1) res.Add(a[dq.First.Value]);\nif (dq.First.Value == i - k) dq.RemoveFirst();",
+        "while (dq.Count > 0 && a[dq.Last.Value] <= a[i]) {\n    dq.RemoveLast();\n}\ndq.AddLast(i);\nif (dq.First.Value == i - k) dq.RemoveFirst();\nif (i >= k - 1) res.Add(a[dq.First.Value]);",
+        "while (dq.Count > 0 && a[dq.Last.Value] >= a[i]) {\n    dq.RemoveLast();\n}\ndq.AddLast(i);\nif (dq.First.Value == i - k) dq.RemoveFirst();\nif (i >= k - 1) res.Add(a[dq.First.Value]);"
+      ],
+      "answer": 2,
+      "explanation": "The back loop removes indices whose values are <= `a[i]`: they are older and no larger, so they can never be a window maximum again. After adding `i`, the front is the maximum, but it must be dropped when its index is `i - k`, the one position that has just left the window `i - k + 1 .. i`; testing `< i - k` keeps that stale index for one step too long. The front has to be expired **before** it is read. Popping on `>=` keeps increasing values and reports the minimum.",
+      "after": 9
+    },
+    {
+      "id": "mono-stack-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "This loop runs on `a = [4, 2, 1, 3, 5]`. Which indices are on the stack, bottom to top, right after the iteration `i = 3` finishes?",
+      "code": "for (int i = 0; i < n; i++) {\n    while (st.Count > 0 && a[st.Peek()] < a[i]) {\n        res[st.Pop()] = a[i];\n    }\n    st.Push(i);\n}",
+      "options": [
+        "0, 3",
+        "0, 1, 2, 3",
+        "3",
+        "0, 1, 3"
+      ],
+      "answer": 0,
+      "explanation": "After i = 0, 1, 2 the stack is [0, 1, 2] with values 4, 2, 1 (nothing is popped, since each new value is smaller). At i = 3 the value 3 pops index 2 (value 1) and index 1 (value 2), stops at index 0 because 4 is not smaller than 3, and then index 3 is pushed: [0, 3]. `0, 1, 3` stops popping one step early, and `3` forgets that 4 is still waiting for a greater element.",
+      "after": 4
+    },
+    {
+      "id": "mono-stack-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "A stock spanner keeps a stack of (price, span) pairs. Each call starts with span 1, pops every pair with price <= today's while adding its span, then pushes (today, span). After the calls 100, 80, 60, 70, 60, 75, what is on the stack, bottom to top?",
+      "options": [
+        "(100,1) (80,1) (70,2) (75,4)",
+        "(100,1) (80,1) (75,4)",
+        "(100,1) (80,1) (75,3)",
+        "(100,1) (80,1) (60,1) (70,2) (60,1) (75,4)"
+      ],
+      "answer": 1,
+      "explanation": "60 is pushed with span 1, then 70 pops it and is pushed as (70, 2). The second 60 is pushed as (60, 1). 75 pops (60, 1) and (70, 2), so its span is 1 + 1 + 2 = 4, and it stops at 80, which is higher. The stack is (100,1) (80,1) (75,4). A span of 3 forgets that (70, 2) already stands for two days; keeping (70, 2) on the stack ignores that 70 <= 75.",
+      "after": 6
+    },
+    {
+      "id": "mono-stack-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "The next-greater loop (pop while `a[st.Peek()] < a[i]`, then push `i`) has just finished on an array of `n >= 1` elements. Which statements are always true? Select all that apply.",
+      "options": [
+        "Every index still on the stack has no greater element to its right",
+        "The stack is empty",
+        "Values at the stacked indices are non-increasing, bottom to top",
+        "Every index was pushed exactly once",
+        "Every index was popped exactly once",
+        "The index of the last element is on top of the stack"
+      ],
+      "answers": [
+        0,
+        2,
+        3,
+        5
+      ],
+      "explanation": "Each index is pushed exactly once and popped only when a strictly greater value appears later, so whatever remains never met one: those are the -1 answers. The stack cannot be empty, because the last index is pushed in the final iteration and nothing comes after it to pop it, which also means not every index is popped. The pop rule removes anything smaller before each push, which keeps the stacked values non-increasing from bottom to top (equal values may sit next to each other).",
+      "after": 5
+    },
+    {
+      "id": "mono-stack-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Sum of Subarray Minimums: for each `i` you count the subarrays in which `a[i]` is the minimum as `left * right`, where the boundaries are the previous and next smaller elements. With duplicates such as `[2, 2]`, why must one boundary use strict `<` and the other `<=`?",
+      "options": [
+        "Otherwise the stack stops being monotonic and O(n) is lost",
+        "Otherwise a subarray with tied minimums is counted per tie, or not at all",
+        "Otherwise `Peek` is called on an empty stack at the first duplicate",
+        "It is only a convention; both choices give the same total"
+      ],
+      "answer": 1,
+      "explanation": "A subarray like `[2, 2]` has two candidates for 'the' minimum. If both boundaries stop only at strictly smaller values, each 2 claims the whole subarray and it is counted twice; if both stop at smaller-or-equal values, neither claims it and it is not counted at all. Making one side strict and the other non-strict assigns every subarray to exactly one of its tied minimums. The stack stays monotonic and O(n) either way; this is purely a correctness issue.",
+      "after": 8
+    },
+    {
+      "id": "mono-stack-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Next greater element. The stack holds the waiting values 8, 5, 2 (bottom to top) and a 6 arrives. What happens?",
+      "options": [
+        "Only 2 is popped with answer 6; the stack becomes 8, 5, 6",
+        "5 and 2 are popped with answer 6; the stack becomes 8, 6",
+        "Nothing is popped, as 8 is bigger; the stack becomes 8, 5, 2, 6",
+        "8, 5 and 2 are all popped; the stack becomes just 6"
+      ],
+      "answer": 1,
+      "explanation": "The arriving 6 is the answer for every waiting value it beats, so 2 and then 5 are popped and get 6. It does not beat 8, which keeps waiting, and then 6 is pushed: 8, 6, still decreasing from bottom to top. Popping only the 2 leaves 5 under a 6, which breaks the order and leaves 5 without the answer it has just met."
+    },
+    {
+      "id": "mono-stack-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [2, 4, 7, 3, 5]`. What is the next greater element for each position, in order (-1 if there is none)?",
+      "options": [
+        "7, 7, -1, 5, -1",
+        "4, 7, 3, 5, -1",
+        "-1, -1, -1, 7, 7",
+        "4, 7, -1, 5, -1"
+      ],
+      "answer": 3,
+      "explanation": "Each element takes the **first** larger value to its right: 2 stops at 4, 4 stops at 7, 3 stops at 5, and 7 and the last 5 find nothing bigger, so they get -1. `7, 7, -1, 5, -1` gives the largest value to the right, not the nearest larger one. `4, 7, 3, 5, -1` copies the neighbour even when it is smaller, and `-1, -1, -1, 7, 7` looks to the left."
+    },
+    {
+      "id": "mono-stack-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Next greater element. The waiting values, oldest to newest, are 9, 7, 4, and a 3 arrives. Which comparisons does the technique make before the 3 starts waiting?",
+      "options": [
+        "With 9, then 7, then 4: any of them could be smaller",
+        "With 4 only: 3 does not beat it, so it beats nothing older",
+        "With 9 only: the oldest value has waited the longest",
+        "None: a new value starts waiting without any comparison"
+      ],
+      "answer": 1,
+      "explanation": "Waiting values never increase from oldest to newest, so the newest, 4, is the smallest of them. The 3 is not bigger than 4, so it cannot be bigger than 7 or 9 either, and one comparison settles it. Checking all three reaches the same result but throws away the saving that makes the pass cheap. Skipping the comparison would be wrong for a larger arrival, such as a 5, which must remove the 4."
+    },
+    {
+      "id": "mono-stack-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Next (strictly) greater element. The waiting values, oldest to newest, are 9, 6, 6, 2 and a 6 arrives. Which waiting values does it answer and remove?",
+      "options": [
+        "Only the 2; waiting becomes 9, 6, 6, 6",
+        "The 2 and both 6s; waiting becomes 9, 6",
+        "The 2 and one 6; waiting becomes 9, 6, 6",
+        "None of them; waiting becomes 9, 6, 6, 2, 6"
+      ],
+      "answer": 0,
+      "explanation": "Only a waiting value **smaller** than the arrival has met its first bigger value, so the 2 is removed and gets 6. The waiting 6s are equal, not smaller, so 6 is not their answer and they stay; the new 6 then joins them. That is why the waiting values are said to never increase, not to strictly decrease: equal neighbours are allowed."
+    },
+    {
+      "id": "mono-stack-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Next greater element on `a = [6, 2, 4, 3]`, one left-to-right pass with the stack. Which values are still on the stack at the end, and so get -1?",
+      "options": [
+        "6 only",
+        "4 and 3",
+        "6, 2, 4 and 3",
+        "6, 4 and 3"
+      ],
+      "answer": 3,
+      "explanation": "The 2 is popped when 4 arrives, which is its answer. Nothing bigger than 6 ever arrives, 3 is smaller than 4, and nothing comes after 3, so 6, 4 and 3 are never popped and keep the default -1. '6 only' assumes the stack empties down to the largest value, but a value leaves only when something bigger arrives after it."
+    },
+    {
+      "id": "mono-stack-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Next greater element on `a = [7, 3, 5, 6]`, one left-to-right pass with the stack. Which answers are recorded for the 3 and the 5?",
+      "options": [
+        "3 gets 6, and 5 gets 6",
+        "3 gets 5, and 5 gets 6",
+        "3 gets 5, and 5 gets -1",
+        "3 gets 7, and 5 gets 7"
+      ],
+      "answer": 1,
+      "explanation": "When 5 arrives it pops the 3, so the 3's answer is 5; the 5 then waits until 6 arrives and pops it. 6 cannot be the answer for the 3, because the 3 had already left the stack when 6 came. 7 lies to the left of both, and the question is about the first bigger value to the right."
+    },
+    {
+      "id": "mono-stack-c07",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This previous-greater loop runs on `a = [4, 4, 2, 5]`. What ends up in `res`?",
+      "code": "for (int i = 0; i < n; i++) {\n    while (st.Count > 0\n           && a[st.Peek()] <= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? a[st.Peek()] : -1;\n    st.Push(i);\n}",
+      "options": [
+        "[-1, 4, 4, -1]",
+        "[-1, -1, 4, -1]",
+        "[5, 5, 5, -1]",
+        "[-1, 4, 4, 2]"
+      ],
+      "answer": 1,
+      "explanation": "The second 4 pops the first, because the test pops on equality too, so nothing strictly greater is left and it gets -1. The 2 finds a 4 on top, and the 5 pops everything. `[-1, 4, 4, -1]` is what popping with `<` would give: the equal 4 would stay on the stack and be reported, which is the previous greater-or-equal element. `[5, 5, 5, -1]` answers the next-greater question."
+    },
+    {
+      "id": "mono-stack-c08",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This right-to-left scan runs on `a = [1, 3, 2, 4]`. Which **values** are on the stack, bottom to top, right after `i = 1` (the 3) has been processed?",
+      "code": "for (int i = n - 1; i >= 0; i--) {\n    while (st.Count > 0\n           && a[st.Peek()] <= a[i]) {\n        st.Pop();\n    }\n    res[i] = st.Count > 0 ? a[st.Peek()] : -1;\n    st.Push(i);\n}",
+      "options": [
+        "4, 2, 3",
+        "3",
+        "4, 3",
+        "4, 2"
+      ],
+      "answer": 2,
+      "explanation": "Before `i = 1` the stack holds 4, 2. The 3 pops the 2, because the 3 now stands in front of it and hides it from everything further left; it stops at 4 and is pushed: 4, 3. `4, 2, 3` forgets the pop, so a hidden candidate stays. `3` pops the 4 as well, but 4 is bigger than 3: it is the answer for the 3 and may be needed again further left."
+    },
+    {
+      "id": "mono-stack-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Histogram stack. Bar `i = 9` arrives and pops the bar at index 5, which has height 4. The index now on top of the stack is 2. What is the area of the popped bar's rectangle?",
+      "options": [
+        "28",
+        "16",
+        "24",
+        "12"
+      ],
+      "answer": 2,
+      "explanation": "The walls are the index left on top, 2, and the arriving bar, 9, and the width is the gap strictly between them: 9 - 2 - 1 = 6, so the area is 4 * 6 = 24. Using 9 - 2 = 7 counts one of the walls as part of the rectangle. Using 9 - 5 = 4 measures only from the popped bar to the right wall and forgets the bars on its left, which were popped earlier for being taller."
+    },
+    {
+      "id": "mono-stack-c10",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This window-maximum loop runs with `k = 2` on `a = [2, 6, 1, 3]`. What does the deque hold, as values with the front on the left, after `i = 3` has been processed?",
+      "code": "for (int i = 0; i < a.Length; i++) {\n    while (dq.Count > 0\n           && a[dq.Last.Value] <= a[i]) {\n        dq.RemoveLast();\n    }\n    dq.AddLast(i);\n    if (dq.First.Value <= i - k) {\n        dq.RemoveFirst();\n    }\n    if (i >= k - 1) {\n        res[i - k + 1] = a[dq.First.Value];\n    }\n}",
+      "options": [
+        "[6, 3]",
+        "[6, 1, 3]",
+        "[1, 3]",
+        "[3]"
+      ],
+      "answer": 3,
+      "explanation": "At `i = 3` the 3 removes the 1 from the back (older and no bigger), leaving 6, 3. Then the front, the 6 at index 1, is no longer inside the window `a[2..3]` (1 <= 3 - 2), so it is removed from the front and only 3 remains: the maximum of `[1, 3]`. `[6, 3]` forgets that an index must also leave when the window slides past it, which is the reason a deque is needed."
+    },
+    {
+      "id": "mono-stack-c11",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does the template return for `a = [3, 3, 1, 5]`?",
+      "code": "int[] NextGreater(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    Array.Fill(res, -1);\n    var st = new Stack<int>();\n    for (int i = 0; i < n; i++) {\n        while (st.Count > 0\n               && a[st.Peek()] < a[i]) {\n            res[st.Pop()] = a[i];\n        }\n        st.Push(i);\n    }\n    return res;\n}",
+      "options": [
+        "[3, 5, 5, -1]",
+        "[5, 5, 5, -1]",
+        "[5, 5, 5, 5]",
+        "[-1, 5, 5, -1]"
+      ],
+      "answer": 1,
+      "explanation": "The test is a strict `<`, so the second 3 does not pop the first: an equal value is not a greater one. Both 3s and the 1 wait until 5 arrives and all get 5; the 5 itself is never popped and keeps the -1 from `Array.Fill`. `[3, 5, 5, -1]` is what `<=` would produce, the next greater-or-equal element."
+    },
+    {
+      "id": "mono-stack-c12",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is the template with the line `Array.Fill(res, -1);` removed (a new `int[]` holds zeros). What does it return for `a = [1, 7, 4]`?",
+      "code": "int[] NextGreater(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    var st = new Stack<int>();\n    for (int i = 0; i < n; i++) {\n        while (st.Count > 0\n               && a[st.Peek()] < a[i]) {\n            res[st.Pop()] = a[i];\n        }\n        st.Push(i);\n    }\n    return res;\n}",
+      "options": [
+        "[7, -1, -1]",
+        "[7, 7, 4]",
+        "[7, 0, 0]",
+        "It throws, as the stack is not empty at the end"
+      ],
+      "answer": 2,
+      "explanation": "Indices 1 and 2 are still on the stack when the loop ends, so nothing is ever written to their slots, and a new `int[]` starts as all zeros: `[7, 0, 0]`. The -1 answers come only from `Array.Fill`; the loop never writes them. A non-empty stack at the end is normal and throws nothing: it holds exactly the elements with no greater value to their right."
+    },
+    {
+      "id": "mono-stack-c13",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `RemoveKDigits(\"2319\", 1)` return?",
+      "options": [
+        "`231`",
+        "`319`",
+        "`219`",
+        "`239`"
+      ],
+      "answer": 2,
+      "explanation": "The 3 is kept until the 1 arrives; 1 is smaller than the last kept digit, so the 3 is popped with the one deletion available, giving 21 and then 219. Deleting the largest digit, the 9, leaves 231, which is bigger: a smaller digit earlier beats anything later. Deleting the first digit gives 319, bigger still."
+    },
+    {
+      "id": "mono-stack-c14",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`LargestRectangle` runs on `h = [2, 4, 2]`. What does it return, and which pop produces that area?",
+      "options": [
+        "6, when `h[2]` is popped at `i = 3` with walls 0 and 3",
+        "4, when `h[1]` is popped at `i = 2` with walls 0 and 2",
+        "8, when `h[1]` is popped at `i = 3` with walls -1 and 3",
+        "6, when `h[0]` is popped at `i = 3` with walls -1 and 3"
+      ],
+      "answer": 3,
+      "explanation": "The 4 is popped at i = 2 with walls 0 and 2: area 4. At the sentinel step i = 3, `h[2]` is popped first with walls 0 and 3 (width 2, area 4), a width that is too small because the equal bar `h[0]` is still beneath it. Then `h[0]` is popped with walls -1 and 3: width 3, area 6, the full rectangle of height 2."
+    }
+  ]
+}

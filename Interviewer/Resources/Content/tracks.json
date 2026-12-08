@@ -1,0 +1,131 @@
+{
+  "tracks": [
+    {
+      "id": "csharp",
+      "title": "C# Fluency",
+      "subtitle": "Syntax and collections you must produce from memory",
+      "symbol": "number",
+      "topics": [
+        "csharp-basics",
+        "csharp-collections",
+        "csharp-strings-sorting"
+      ]
+    },
+    {
+      "id": "foundations",
+      "title": "CS Foundations",
+      "subtitle": "What a CS degree would have covered: cost, memory, hashing, lists, sorting",
+      "symbol": "cpu",
+      "topics": [
+        "big-o",
+        "memory-model",
+        "hash-tables",
+        "linked-list",
+        "sorting-algorithms"
+      ]
+    },
+    {
+      "id": "arrays",
+      "title": "Arrays & Strings",
+      "subtitle": "Search, pointers, windows, prefix sums, stacks",
+      "symbol": "square.stack.3d.down.right",
+      "topics": [
+        "binary-search",
+        "two-pointers-opposite",
+        "two-pointers-same",
+        "sliding-window-fixed",
+        "sliding-window-longest",
+        "sliding-window-shortest",
+        "prefix-sum",
+        "mono-stack"
+      ]
+    },
+    {
+      "id": "trees",
+      "title": "Trees",
+      "subtitle": "Depth-first and level-order traversal",
+      "symbol": "tree",
+      "topics": [
+        "dfs-tree",
+        "bfs-tree"
+      ]
+    },
+    {
+      "id": "graphs",
+      "title": "Graphs",
+      "subtitle": "Traversal, ordering, connectivity, prefix trees",
+      "symbol": "point.3.connected.trianglepath.dotted",
+      "topics": [
+        "dfs-graph",
+        "bfs-graph",
+        "bfs-matrix",
+        "dfs-matrix",
+        "topological-sort",
+        "union-find",
+        "trie"
+      ]
+    },
+    {
+      "id": "backtracking",
+      "title": "Backtracking",
+      "subtitle": "Enumerate, prune, aggregate",
+      "symbol": "arrow.triangle.branch",
+      "topics": [
+        "backtracking-basic",
+        "backtracking-aggregation"
+      ]
+    },
+    {
+      "id": "greedy",
+      "title": "Greedy & Intervals",
+      "subtitle": "Sort first, then one pass",
+      "symbol": "chart.bar.xaxis",
+      "topics": [
+        "greedy-sort",
+        "intervals-sweep"
+      ]
+    },
+    {
+      "id": "heap",
+      "title": "Heap",
+      "subtitle": "Top-K, merge K, running medians",
+      "symbol": "triangle",
+      "topics": [
+        "heap"
+      ]
+    },
+    {
+      "id": "dp",
+      "title": "Dynamic Programming",
+      "subtitle": "Recurrences over prefixes, grids and capacities",
+      "symbol": "tablecells",
+      "topics": [
+        "dp-1d",
+        "dp-grid-sequences",
+        "dp-knapsack"
+      ]
+    },
+    {
+      "id": "design",
+      "title": "Design in Code",
+      "subtitle": "OOP, SOLID, patterns, caches, threads and the design round",
+      "symbol": "puzzlepiece",
+      "topics": [
+        "oop-solid",
+        "design-patterns",
+        "caches",
+        "concurrency",
+        "ood-round"
+      ]
+    },
+    {
+      "id": "craft",
+      "title": "Interview Craft",
+      "subtitle": "How to run a coding round",
+      "symbol": "person.2.wave.2",
+      "topics": [
+        "interview-craft"
+      ]
+    }
+  ]
+}

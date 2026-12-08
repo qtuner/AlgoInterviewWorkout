@@ -1,0 +1,944 @@
+{
+  "id": "two-pointers-same",
+  "title": "Two Pointers (Same Direction)",
+  "tagline": "A fast pointer reads every element while a slow pointer marks where the next kept one goes, so filtering, deduplicating and linked-list tricks take one pass and O(1) space.",
+  "lesson": {
+    "idea": "The core job is to **filter an array in place**: drop some elements (duplicates, a given value, zeroes), keep the rest in their order, and use no second array. Both pointers start at the front and move the same way. `fast` reads every element exactly once. `slow` moves only when something is kept, and marks the slot where the next kept element will be written. That is one pass: O(n) time, O(1) extra space.\n\nThe invariant (the statement that stays true after every step) to say out loud: **everything before `slow` is the finished result**. Everything from `slow` up to `fast` is scrap that has been read and may be overwritten, and everything from `fast` on is unread. Because `slow <= fast` always holds, a write at `slow` can never destroy an element that has not been read yet. That is what makes the in-place rewrite safe.\n\nThe same idea drives merging (one read pointer per input plus a write pointer) and subsequence checks, which ask whether one string can be made from another by deleting characters (one pointer per string, each only moving forward).\n\nOn a linked list (a chain of nodes where each holds a reference to the next; see {{linked-list}}) there are no indices, so the two pointers differ in **speed or head start** instead. Move `fast` two nodes per step and `slow` one: when `fast` runs off the end `slow` is at the middle, and if the list has a cycle (some node's `next` leads back to an earlier node) `fast` must catch `slow` inside it (this is Floyd's cycle detection). Give `fast` a head start of n nodes and move both one node at a time: when `fast` is on the last node, `slow` is just before the n-th node from the end.",
+    "deepDive": [
+      {
+        "title": "The problem: deleting in place",
+        "blocks": [
+          {
+            "text": "You are asked to remove every copy of a value from an array, keep the rest in their original order, and use no second array. The same shape covers removing duplicates, dropping zeroes and filtering by any test.\n\nThe obvious tool is `List<int>.RemoveAt(i)`. It works, but each call slides every later element one slot to the left, which is O(n). Removing many elements that way is O(n^2): emptying a list of 100,000 items from the front moves about 5 billion elements in total.\n\nThe other obvious approach copies the keepers into a new array. That is O(n) time but also O(n) extra memory, and the interviewer's next sentence is \"now do it with O(1) extra space\". Two pointers moving in the same direction give one pass and no extra memory."
+          }
+        ]
+      },
+      {
+        "title": "A reader and a writer",
+        "blocks": [
+          {
+            "text": "Use two indices that both start at 0 and only move right. `fast` is the **reader**: it visits every element exactly once. `slow` is the **writer**: it marks the slot where the next element you keep will be stored, and it moves only when something is kept.\n\nAt every moment the array is split into three zones. Here is the array `[4, 7, 4, 4, 9, 7]` part of the way through removing the 4s:"
+          },
+          {
+            "figure": "        kept | scrap     | unread\nvalue:   7   |  7  4  4  |  9  7\nindex:   0   |  1  2  3  |  4  5\n                slow        fast"
+          },
+          {
+            "text": "**Kept** is everything before `slow`: the finished result so far. **Scrap** runs from `slow` up to `fast`: values already read, free to overwrite. **Unread** starts at `fast`. Say this out loud in the interview, because the whole method follows from it."
+          }
+        ]
+      },
+      {
+        "title": "The filter, step by step",
+        "blocks": [
+          {
+            "figure": "remove every 4 from [4, 7, 4, 4, 9, 7]\n\nfast reads action   array        slow\n0    4     skip     4 7 4 4 9 7  0\n1    7     to a[0]  7 7 4 4 9 7  1\n2    4     skip     7 7 4 4 9 7  1\n3    4     skip     7 7 4 4 9 7  1\n4    9     to a[1]  7 9 4 4 9 7  2\n5    7     to a[2]  7 9 7 4 9 7  3\n\nreturns 3: the answer is 7 9 7"
+          },
+          {
+            "text": "`slow` ends at 3. It is both the next write slot and the **count** of elements kept, so it is the value to return. The last three slots still hold old values (`4 9 7`). Arrays cannot shrink in C#, so the caller is told the new length and must ignore the rest."
+          }
+        ]
+      },
+      {
+        "title": "Why nothing unread is overwritten",
+        "blocks": [
+          {
+            "text": "A write goes to `a[slow]`. That is only safe if slot `slow` holds nothing you still need.\n\n`slow` moves at most one step each time `fast` moves one step, and both start at 0, so `slow <= fast` always holds. The write therefore lands either in the scrap zone, on a value that was already read, or on the very slot being read (when `slow == fast`), which copies an element onto itself and changes nothing.\n\nThe cost follows from the same picture. `fast` passes each element once, each pass does one test and at most one write, and nothing is ever shifted. That is O(n) time and two integers of memory."
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "code": "int RemoveValue(int[] a, int val) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        bool keep = a[fast] != val;\n        if (keep) {\n            a[slow] = a[fast];\n            slow++;\n        }\n    }\n    return slow;\n}"
+          },
+          {
+            "text": "Only the `keep` line changes from problem to problem:"
+          },
+          {
+            "bullets": [
+              "Drop zeroes: `a[fast] != 0`.",
+              "Remove duplicates from a **sorted** array: keep a value when it differs from the last one kept, `slow == 0 || a[fast] != a[slow - 1]`. Sorting puts equal values next to each other, so one comparison is enough. That is the lesson's template."
+            ]
+          },
+          {
+            "text": "Write first, then advance: `a[slow] = a[fast]; slow++;`. You will often see the two lines merged as `a[slow++] = a[fast];`, which means the same thing."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: one pointer per sequence",
+        "blocks": [
+          {
+            "text": "The pointers do not have to share an array. A string `t` is a **subsequence** of `s` if you can delete characters from `s`, without reordering, and be left with `t`. Give each string its own forward-only pointer."
+          },
+          {
+            "code": "bool IsSubsequence(string t, string s) {\n    int i = 0;\n    for (int j = 0; j < s.Length; j++) {\n        if (i < t.Length && s[j] == t[i]) {\n            i++;\n        }\n    }\n    return i == t.Length;\n}"
+          },
+          {
+            "figure": "t = \"ace\", s = \"abcde\"\n\nj  s[j]  wants  result\n0  a     a      match, i = 1\n1  b     c      no\n2  c     c      match, i = 2\n3  d     e      no\n4  e     e      match, i = 3\n\ni == t.Length, so true"
+          },
+          {
+            "text": "`j` reads every character of `s`. `i` is the slow pointer: it advances only on a match and always points at the next character of `t` still wanted. Taking the **first** match available is safe, because an earlier match leaves more of `s` for the characters that follow.\n\nMerging two sorted arrays has the same shape: one read pointer per input, and each step takes the smaller of the two front values."
+          }
+        ]
+      },
+      {
+        "title": "Linked lists: speed, not position",
+        "blocks": [
+          {
+            "text": "A singly linked list (a chain of nodes, taught in {{linked-list}}) has no indices and no length. Each `ListNode` knows only its `next`. To find the middle you could walk once to count and again to stop halfway. Two pointers do it in one walk by moving at different **speeds**: `slow` one node per step, `fast` two."
+          },
+          {
+            "code": "ListNode Middle(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n    }\n    return slow;\n}"
+          },
+          {
+            "figure": "list: 1 -> 2 -> 3 -> 4 -> 5\n\nstep   slow  fast\nstart  1     1\n1      2     3\n2      3     5    fast.next is null\n\nmiddle = 3"
+          },
+          {
+            "text": "`fast` covers twice the distance, so when it reaches the end `slow` is halfway. With six nodes `fast` steps off the end (becomes `null`) after three steps and `slow` is on node 4, the second of the two middle nodes.\n\nBoth halves of the loop condition matter. `fast.next.next` throws if `fast.next` is `null`, and `fast != null` covers the empty list and even lengths.\n\nTo stop on the **first** of two middle nodes instead (what you want when cutting a list in half), loop while `fast.next != null && fast.next.next != null` on a non-empty list. With six nodes `slow` then stops on node 3."
+          }
+        ]
+      },
+      {
+        "title": "Cycles and head starts",
+        "blocks": [
+          {
+            "text": "A broken list may loop back on itself, so a plain walk never ends. Run the same slow and fast pointers. With no cycle `fast` reaches `null`. With a cycle `fast` can never leave it, and each step it gains one node on `slow`, so the gap shrinks by one until they land on the **same node**."
+          },
+          {
+            "figure": "1 -> 2 -> 3 -> 4 -> 5 -> 6\n          ^______________|\n\nstep  slow  fast  fast is behind by\n1     2     3\n2     3     5     2\n3     4     3     1\n4     5     5     0, they meet"
+          },
+          {
+            "text": "Node 6 points back to node 3. Inside a loop, ahead and behind are the same thing: at step 2 `fast` is on 5 and needs two more hops (6, then 3) to reach `slow` on 3. Step 1 has no gap because `slow` has not entered the loop yet. The gap closes by exactly one per step, so `fast` cannot jump over `slow`.\n\nThe other trick is a **head start**. To reach the n-th node from the end, move `fast` forward n nodes first, then move both one node at a time. The gap stays n, so when `fast` is on the last node `slow` is n nodes behind it: the node just **before** the n-th from the end, which is the one you need in order to unlink it. The lesson's problems use both tricks."
+          }
+        ]
+      },
+      {
+        "title": "Telling it apart from its siblings",
+        "blocks": [
+          {
+            "text": "The cue for this variant: \"in place\", \"O(1) extra space\", \"return the new length\", or a singly linked list question about the middle, the end or a cycle."
+          },
+          {
+            "bullets": [
+              "**Opposite ends** starts the pointers at both ends and needs sorted or symmetric data. Here both start at the front. See {{two-pointers-opposite}}.",
+              "**Sliding windows** also move two indices rightwards, but there the elements **between** the indices are the candidate answer and you keep a sum or count of them. See the three window lessons: {{sliding-window-fixed|fixed size}}, {{sliding-window-longest|longest}}, {{sliding-window-shortest|shortest}}.",
+              "Here the elements between `slow` and `fast` are scrap. Nothing about them is tracked."
+            ]
+          },
+          {
+            "text": "A concrete pair: \"remove the duplicates from a sorted array in place\" is this topic. \"Find the longest run with no duplicates\" is a sliding window, because the answer is a contiguous stretch and its contents matter."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "filter or dedupe in place   O(n)\nsubsequence check           O(n)\nmerge two sorted inputs     O(m + n)\nmiddle node, cycle check    O(n)\nextra space                 O(1)\nRemoveAt inside a loop      O(n^2)"
+          },
+          {
+            "text": "Every line has the same reason: each pointer only moves forward, so each element is read once and written at most once. On a list with a cycle, `slow` is caught before it finishes one lap, so the walk is still O(n). The last row is the trap: every `RemoveAt` shifts the tail."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Modify an array **in place** with O(1) extra space and return the new length: remove duplicates from a sorted array, remove a value, move zeroes.",
+      "Partition an array around a test (odd before even, values below a chosen value first) in one pass.",
+      "Merge two sorted sequences, or check whether one string is a subsequence of another: one forward-only pointer per sequence.",
+      "A singly linked list question about the middle node, the n-th node from the end, or whether there is a cycle, without counting the length first and without extra memory.",
+      "The array is sorted, so duplicates are adjacent and comparing with the last kept element is enough to filter them.",
+      "A **sorted** array and a pair with a given **difference**: both pointers go left to right. Step `fast` when the gap is too small (a larger value widens it) and `slow` when it is too big."
+    ],
+    "notWhen": [
+      "If the question is about the **contents of a contiguous window** (longest substring without repeats, shortest subarray with a large enough sum), use a sliding window ({{sliding-window-longest}}, {{sliding-window-shortest}}): there the two pointers bound a range whose state you maintain, rather than marking a write position.",
+      "If the data is sorted and you need a pair that sums to a target, or you compare from both ends (palindrome, reverse), use opposite-direction pointers ({{two-pointers-opposite}}).",
+      "If the array is **unsorted** and repeated values must go, a write pointer alone cannot spot them because duplicates are not adjacent: add a `HashSet<int>` of kept values, or sort first if order does not matter.",
+      "If O(n) extra space is acceptable, a `HashSet<ListNode>` of visited nodes detects a cycle with simpler code and yields the entry node directly; Floyd is the answer when O(1) space is required."
+    ],
+    "template": "int RemoveDuplicates(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        bool keep = slow == 0\n            || a[fast] != a[slow - 1];\n        if (keep) {\n            a[slow] = a[fast];\n            slow++;\n        }\n    }\n    return slow;\n}",
+    "templateNotes": [
+      "`slow` is both the next write index and the number of elements kept so far, so `return slow` is the new length.",
+      "`a[slow - 1]` is the **last kept** element. Comparing with it (rather than with `a[fast - 1]`) generalises: to allow two copies use `slow < 2 || a[fast] != a[slow - 2]`, where `a[fast - 2]` may already have been overwritten.",
+      "Only the `keep` test changes between problems: `a[fast] != val` removes a value, `a[fast] != 0` pulls the non-zero values forward.",
+      "Write first, then `slow++`. After the loop the entries from index `slow` on are leftovers; callers must use only the first `slow` entries.",
+      "The `slow == 0` test handles the first element and the empty array without a special case."
+    ],
+    "walkthrough": "Take `a = [1, 1, 2, 3, 3]`. `slow` starts at 0.\n\n`fast = 0` reads 1: `slow == 0`, so keep it. `a[0] = 1`, `slow = 1`.\n`fast = 1` reads 1: equal to the last kept `a[0] = 1`, so skip.\n`fast = 2` reads 2: differs from `a[0] = 1`, so keep. `a[1] = 2`, `slow = 2`.\n`fast = 3` reads 3: differs from `a[1] = 2`, so keep. `a[2] = 3`, `slow = 3`.\n`fast = 4` reads 3: equal to the last kept `a[2] = 3`, so skip.\n\nThe method returns 3 and the array is `[1, 2, 3, 3, 3]`: the first three entries are the answer and the rest is leftover.",
+    "time": "O(n)",
+    "space": "O(1)",
+    "complexityWhy": "`fast` visits each element once and `slow` never moves more often than `fast`, so the loop does n iterations of O(1) work with at most n writes, all inside the input array. Deleting from a `List<int>` one element at a time is O(n^2) instead, because every `RemoveAt` shifts the tail. On a linked list `fast` covers at most two nodes per step, so finding the middle or detecting a cycle is also O(n) time and O(1) space.",
+    "pitfalls": [
+      "Returning `slow` when it is the **index** of the last kept element. Variants that start `slow` at 0 and pre-increment must return `slow + 1`; decide whether `slow` is a count or an index and stick to it.",
+      "Comparing with a slot that may already be overwritten, such as `a[fast - 2]` in the allow-two-copies variant. Compare with the kept prefix: `a[slow - 2]`.",
+      "Assuming the tail is cleaned up. After compaction the entries from `slow` on still hold old values; move zeroes has to write the zeroes (or swap) itself.",
+      "On lists, reading `fast.next.next` without first checking `fast` and `fast.next` for null. The safe loop condition is `fast != null && fast.next != null`.",
+      "Removing the n-th node from the end without a dummy node (an extra node placed in front of the head; see {{linked-list}}): when the head is the target there is no previous node for `slow` to stop on.",
+      "Merging in place from the front, which overwrites values of the first array before they are read. Fill from the back."
+    ],
+    "csharpTips": [
+      "`a[slow++] = a[fast];` writes and then increments; `a[++slow] = a[fast];` increments first. Mixing them up shifts every write by one slot.",
+      "Arrays cannot shrink. Return the new length, or produce a right-sized copy with `a[..slow]` (a C# range: the end index is excluded) or `Array.Resize(ref a, slow)`.",
+      "`List<T>.RemoveAt(i)` and `Remove(x)` are O(n) each because they shift the tail. For bulk filtering use the write-pointer loop, or `list.RemoveAll(x => x == val)`, which is a single O(n) pass.",
+      "`ListNode` is a class, so `slow == fast` compares references (is it the same node), exactly what cycle detection needs. A dummy head is one line: `var dummy = new ListNode { next = head };`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "two-pointers-same-p1",
+      "title": "Move zeroes to the end",
+      "difficulty": "Easy",
+      "prompt": "Move every 0 in `a` to the end while keeping the other values in their original order, in place and with O(1) extra space. Example: `[0, 1, 0, 3, 12]` becomes `[1, 3, 12, 0, 0]`.",
+      "insight": "**Key insight:** Stop thinking about moving zeroes and instead pack every non-zero value to the front: whatever is left over at the end can only be zeroes. Keeping `slow` as the next slot for a non-zero and **swapping** `a[fast]` into it (rather than copying) leaves a zero behind in the hole, so the tail fills itself with no second pass.\n\nThis is the keep-filter with `a[fast] != 0` as the test, plus one twist: the tail must end up as zeroes rather than leftovers. Swapping instead of overwriting gives that for free. Invariant: everything before `slow` is non-zero in original order, and everything from `slow` up to `fast` is zero. So when `fast` finds a non-zero value, `a[slow]` is either a zero or that very same element (when no zero has been seen yet), and the swap extends both regions correctly.\n\nThe table runs the example: `reads` is `a[fast]`, and `array` and `slow` show the state after the step. The zeroes always sit together, starting at `slow`.",
+      "code": "void MoveZeroes(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        if (a[fast] != 0) {\n            (a[slow], a[fast]) =\n                (a[fast], a[slow]);\n            slow++;\n        }\n    }\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the array length. `fast` visits each element once and each visit does at most one swap, so the work is O(n). The swaps happen inside the array with two indices and no second buffer.",
+      "trace": "fast reads action     array       slow\nstart                 0 1 0 3 12  0\n0    0     skip       0 1 0 3 12  0\n1    1     swap 0,1   1 0 0 3 12  1\n2    0     skip       1 0 0 3 12  1\n3    3     swap 1,3   1 3 0 0 12  2\n4    12    swap 2,4   1 3 12 0 0  3"
+    },
+    {
+      "id": "two-pointers-same-p2",
+      "title": "Merge a sorted array into another, in place",
+      "difficulty": "Easy",
+      "prompt": "`a` has length m + n: its first m entries are sorted and the last n are free slots. `b` holds n sorted values. Merge `b` into `a` so that `a` is fully sorted, without allocating another array. Example: `a = [1, 3, 5, 0, 0, 0]`, m = 3, `b = [2, 4, 6]` gives `[1, 2, 3, 4, 5, 6]`.",
+      "insight": "**Key insight:** The free slots sit at the **end** of `a`, which is exactly where the largest values belong, so merge from the back. Writing at `k` while reading `a[i]` and `b[j]` from the largest down can never overwrite an unread value of `a`, because `k` stays ahead of `i` for as long as any of `b` is still unplaced. Once `b` is exhausted the rest of `a` is already in position.\n\nThree pointers all move the same way, but **right to left**: `i` reads `a`, `j` reads `b`, `k` writes. Merging from the front would overwrite values of `a` before they are read. From the back, the free slots are exactly where the largest values belong, and `k = i + j + 1` at every step, so `k` stays ahead of `i` for as long as `b` has elements left: nothing unread is ever overwritten. When `b` is used up the remaining prefix of `a` is already in place, so the loop only needs `j >= 0`.\n\nThe table runs the example, with `_` for a free slot: each row shows the two values compared, the write, and `a` afterwards. In the fourth row `a[2]` is overwritten only after its old value 5 was copied to `a[4]`.",
+      "code": "void Merge(int[] a, int m, int[] b, int n) {\n    int i = m - 1, j = n - 1, k = m + n - 1;\n    while (j >= 0) {\n        if (i >= 0 && a[i] > b[j]) {\n            a[k--] = a[i--];\n        } else {\n            a[k--] = b[j--];\n        }\n    }\n}",
+      "time": "O(m + n)",
+      "space": "O(1)",
+      "complexityWhy": "m and n are the element counts of `a` and `b`. Every iteration fills one slot and moves `k` down by one, and there are m + n slots, so the time is O(m + n). The free space at the end of `a` is the output buffer, so nothing extra is allocated.",
+      "trace": "a = [1, 3, 5, _, _, _], b = [2, 4, 6]\n\ni j k  a[i] b[j] writes    a\n2 2 5  5    6    a[5] = 6  1 3 5 _ _ 6\n2 1 4  5    4    a[4] = 5  1 3 5 _ 5 6\n1 1 3  3    4    a[3] = 4  1 3 5 4 5 6\n1 0 2  3    2    a[2] = 3  1 3 3 4 5 6\n0 0 1  1    2    a[1] = 2  1 2 3 4 5 6"
+    },
+    {
+      "id": "two-pointers-same-p3",
+      "title": "Remove the n-th node from the end of a list",
+      "difficulty": "Medium",
+      "prompt": "Given the head of a singly linked list and `n` (1 <= n <= length), remove the n-th node counting from the end and return the head, in one pass. Example: `1 -> 2 -> 3 -> 4 -> 5` with n = 2 becomes `1 -> 2 -> 3 -> 5`.",
+      "insight": "**Key insight:** You cannot count back from the tail of a singly linked list, but two pointers kept a **fixed gap** apart can find it in one pass. Give `fast` an n-node head start and walk both together: when `fast` is on the last node, `slow` sits just before the node to unlink. Starting both on a `dummy` in front of `head` means deleting the head needs no special case.\n\nYou cannot index from the back of a singly linked list, but you can keep two pointers a fixed distance apart. Give `fast` a head start of n nodes, then move both together: when `fast` is on the last node, `slow` is on the node just **before** the one to remove, which is what unlinking needs. Starting both on a dummy node placed in front of the head makes removing the head itself (n equal to the length) work with no special case.\n\nOn the example the head start puts `fast` on node 2. Both then move three times: `fast` stops on node 5 and `slow` on node 3, whose `next` (node 4) is unlinked.",
+      "code": "ListNode RemoveNthFromEnd(ListNode head, int n) {\n    var dummy = new ListNode { next = head };\n    ListNode slow = dummy, fast = dummy;\n    for (int i = 0; i < n; i++) {\n        fast = fast.next;\n    }\n    while (fast.next != null) {\n        slow = slow.next;\n        fast = fast.next;\n    }\n    slow.next = slow.next.next;\n    return dummy.next;\n}",
+      "time": "O(L)",
+      "space": "O(1)",
+      "complexityWhy": "L is the number of nodes. `fast` walks the list once from the dummy to the last node, L steps in total, and `slow` follows for L - n of them. One dummy node and two references are allocated regardless of L."
+    },
+    {
+      "id": "two-pointers-same-p4",
+      "title": "Find where a linked list cycle begins",
+      "difficulty": "Medium",
+      "prompt": "Given the head of a singly linked list, return the node where its cycle begins, or `null` if the list ends normally. Use O(1) extra space. Example: `1 -> 2 -> 3 -> 4 -> 5` with node 5 pointing back to node 3 returns node 3.",
+      "insight": "**Key insight:** Once `slow` (one step) and `fast` (two steps) meet inside the cycle, `slow` has walked a whole number of laps, so the distance from the head to the entry equals the distance from the meeting point onward to the entry, up to full laps. A fresh pointer `p` from `head` and `slow` from the meeting point, both moving one node at a time, therefore land on the **cycle entry** at the same moment.\n\nPhase 1 is Floyd's cycle detection: `slow` moves one node per step and `fast` two. With no cycle `fast` reaches `null`. Inside a cycle `fast` gains one node on `slow` per step, so the gap shrinks by one until they are on the same node.\n\nPhase 2 finds the entry. Say they meet when `slow` has taken k steps, so `fast` has taken 2k. They are on the same node, so the k extra steps of `fast` are whole laps of the cycle: k is a multiple of the cycle length.\n\nLet a be the number of steps from the head to the entry. Walking a steps from the head, plus any number of whole laps, ends on the entry. `slow` has already walked k steps, which is whole laps, so a more steps put it on the entry. A new pointer `p` starting at the head needs exactly a steps too. Nobody knows a, but moving `p` and `slow` one node at a time makes them meet after exactly a steps, on the entry.\n\nThe table runs both phases on the example, where a = 2 and the cycle has 3 nodes. Each row shows the node each pointer is on after the step. Phase 1 ends with k = 3, one whole lap.",
+      "code": "ListNode DetectCycle(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n        if (slow == fast) {\n            ListNode p = head;\n            while (p != slow) {\n                p = p.next;\n                slow = slow.next;\n            }\n            return p;\n        }\n    }\n    return null;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of nodes. `slow` reaches the cycle within n steps and is caught within one lap of entering it, so phase 1 is O(n). Phase 2 walks at most n more steps. Three references are used, against O(n) memory for a `HashSet<ListNode>` of visited nodes.",
+      "trace": "1 -> 2 -> 3 -> 4 -> 5\n          ^_________|\n\nphase 1  slow  fast\nstart    1     1\nstep 1   2     3\nstep 2   3     5\nstep 3   4     4     meet, k = 3\n\nphase 2  p     slow\nstart    1     4\nstep 1   2     5\nstep 2   3     3     meet: the entry"
+    }
+  ],
+  "questions": [
+    {
+      "id": "two-pointers-same-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A **sorted** array may contain repeated values. Keep one copy of each value at the front of the same array, in order, and return how many there are, in O(n) time and O(1) extra space. Which approach fits?",
+      "options": [
+        "A slow write pointer and a fast read pointer moving left to right",
+        "A HashSet of seen values, copied back into the array",
+        "Pointers at both ends, swapping duplicates to the back",
+        "Remove each duplicate from the middle by shifting the tail left"
+      ],
+      "answer": 0,
+      "explanation": "Sorted input puts equal values side by side, so the fast pointer only has to compare each element with the last one kept while the slow pointer writes the keepers at the front: O(n) time, O(1) space. A HashSet works but spends O(n) memory to learn what adjacency already tells you. Swapping from the ends destroys the sorted order of the kept values. Shifting the tail for every duplicate is O(n^2).",
+      "after": 5
+    },
+    {
+      "id": "two-pointers-same-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You are given the head of a singly linked list that may loop back on itself. Decide whether it contains a cycle using O(1) extra space and without modifying the nodes. Which approach fits?",
+      "options": [
+        "HashSet<ListNode> of every node visited so far",
+        "Count nodes and report a cycle once the count passes a fixed limit",
+        "A slow pointer moving one node and a fast pointer moving two per step",
+        "Pointers at the head and the tail, moving toward each other"
+      ],
+      "answer": 2,
+      "explanation": "In a cycle the fast pointer gains one node per step on the slow one, so it must land on it; with no cycle, fast reaches null. That needs two references only. The HashSet is correct but uses O(n) space. A fixed count limit is a guess that misreports long lists. {{two-pointers-opposite|Opposite-end pointers}} need a tail and backward moves, and a list with a cycle has no tail at all.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-same-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given a string, return the length of the longest substring that contains no repeated character, in O(n) time. Which approach fits?",
+      "options": [
+        "Slow/fast read-write pointers that compact the string in place",
+        "Pointers at both ends, moving inward when the end characters differ",
+        "Sort the characters, then count the distinct values",
+        "Variable-size sliding window with a set of the characters inside it"
+      ],
+      "answer": 3,
+      "explanation": "The answer is a contiguous range and the test (no repeats) is about the **contents** of that range, so you need a window `[left, right]` plus a set or count of what is inside it, shrinking from the left when a repeat enters (the sliding window taught in {{sliding-window-longest}}). Read/write pointers look similar (two indices moving right), but there `slow` is a write position, not a window edge, and nothing is being rewritten here. {{two-pointers-opposite|Opposite-end pointers}} have no rule for which end to drop, and sorting destroys the substring structure.",
+      "after": 9,
+      "uses": "sliding-window-longest"
+    },
+    {
+      "id": "two-pointers-same-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A sorted array of n integers is given. Find the pair of elements whose sum is **closest** to `target`, in O(n) time and O(1) extra space. Which approach fits?",
+      "options": [
+        "Slow and fast pointers both starting at index 0",
+        "One pointer at each end, moving inward based on the current sum",
+        "A HashSet of values, probing for `target - x`",
+        "Binary search for `target - x` for every element `x`"
+      ],
+      "answer": 1,
+      "explanation": "A pair sum in sorted data has the two-ended monotonic property that {{two-pointers-opposite}} relies on: moving the left pointer in raises the sum and moving the right pointer in lowers it, so each step discards one end while the best distance seen is tracked. Two pointers starting together at the front have no such rule for sums. A HashSet only finds exact complements and costs O(n) space. {{binary-search|Binary search}} for the nearest complement works but is O(n log n).",
+      "after": 11,
+      "uses": "two-pointers-opposite"
+    },
+    {
+      "id": "two-pointers-same-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "An **unsorted** array must be rewritten in place so that only the first occurrence of each value remains, in the original order, in O(n) expected time. Which approach fits?",
+      "options": [
+        "Read/write pointers, keeping `a[fast]` when it differs from `a[slow - 1]`",
+        "Sort the array, then read/write pointers comparing neighbours",
+        "Read/write pointers plus a HashSet of the values already kept",
+        "Pointers at both ends, swapping repeated values to the back"
+      ],
+      "answer": 2,
+      "explanation": "The write-pointer skeleton still applies, but the keep test has to be `seen.Add(a[fast])`, because in unsorted data a repeat can be far from the first copy. Comparing with the last kept element only detects **adjacent** repeats, which is why that version requires sorted input: on `[1, 2, 1]` it keeps all three. Sorting first makes duplicates adjacent but costs O(n log n) and loses the original order. Swapping to the back scrambles the order as well.",
+      "after": 11
+    },
+    {
+      "id": "two-pointers-same-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "An array holds n + 1 integers, each between 1 and n, so at least one value repeats. Find a repeated value in O(n) time and O(1) extra space **without modifying the array**. Which approach fits?",
+      "options": [
+        "Sort the array and compare adjacent elements",
+        "Binary search on the value range, counting elements <= mid",
+        "HashSet of the values seen so far",
+        "Treat `i -> a[i]` as a linked list and run Floyd's cycle detection"
+      ],
+      "answer": 3,
+      "explanation": "Reading `a[i]` as the next pointer of index i turns the array into a linked structure. Two indices holding the same value point at the same next index, so a repeated value is exactly the **entry of a cycle** reachable from index 0 (nothing points back to 0, since values start at 1). Floyd's two phases find it in O(n) time with two integers. Sorting modifies the array, a HashSet uses O(n) space, and counting with {{binary-search|binary search}} over the values respects the space and no-modification rules but costs O(n log n).",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-same-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Removing duplicates from a sorted array of n elements with a slow write pointer and a fast read pointer costs what?",
+      "options": [
+        "O(n) time, O(n) extra space",
+        "O(n log n) time, O(1) extra space",
+        "O(n) time, O(1) extra space",
+        "O(n^2) time, O(1) extra space"
+      ],
+      "answer": 2,
+      "explanation": "The fast pointer reads each element once and does one comparison and at most one write, so the time is O(n). The kept elements are written back into the same array, so apart from two indices there is no extra memory. O(n^2) is what you get by shifting the tail left for every duplicate, and O(n) space is the cost of copying into a new list or a HashSet; the pattern avoids both. No sort is needed because the input is already sorted.",
+      "after": 4
+    },
+    {
+      "id": "two-pointers-same-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "This removes every occurrence of `val` from a `List<int>` holding n elements. What is its worst-case time?",
+      "code": "for (int i = list.Count - 1; i >= 0; i--) {\n    if (list[i] == val) list.RemoveAt(i);\n}",
+      "options": [
+        "O(n): iterating backwards makes each RemoveAt O(1)",
+        "O(n^2): each RemoveAt shifts every element after index i",
+        "O(n log n): the list halves its capacity as it shrinks",
+        "O(n): the shifts are amortised, as they are for Add"
+      ],
+      "answer": 1,
+      "explanation": "`RemoveAt(i)` closes the gap by shifting every element after index i one slot left, so it costs O(Count - i). Going backwards only makes that cheap when the matches are at the end. Worst case: the first half of the list equals `val` and the second half does not, so each of the n / 2 removals shifts n / 2 survivors, O(n^2) in total. Removals are not amortised (no averaging-out makes them cheap over many calls, as {{big-o}} shows it does for `Add`), and `List<T>` never shrinks its capacity on its own. The write-pointer loop (or `RemoveAll`) moves each survivor once: O(n).",
+      "after": 1
+    },
+    {
+      "id": "two-pointers-same-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Floyd's algorithm runs on a list with a cycle of c nodes. From the moment the slow pointer is inside the cycle, at most how many further iterations pass before the two pointers meet?",
+      "options": [
+        "About c / 2, because fast covers two nodes per iteration",
+        "At most c, because the gap closes by exactly one node per iteration",
+        "Up to c^2, because fast can jump over slow and need more laps",
+        "It depends on whether c is even or odd"
+      ],
+      "answer": 1,
+      "explanation": "Measure the gap as the number of nodes fast still has to gain to land on slow: it is at most c. Each iteration slow moves one node and fast two, so the gap shrinks by exactly one and reaches zero within c iterations: slow is caught within its first lap. Fast can never jump over slow, because a gap of 1 becomes 0, not -1. That bound, plus the at most n steps slow needs to reach the cycle, is why the whole algorithm is O(n) whatever the parity of c. The gap is not halved by fast's speed; the relative speed is one node per iteration.",
+      "after": 10
+    },
+    {
+      "id": "two-pointers-same-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`a` holds m sorted values followed by n free slots and `b` holds n sorted values. Merging `b` into `a` by filling from the back with three pointers costs what?",
+      "options": [
+        "O(m + n) time, O(m) extra space",
+        "O(m * n) time, O(1) extra space",
+        "O((m + n) log(m + n)) time, O(1) extra space",
+        "O(m + n) time, O(1) extra space"
+      ],
+      "answer": 3,
+      "explanation": "Each iteration places one value in its final slot and moves the write pointer down, so there are at most m + n iterations, and the free slots of `a` serve as the output buffer: O(m + n) time, O(1) space. O(m) extra space is the cost of the front-to-back merge that first copies the values of `a` aside. O(m * n) is inserting each element of `b` by shifting. Copying `b` into the free slots and calling `Array.Sort` adds the log factor and ignores that both inputs are already sorted.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-same-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "You must test k strings, each of length at most m, for being a subsequence of the same string `t` of length n (n is much larger than m). Running the standard two-pointer check once per string costs what in total, in the worst case?",
+      "options": [
+        "O(k * m): each check only walks its own characters",
+        "O(n + k * m): `t` is scanned once and shared",
+        "O(k * n): each check may scan all of `t`",
+        "O(k * m * n): every character is compared with all of `t`"
+      ],
+      "answer": 2,
+      "explanation": "In the two-pointer check the pointer into `t` advances on every step and the pointer into the candidate only on a match, so a single check can read all n characters of `t`, for example when the candidate's last character never appears. Each check is therefore O(n) and k of them O(k * n). O(k * m) forgets that mismatches still consume `t`. Sharing work across queries is possible, but only with a different technique: record the positions of each character of `t` once, then {{binary-search|binary search}} the next position for each candidate character.",
+      "after": 10
+    },
+    {
+      "id": "two-pointers-same-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "To find the middle node of a singly linked list of n nodes, `slow` advances one node and `fast` two nodes per iteration until `fast` runs off the end. What does this cost?",
+      "options": [
+        "O(log n) time, because fast doubles its distance",
+        "O(n) time and O(n) space, because nodes are revisited",
+        "O(n^2) time, because slow rescans what fast has passed",
+        "O(n) time and O(1) space: about n / 2 iterations"
+      ],
+      "answer": 3,
+      "explanation": "`fast` moves two nodes per iteration and stops after about n / 2 iterations, each O(1), so the time is O(n) with two references of state. `fast` moves at twice the **speed** of slow; it does not double its position each step, so nothing is logarithmic. No node is stored or rescanned. The gain over counting the length first is one pass instead of two, not a better complexity class.",
+      "after": 10
+    },
+    {
+      "id": "two-pointers-same-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the method that removes every occurrence of `val` in place and returns the number of elements kept.",
+      "code": "int RemoveElement(int[] a, int val) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        if ([[1]]) {\n            a[slow] = [[2]];\n            slow++;\n        }\n    }\n    return slow;\n}",
+      "blanks": [
+        {
+          "options": [
+            "a[fast] == val",
+            "a[slow] != val",
+            "a[fast] != val"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "a[fast]",
+            "a[slow + 1]",
+            "val"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`fast` reads every element. An element is **kept** when it is not `val`, and a kept element is copied to the write position `slow`, which then advances. Testing `a[fast] == val` keeps exactly the wrong elements. Testing `a[slow]` looks at the write slot rather than the element being read, so everything stalls on the first `val`. The value written must be the one just read, `a[fast]`; `a[slow + 1]` is merely the next slot and may be unread or out of range.",
+      "after": 5
+    },
+    {
+      "id": "two-pointers-same-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the check that `s` is a subsequence of `t`: the characters of `s` appear in `t` in the same order, not necessarily next to each other.",
+      "code": "bool IsSubsequence(string s, string t) {\n    int i = 0, j = 0;\n    while (i < s.Length && j < t.Length) {\n        if (s[i] == t[j]) [[1]];\n        [[2]];\n    }\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "j++",
+            "i++",
+            "i++; j++"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i++",
+            "j++",
+            "i++; j++"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "j == t.Length",
+            "i == j",
+            "i == s.Length"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`j` walks `t` one character per iteration no matter what; `i` advances only when the current character of `s` has been matched. Taking the earliest possible match is always safe, because it leaves the most of `t` for the rest of `s`. When the loop ends, `s` is a subsequence exactly when all of it was matched: `i == s.Length`, which is also true for an empty `s`. Advancing `i` on every iteration would demand a position-by-position match, and `j == t.Length` only says `t` ran out, which happens for non-subsequences too.",
+      "after": 6
+    },
+    {
+      "id": "two-pointers-same-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the one-pass removal of the n-th node from the end of a list (1 <= n <= length).",
+      "code": "var dummy = new ListNode { next = head };\nListNode slow = dummy, fast = dummy;\nfor (int i = 0; i < [[1]]; i++) {\n    fast = fast.next;\n}\nwhile (fast.next != null) {\n    slow = slow.next;\n    fast = fast.next;\n}\nslow.next = [[2]];\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "n - 1",
+            "n",
+            "n + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "slow.next.next",
+            "fast",
+            "slow.next"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "head",
+            "slow",
+            "dummy.next"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Both pointers start on the dummy, so after `fast` takes **n** steps the gap is n nodes; when `fast` stands on the last node, `slow` is on the node just before the target. Unlinking is `slow.next = slow.next.next`; assigning `fast` (the last node) would cut out everything in between. The return value must be `dummy.next`: if the head itself was removed, `head` still refers to the removed node. A gap of `n + 1` or `n - 1` stops `slow` one node early or late, and dereferences null when n equals the length or when n is 1.",
+      "after": 16
+    },
+    {
+      "id": "two-pointers-same-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` is sorted. Complete the code that keeps **at most two** copies of each value at the front of `a` and returns the new length.",
+      "code": "int slow = 0;\nfor (int fast = 0; fast < a.Length; fast++) {\n    if ([[1]] || a[fast] != [[2]]) {\n        a[slow++] = a[fast];\n    }\n}\nreturn slow;",
+      "blanks": [
+        {
+          "options": [
+            "slow < 1",
+            "slow <= 2",
+            "slow < 2"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "a[slow - 2]",
+            "a[fast - 2]",
+            "a[slow - 1]"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The first two elements are always kept (`slow < 2`). After that, `a[fast]` would be a third copy exactly when it equals the element two places back in the **kept** prefix, `a[slow - 2]`: the prefix is sorted, so if that one matches, the one after it matches too. `a[slow - 1]` allows only one copy. `a[fast - 2]` reads a slot that may already have been overwritten: on `[1, 1, 1, 2, 2, 3]` the second 2 is compared with a 2 that was written into index 2, and is dropped. `slow <= 2` lets a third copy through, and `slow < 1` reads index -1.",
+      "after": 12
+    },
+    {
+      "id": "two-pointers-same-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete Floyd's cycle check. `head` may be null.",
+      "code": "bool HasCycle(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && [[1]]) {\n        slow = slow.next;\n        fast = [[2]];\n        if (slow == fast) return true;\n    }\n    return false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "fast.next != null",
+            "slow.next != null",
+            "fast.next.next != null"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "fast.next",
+            "slow.next",
+            "fast.next.next"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`fast` moves two nodes per step, so both `fast` and `fast.next` must be non-null before the step is taken. That one condition also covers the empty list and guarantees `slow.next` is safe, since `slow` is never ahead of `fast`. Checking `fast.next.next` instead dereferences null on a one-node list, and checking `slow.next` does not stop `fast` from stepping through a null. `fast` must advance by `fast.next.next`: at the same speed as `slow` the two are equal after the first step, and `slow.next` keeps `fast` exactly one node ahead forever.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-same-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange a method body that moves all zeroes of `a` to the end while keeping the other values in order: first compact the non-zero values, then fill the rest with zeroes.",
+      "lines": [
+        "int slow = 0;",
+        "for (int fast = 0; fast < a.Length; fast++) {",
+        "    if (a[fast] != 0) a[slow++] = a[fast];",
+        "}",
+        "while (slow < a.Length) a[slow++] = 0;"
+      ],
+      "explanation": "The compaction loop copies each non-zero value to the write position, leaving `slow` equal to the number of non-zero values. Only after that loop has finished is it safe to overwrite everything from `slow` onward with zeroes; running the fill any earlier erases values that have not been read yet.",
+      "after": 14
+    },
+    {
+      "id": "two-pointers-same-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`slow` and `fast` both start on a node `dummy` placed before `head`. Arrange the code that removes the n-th node from the end and returns the new head.",
+      "lines": [
+        "for (int i = 0; i < n; i++) fast = fast.next;",
+        "while (fast.next != null) {",
+        "    slow = slow.next; fast = fast.next;",
+        "}",
+        "slow.next = slow.next.next;",
+        "return dummy.next;"
+      ],
+      "explanation": "First open a gap of n nodes by advancing `fast` alone. Then move both until `fast` is on the last node, which leaves `slow` just before the node to delete. Only then unlink it and return `dummy.next`. Walking both pointers first leaves no gap and then pushes `fast` past the end; unlinking before the walk removes the head regardless of n.",
+      "after": 16
+    },
+    {
+      "id": "two-pointers-same-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` holds m sorted values followed by n free slots; `b` holds n sorted values. Arrange the code that merges `b` into `a` in place, filling from the back.",
+      "lines": [
+        "int i = m - 1, j = n - 1;",
+        "for (int k = m + n - 1; j >= 0; k--) {",
+        "    bool takeA = i >= 0 && a[i] > b[j];",
+        "    a[k] = takeA ? a[i] : b[j];",
+        "    if (takeA) i--; else j--;",
+        "}"
+      ],
+      "explanation": "Each pass decides which array supplies the larger remaining value (`a` only if it still has elements and its value is strictly greater), writes that value into slot `k`, and only then steps the pointer it was read from. Decrementing before the write would copy the wrong element or index -1. The loop runs while `b` has elements; once `j` drops below 0 the rest of `a` is already where it belongs.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-same-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should move every 0 to the end of `a` while keeping the non-zero values in their original order. Tap the buggy line.",
+      "code": "void MoveZeroes(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        if (a[fast] != 0) {\n            a[slow] = a[fast];\n            a[fast] = 0;\n            slow++;\n        }\n    }\n}",
+      "bugLine": 6,
+      "fix": "if (slow != fast) a[fast] = 0;",
+      "explanation": "While no zero has been seen yet, `slow == fast`: line 5 copies the element onto itself and line 6 then overwrites it with 0, destroying data (`[1, 2]` becomes `[0, 0]`). Zeroing the source is only correct when the element really moved, so guard it with `slow != fast`, or swap `a[slow]` and `a[fast]` instead. The copy and the `slow++` are the standard write-pointer steps and are fine.",
+      "after": 14
+    },
+    {
+      "id": "two-pointers-same-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`head` is the first node of a singly linked list. This should return the node where the list's cycle begins, or null if there is no cycle. Tap the buggy line.",
+      "code": "if (head == null) return null;\nListNode slow = head, fast = head.next;\nwhile (fast != null && fast.next != null) {\n    slow = slow.next;\n    fast = fast.next.next;\n    if (slow != fast) continue;\n    for (var p = head; p != slow; p = p.next) {\n        slow = slow.next;\n    }\n    return slow;\n}\nreturn null;",
+      "bugLine": 2,
+      "fix": "ListNode slow = head, fast = head;",
+      "explanation": "Phase 2 depends on arithmetic from phase 1: when both pointers start at `head`, the number of steps `slow` has taken at the meeting is a whole number of laps, so a pointer from `head` and a pointer from the meeting node, moving at the same speed, meet at the cycle's entry. Starting `fast` one node ahead (a habit from the has-cycle variant that loops on `slow != fast`) shifts the meeting node by one, and for any cycle longer than one node the phase-2 pointers then chase each other forever. The null check and the single-step `for` loop of phase 2 are correct.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-same-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should move every **odd** value of `a` in front of the even ones and return how many odd values there are. Values can be negative. Tap the buggy line.",
+      "code": "int OddsFirst(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        if (a[fast] % 2 == 1) {\n            (a[slow], a[fast]) =\n                (a[fast], a[slow]);\n            slow++;\n        }\n    }\n    return slow;\n}",
+      "bugLine": 4,
+      "fix": "if (a[fast] % 2 != 0) {",
+      "explanation": "In C# the `%` operator takes the sign of the left operand, so `-3 % 2` is `-1`, not `1`. The test `% 2 == 1` therefore treats every negative odd number as even and leaves it in the wrong half. Test `% 2 != 0` instead. The partition logic itself is right: `slow` marks the end of the odd block, each odd value found by `fast` is swapped into it, and `slow` ends up as the count.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-same-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`head` is non-null. Select the code that returns the middle node, and for an even number of nodes the **first** of the two middle nodes (node 2 of 4).",
+      "optionsAreCode": true,
+      "options": [
+        "ListNode slow = head, fast = head;\nwhile (fast != null && fast.next != null) {\n    slow = slow.next;\n    fast = fast.next.next;\n}\nreturn slow;",
+        "ListNode slow = head, fast = head;\nwhile (fast.next != null &&\n       fast.next.next != null) {\n    slow = slow.next;\n    fast = fast.next.next;\n}\nreturn slow;",
+        "ListNode slow = head, fast = head;\nwhile (fast.next != null) {\n    slow = slow.next;\n    fast = fast.next.next;\n}\nreturn slow;",
+        "int n = 0;\nfor (var p = head; p != null; p = p.next) n++;\nvar mid = head;\nfor (int i = 0; i < n / 2; i++) mid = mid.next;\nreturn mid;"
+      ],
+      "answer": 1,
+      "explanation": "For the first middle, `fast` must stop while it still stands on a node: the last node for odd lengths, the second-to-last for even lengths. Requiring both `fast.next` and `fast.next.next` to exist before each move does that; with 4 nodes `slow` moves once and stops on node 2. The common condition `fast != null && fast.next != null` lets `fast` run off the end and returns the **second** middle (node 3 of 4). Testing only `fast.next` throws on even lengths, when `fast` itself becomes null. Walking `n / 2` steps from the head also lands on the second middle; it would need `(n - 1) / 2`.",
+      "after": 7
+    },
+    {
+      "id": "two-pointers-same-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` is sorted and non-empty. Select the code that leaves one copy of each value at the front of `a` and returns the number of distinct values.",
+      "optionsAreCode": true,
+      "options": [
+        "int slow = 1;\nfor (int fast = 1; fast < a.Length; fast++) {\n    if (a[fast] != a[slow]) {\n        a[slow++] = a[fast];\n    }\n}\nreturn slow;",
+        "int slow = 0;\nfor (int fast = 1; fast < a.Length; fast++) {\n    if (a[fast] != a[slow]) {\n        a[++slow] = a[fast];\n    }\n}\nreturn slow;",
+        "int slow = 1;\nfor (int fast = 1; fast < a.Length; fast++) {\n    if (a[fast] != a[slow - 1]) {\n        a[++slow] = a[fast];\n    }\n}\nreturn slow;",
+        "int slow = 1;\nfor (int fast = 1; fast < a.Length; fast++) {\n    if (a[fast] != a[slow - 1]) {\n        a[slow++] = a[fast];\n    }\n}\nreturn slow;"
+      ],
+      "answer": 3,
+      "explanation": "In the correct version `slow` is the **count** of kept elements: the last kept value is at `a[slow - 1]`, the next free slot is `a[slow]`, and the count is what gets returned. So compare with `a[slow - 1]`, write with `a[slow++]`, return `slow`. Comparing with `a[slow]` looks at the free slot, which on the first pass is the very element being read, so nothing is ever kept. `a[++slow]` skips a slot and runs off the array. The variant that starts `slow` at 0 as the **index** of the last kept element is consistent inside the loop but must return `slow + 1`.",
+      "after": 13
+    },
+    {
+      "id": "two-pointers-same-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` contains only 0, 1 and 2. Select the one-pass partition that sorts it in place. `Swap(a, i, j)` exchanges two elements, and the start state is `lo = 0`, `mid = 0`, `hi = a.Length - 1`.",
+      "optionsAreCode": true,
+      "options": [
+        "while (mid <= hi) {\n    if (a[mid] == 0) Swap(a, lo++, mid++);\n    else if (a[mid] == 1) mid++;\n    else Swap(a, mid, hi--);\n}",
+        "while (mid < hi) {\n    if (a[mid] == 0) Swap(a, lo++, mid++);\n    else if (a[mid] == 1) mid++;\n    else Swap(a, mid, hi--);\n}",
+        "while (mid <= hi) {\n    if (a[mid] == 0) Swap(a, lo++, mid++);\n    else if (a[mid] == 1) mid++;\n    else Swap(a, mid++, hi--);\n}",
+        "while (mid <= hi) {\n    if (a[mid] == 0) Swap(a, lo++, mid);\n    else if (a[mid] == 1) mid++;\n    else Swap(a, mid, hi--);\n}"
+      ],
+      "answer": 0,
+      "explanation": "The invariant: everything before `lo` is 0, `lo` to `mid - 1` is 1, everything after `hi` is 2, and `mid` to `hi` is unread. A 0 is swapped with the first 1 (or with itself), so the value arriving at `mid` is already known and `mid` may advance. A 2 is swapped with `a[hi]`, which is **unread**, so `mid` must stay to examine it; advancing there turns `[1, 2, 0]` into `[1, 0, 2]`. The element at `hi` is itself unread, so the loop needs `mid <= hi`; with `<`, `[1, 0]` is left untouched. Not advancing `mid` after a 0 lets `lo` overtake `mid`, and the next swap reaches into unread slots or past the end.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-same-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The method below runs on `a = [0, 0, 1, 1, 1, 2]`. What does it return, and what does `a` contain afterwards?",
+      "code": "int Dedupe(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        if (slow == 0 || a[fast] != a[slow - 1]) {\n            a[slow++] = a[fast];\n        }\n    }\n    return slow;\n}",
+      "options": [
+        "Returns 3; `a` is [0, 1, 2, 0, 0, 0]",
+        "Returns 3; `a` is [0, 1, 2, 1, 1, 2]",
+        "Returns 2; `a` is [0, 1, 2, 1, 1, 2]",
+        "Returns 3; `a` is [0, 1, 2, 2, 2, 2]"
+      ],
+      "answer": 1,
+      "explanation": "Kept values are written at `slow`: 0 goes to index 0, the first 1 to index 1 and the 2 to index 2, so `slow` ends at 3. Nothing else is written, so indices 3 to 5 still hold their old values 1, 1, 2. The tail is neither cleared nor filled; only the first `slow` entries are meaningful. Returning 2 confuses the last written index with the count.",
+      "after": 5
+    },
+    {
+      "id": "two-pointers-same-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "A list is `1 -> 2 -> 3 -> 4 -> 5`, and node 5 points back to node 3. `slow` and `fast` both start on node 1. Each iteration does `slow = slow.next; fast = fast.next.next;` and then compares them. On which node do they first meet, and after how many iterations?",
+      "options": [
+        "Node 3, after 2 iterations",
+        "Node 5, after 3 iterations",
+        "Node 3, after 3 iterations",
+        "Node 4, after 3 iterations"
+      ],
+      "answer": 3,
+      "explanation": "Iteration 1: slow is on 2, fast on 3. Iteration 2: slow on 3, fast on 5. Iteration 3: slow on 4, and fast goes 5 -> 3 -> 4, so they meet on node 4 after 3 iterations. The meeting node is generally **not** the start of the cycle (node 3), which is why finding the entry needs a second phase. Here the entry is 2 steps from the head, and 2 steps from node 4 (4 -> 5 -> 3) also end on node 3.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-same-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "An array is compacted in place with `if (keep) a[slow++] = a[fast];` while `fast` runs from 0 to n - 1. Which statements are true? Select all that apply.",
+      "options": [
+        "`slow <= fast` at every write, so no unread element is ever overwritten",
+        "After the loop, `a[0..slow - 1]` holds the kept elements in their original relative order",
+        "After the loop, the entries from index `slow` onward have been reset to the default value",
+        "The technique only works when the array is sorted",
+        "Each kept element is written exactly once, so there are at most n writes"
+      ],
+      "answers": [
+        0,
+        1,
+        4
+      ],
+      "explanation": "`slow` advances at most once per step of `fast`, so it never gets ahead: the slot being written has always been read already, and the kept elements land in the order they were read (the compaction is stable). Each kept element causes one write, so there are at most n. Nothing touches the tail: it still holds old values, which is why callers use the returned length. Sorted input is needed only by particular keep tests, such as spotting duplicates by comparing with the last kept value; removing a value or moving zeroes works on any array.",
+      "after": 5
+    },
+    {
+      "id": "two-pointers-same-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "`a` has m sorted values followed by n free slots and must absorb the n sorted values of `b` in place. Why does the standard solution fill from the **back**?",
+      "options": [
+        "A backward merge keeps equal values in order; a forward merge cannot",
+        "A backward merge needs fewer comparisons than a forward merge would",
+        "The write index never drops below the read index of `a`, so no unread value is lost",
+        "A forward merge only produces sorted output if `b` is reversed first"
+      ],
+      "answer": 2,
+      "explanation": "The free space is at the end, and so are the slots where the largest values belong. With `i` and `j` as the read positions, the write position is `k = i + j + 1`, which is strictly ahead of `i` while `b` still has elements, so every value of `a` is read before its slot is reused. Merging from the front would write into slots that still hold unread values of `a`, forcing an O(m) copy. Stability (equal values keeping their original order) and comparison counts are not the reason: both directions can be made stable and do about the same number of comparisons.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-same-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An in-place filter runs over an array of 8 elements and keeps 5 of them. When the pass ends, how far has each pointer moved?",
+      "options": [
+        "`fast` has read all 8; `slow` has advanced 3 times",
+        "`fast` has read all 8; `slow` has advanced 5 times",
+        "`fast` has read 5; `slow` has advanced 8 times",
+        "`fast` and `slow` have each advanced 8 times"
+      ],
+      "answer": 1,
+      "explanation": "`fast` is the reader: it visits every element exactly once, kept or not, so it covers all 8. `slow` marks the write position and moves only when an element is kept, so it advances 5 times and ends on 5, the length of the result. Advancing 3 times would be counting the dropped elements. If both moved on every element, nothing would ever be filtered out."
+    },
+    {
+      "id": "two-pointers-same-c02",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Partway through an in-place filter on an array of 9 elements, `slow = 2` and `fast = 6`, where index 6 is the next one to be read. Which indices are scrap: already read and free to overwrite?",
+      "options": [
+        "2 to 6",
+        "6 to 8",
+        "2 to 5",
+        "0 to 1"
+      ],
+      "answer": 2,
+      "explanation": "Kept is everything before `slow`: indices 0 and 1. Scrap runs from `slow` up to but not including `fast`: indices 2 to 5. Index 6 is the element `fast` is about to read, so it belongs to the unread zone together with 7 and 8. Counting it as scrap would allow a write to destroy a value that nobody has looked at yet."
+    },
+    {
+      "id": "two-pointers-same-c03",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Every 0 is being removed from `[5, 0, 0, 3, 0, 8]` with a reader and a writer. Once the element at index 3 has been handled, what does the array hold and what is `slow`?",
+      "options": [
+        "[5, 3, 0, 0, 0, 8] and `slow` is 2",
+        "[5, 3, 0, 3, 0, 8] and `slow` is 1",
+        "[5, 0, 0, 3, 0, 8] and `slow` is 1",
+        "[5, 3, 0, 3, 0, 8] and `slow` is 2"
+      ],
+      "answer": 3,
+      "explanation": "The 5 is kept and written onto itself at index 0, the two 0s are skipped, and the 3 is copied to index 1, so `slow` is 2: the number of elements kept so far and the next write slot. A write is a copy, not a move, so the old 3 is still at index 3. `slow` = 1 would be the index of the last kept element, not the count."
+    },
+    {
+      "id": "two-pointers-same-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Every 4 is removed from `[4, 4, 4]` with a reader and a writer. What is returned, and what does the array hold afterwards?",
+      "options": [
+        "0, and the array still holds 4 4 4",
+        "0, and the array now holds 0 0 0",
+        "3, and the array still holds 4 4 4",
+        "-1, and the array is left empty"
+      ],
+      "answer": 0,
+      "explanation": "Nothing is kept, so nothing is written and `slow` never leaves 0. The method returns 0, the count of kept elements. The three slots still hold their old values, because an array cannot shrink and nobody clears it; the caller must use only the first 0 entries, which means none. Returning 3 confuses the elements read with the elements kept."
+    },
+    {
+      "id": "two-pointers-same-c05",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Every 9 is removed from `[2, 6, 9, 5]` with a reader and a writer. How many of the writes land on the very slot that is being read (`slow == fast`)?",
+      "options": [
+        "4",
+        "2",
+        "0",
+        "3"
+      ],
+      "answer": 1,
+      "explanation": "Until the first element is dropped the two pointers move together, so the 2 and the 6 are each copied onto themselves, which changes nothing. Skipping the 9 lets `fast` pull ahead, and the 5 is then written from index 3 to index 2, into scrap. That makes 3 writes, 2 of them onto the slot being read. No write can land ahead of `fast`, because `slow <= fast` always holds."
+    },
+    {
+      "id": "two-pointers-same-c06",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `IsSubsequence` return for `t = \"ca\"` and `s = \"abc\"`, and what is `i` when the loop ends?",
+      "code": "bool IsSubsequence(string t, string s) {\n    int i = 0;\n    for (int j = 0; j < s.Length; j++) {\n        if (i < t.Length && s[j] == t[i]) {\n            i++;\n        }\n    }\n    return i == t.Length;\n}",
+      "options": [
+        "`false`, with `i` equal to 0",
+        "`false`, with `i` equal to 2",
+        "`false`, with `i` equal to 1",
+        "`true`, with `i` equal to 2"
+      ],
+      "answer": 2,
+      "explanation": "`i` waits for `c`, the first character of `t`. It passes `a` and `b`, matches the `c` at the end of `s` and becomes 1; then `s` runs out with the `a` of `t` still wanted, so `i == t.Length` is false. Both letters of `t` do occur in `s`, but not in that order, and a forward-only pointer cannot go back for the `a` it has passed."
+    },
+    {
+      "id": "two-pointers-same-c07",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Middle` runs on a list of 8 nodes, 1 -> 2 -> ... -> 8. Which node does it return?",
+      "code": "ListNode Middle(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next;\n        fast = fast.next.next;\n    }\n    return slow;\n}",
+      "options": [
+        "Node 4, the first of the two middle nodes",
+        "Node 8, the node on which `fast` stops",
+        "None: `fast.next.next` throws at the end",
+        "Node 5, the second of the two middle nodes"
+      ],
+      "answer": 3,
+      "explanation": "After three steps `slow` is on 4 and `fast` on 7. Node 7 still has a `next`, so a fourth step runs: `slow` moves to 5 and `fast` steps off the end to `null`. Then `fast != null` fails and node 5 is returned: with an even length this loop gives the second of the two middle nodes. Nothing throws, because the condition checks `fast` and `fast.next` before every double step."
+    },
+    {
+      "id": "two-pointers-same-c08",
+      "after": 12,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "In `RemoveDuplicates` the keep test starts with `slow == 0 ||`. What goes wrong on `[7, 7, 8]` if that part is left out?",
+      "code": "int RemoveDuplicates(int[] a) {\n    int slow = 0;\n    for (int fast = 0; fast < a.Length; fast++) {\n        bool keep = slow == 0\n            || a[fast] != a[slow - 1];\n        if (keep) {\n            a[slow] = a[fast];\n            slow++;\n        }\n    }\n    return slow;\n}",
+      "options": [
+        "The first pass reads `a[-1]` and throws",
+        "The first 7 is dropped, so 8 is returned alone",
+        "Both 7s are kept, because nothing is compared",
+        "Nothing: `a[slow - 1]` is `a[0]` on the first pass"
+      ],
+      "answer": 0,
+      "explanation": "On the first pass `slow` is 0, so `a[slow - 1]` is `a[-1]`, and C# throws `IndexOutOfRangeException` for a negative index. With the test in place, `slow == 0` is checked first and `||` skips the comparison: when nothing has been kept yet there is no last kept element to compare with, so the first element is kept without looking. `a[slow - 1]` becomes `a[0]` only from the second pass on."
+    },
+    {
+      "id": "two-pointers-same-c09",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A list is 1 -> 2 -> 3 -> 4 -> 5 -> 6, and node 6 points back to node 3. Phase 1 ends with `slow` and `fast` together on node 5. Phase 2 starts `p` on node 1 and moves `p` and `slow` one node per step. After how many steps do they meet, and on which node?",
+      "options": [
+        "After 3 steps, on node 4",
+        "After 1 step, on node 6",
+        "After 4 steps, on node 5",
+        "After 2 steps, on node 3"
+      ],
+      "answer": 3,
+      "explanation": "`p` walks 1, 2, 3 while `slow` walks 5, 6, 3, so they meet after 2 steps on node 3, where the cycle begins. Two is the distance from the head to the entry, and `slow` had already walked a whole number of laps (4 steps round a 4-node cycle), so the same two steps bring it to the entry as well. The node where phase 1 ended, node 5, is generally not the entry; that is why the second phase exists."
+    }
+  ]
+}

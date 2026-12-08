@@ -1,0 +1,1055 @@
+{
+  "id": "backtracking-aggregation",
+  "title": "Backtracking (Aggregation)",
+  "tagline": "The same decision-tree DFS, but each call returns a count, a yes/no or a best value for its subtree, and a memo on the state turns exponential time into polynomial.",
+  "lesson": {
+    "idea": "When a question asks **how many**, **is it possible** or **what is the best**, you do not need the solutions themselves. Walk the same decision tree as {{backtracking-basic|basic backtracking}} (one level per choice), but let each call **return a value** that summarises its whole subtree. Usually there is no shared `path` and nothing to undo: the state lives in the arguments.\n\nEvery call has the same three parts. The base case returns the value of one finished solution (1 way, `true`, cost 0). `ans` starts at the value that leaves the combine step unchanged (its identity): 0 for a count, `false` for any, `int.MaxValue` (an 'unreachable' sentinel) for a minimum. The loop tries each valid next piece and folds the child's answer in: `ans += ...` for a count, return `true` at the first success for any, `ans = Math.Min(ans, 1 + ...)` for a minimum.\n\nBecause a call's result depends only on its arguments, equal arguments give equal results. Store the result in a **memo** keyed by the state, usually just `start`, and each state is solved once: exponential time becomes (number of states) x (work per state). The memo key must contain everything the result depends on, and nothing that does not vary.\n\nFilling the same table in dependency order, without recursion, is bottom-up DP (dynamic programming, which {{dp-1d}} continues). The memoised DFS, meaning the recursion plus its memo, is the easiest way to derive it: write the recursion, add the memo, then reverse the direction if asked.",
+    "deepDive": [
+      {
+        "title": "One value, not a list",
+        "blocks": [
+          {
+            "text": "{{backtracking-basic|Basic backtracking}} lists every solution. Many questions want less: **how many** ways are there, **is there** any way, what is the **fewest** (or cheapest, or longest). Listing everything just to count it is wasteful, and for large inputs impossible, because the number of solutions grows exponentially.\n\nOne example for the whole page: a staircase with 5 stairs, and each move climbs 1 or 3 of them. How many different sequences of moves land exactly on stair 5? There are 4: `1+1+1+1+1`, `1+1+3`, `1+3+1` and `3+1+1`.\n\nThe idea: walk the same decision tree, but let every call **return a value** for its part of the tree instead of writing into a shared list. That combined value is the **aggregate**: a sum, an \"any\", a minimum."
+          }
+        ]
+      },
+      {
+        "title": "Each call answers for its subtree",
+        "blocks": [
+          {
+            "text": "In the tree below each node is the stair you are standing on, called `start`. Each branch is a move of 1 or 3. Reaching stair 5 is a finished climb."
+          },
+          {
+            "figure": "              0\n           /     \\\n          1       3\n        /   \\     |\n       2     4    4\n      / \\    |    |\n     3   5   5    5\n     |\n     4\n     |\n     5"
+          },
+          {
+            "text": "A **subtree** is a node plus everything below it. Give the call a meaning: `Count(start)` is the number of ways to finish from `start`. Standing on stair 5 is one finished way, so it returns 1. That is the **base case**, the call that answers without recursing. Every other node adds up what its children return."
+          },
+          {
+            "figure": "Count(5) = 1  (finished)\nCount(4) = Count(5)            = 1\nCount(3) = Count(4)            = 1\nCount(2) = Count(3) + Count(5) = 2\nCount(1) = Count(2) + Count(4) = 3\nCount(0) = Count(1) + Count(3) = 4"
+          },
+          {
+            "code": "int Count(int start, int n, int[] steps) {\n    if (start == n) return 1;\n    int ans = 0;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        ans += Count(start + len, n, steps);\n    }\n    return ans;\n}"
+          },
+          {
+            "text": "`Count(0, 5, new[] { 1, 3 })` returns 4. There is no `path` and nothing to undo. The choice lives in the argument `start + len`, and arguments disappear by themselves when the call returns."
+          }
+        ]
+      },
+      {
+        "title": "Count, any, best: three small changes",
+        "blocks": [
+          {
+            "text": "The tree and the loop stay. Three things change: what a finished solution is worth, what `ans` starts as, and how a child's answer is folded in."
+          },
+          {
+            "figure": "question  at end  ans starts  combine\nhow many  1       0           +=\nany way   true    false       ||\nfewest    0       MaxValue    Math.Min"
+          },
+          {
+            "text": "On the staircase: how many is 4, any way is `true`, fewest moves is 3. For \"any\", return `true` the moment one child succeeds. \"Fewest\" has the most traps, so here it is in full:"
+          },
+          {
+            "code": "int Fewest(int start, int n, int[] steps) {\n    if (start == n) return 0;\n    int ans = int.MaxValue;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        int sub = Fewest(start + len, n, steps);\n        if (sub != int.MaxValue) {\n            ans = Math.Min(ans, sub + 1);\n        }\n    }\n    return ans;\n}"
+          },
+          {
+            "text": "`int.MaxValue` is a **sentinel**: a special value meaning \"no way from here\". The `if` guards it, because `int.MaxValue + 1` wraps around to a negative number that would win every `Math.Min`.\n\nDead ends are real. With one step size, 2, and 3 stairs, stair 2 has no legal move: the count is 0, \"any\" is `false`, and fewest returns the sentinel."
+          }
+        ]
+      },
+      {
+        "title": "The waste: one subtree, many times",
+        "blocks": [
+          {
+            "text": "Look at the tree again. Stair 4 appears three times and stair 3 twice. Each time, the code works through the whole subtree from scratch, although the answer cannot differ: `Count(4)` depends on the number 4 and on nothing about how you got there."
+          },
+          {
+            "figure": "stairs   ways         calls made\n  5      4            12\n 10      28           87\n 20      1,278        4,022\n 30      58,425       183,915\n 40      2,670,964    8,407,924"
+          },
+          {
+            "text": "From 10 stairs on, every 10 more multiply the work by about 46. That is exponential growth, and it comes entirely from repeating subtrees."
+          }
+        ]
+      },
+      {
+        "title": "Memoisation: remember each answer",
+        "blocks": [
+          {
+            "text": "**Memoisation** means keeping a table, the **memo**, of answers already worked out. Before doing the work, look in the table. After doing it, write the result in. The **state** is the set of arguments the answer depends on, here only `start`, and the state is the table's key."
+          },
+          {
+            "code": "int Count(int start, int n,\n          int[] steps, int[] memo) {\n    if (start == n) return 1;\n    if (memo[start] != -1) {\n        return memo[start];     // seen before\n    }\n    int ans = 0;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        ans += Count(start + len, n,\n                     steps, memo);\n    }\n    memo[start] = ans;          // remember\n    return ans;\n}"
+          },
+          {
+            "text": "The memo is `new int[n]` filled with -1 by `Array.Fill(memo, -1)`. -1 means \"not computed yet\". 0 cannot be that marker, because 0 is a real answer at a dead end. Here are the calls for 5 stairs, in the order they finish:"
+          },
+          {
+            "figure": "call      result    memo[0..4]\nCount(5)  base 1    -1 -1 -1 -1 -1\nCount(4)  store 1   -1 -1 -1 -1  1\nCount(3)  store 1   -1 -1 -1  1  1\nCount(5)  base 1\nCount(2)  store 2   -1 -1  2  1  1\nCount(4)  hit 1\nCount(1)  store 3   -1  3  2  1  1\nCount(3)  hit 1\nCount(0)  store 4    4  3  2  1  1"
+          },
+          {
+            "text": "Each **hit** replaces a whole subtree with one array read. That is 9 calls instead of 12 here, and 79 instead of 8,407,924 for 40 stairs. Each stair is now computed once, so the cost is (number of states) x (work for one state): n stairs times k step sizes, O(n * k).\n\nRecursion plus a memo is called **top-down dynamic programming**."
+          }
+        ]
+      },
+      {
+        "title": "What belongs in the memo key",
+        "blocks": [
+          {
+            "text": "A memo is only correct if a call's result depends on **nothing but the key**. The test: can two calls with the same key ever deserve different answers? If yes, the key is missing something."
+          },
+          {
+            "bullets": [
+              "One thing decides the rest (a position, an amount left): an array indexed by it.",
+              "Two things decide it (a position and a running sum): both go in the key, as a 2D array or a `Dictionary<(int, int), int>`.",
+              "The exact set of items used so far decides it (the cells a grid path has visited): too many states to store. That is plain backtracking again."
+            ]
+          },
+          {
+            "text": "This is also why aggregation code passes its state in arguments and has no shared `path`: a shared list is hidden state the key would not capture.\n\nThe state also decides whether order counts. The staircase counts `1+1+3` and `3+1+1` separately, because every call may use every step size. To count each **combination** once (how many sets of coins make an amount), pass a `start` index as basic backtracking does, so a call cannot go back to earlier coins, and put it in the key. Coins 1, 2 and 5 make 5 in 9 ordered ways but only 4 combinations."
+          }
+        ]
+      },
+      {
+        "title": "From the memo to a table",
+        "blocks": [
+          {
+            "text": "Look at the finished memo: `4 3 2 1 1`. Every entry was computed from entries to its **right**. So the same table can be filled by a plain loop from right to left, with no recursion at all:"
+          },
+          {
+            "code": "long[] ways = new long[n + 1];\nways[n] = 1;\nfor (int i = n - 1; i >= 0; i--) {\n    foreach (int len in steps) {\n        if (i + len <= n) {\n            ways[i] += ways[i + len];\n        }\n    }\n}"
+          },
+          {
+            "figure": "i        0  1  2  3  4  5\nways[i]  4  3  2  1  1  1"
+          },
+          {
+            "text": "This is **bottom-up dynamic programming**: the same states and the same formula, in an order you choose instead of the order the recursion finds. The dynamic programming lessons, starting with {{dp-1d}}, pick up from here. In an interview, write the recursion, add the memo, and convert only if asked. Counts grow fast, hence `long`."
+          }
+        ]
+      },
+      {
+        "title": "The same shape on a string",
+        "blocks": [
+          {
+            "text": "Most interview versions cut a string into pieces instead of climbing stairs. `start` is an index into the string, a \"step\" is the next piece, and the base case is reaching the end.\n\nDecode Ways: digits stand for letters, 1 for A up to 26 for Z. A piece is one digit or two, may not begin with 0 and may not exceed 26. For `\"1203\"`:"
+          },
+          {
+            "figure": "start  rest   piece: ways after   ways\n4      (end)  finished            1\n3      3      \"3\": 1              1\n2      03     begins with 0       0\n1      203    \"2\": 0, \"20\": 1     1\n0      1203   \"1\": 1, \"12\": 0     1"
+          },
+          {
+            "text": "Each piece is shown with the number of ways to decode what follows it, read from the row for `start + 1` or `start + 2` above. One decoding exists: 1, 20, 3. Row 2 is a real answer of 0, the reason the \"not computed\" marker has to be -1."
+          }
+        ]
+      },
+      {
+        "title": "A yes/no search that still has to undo",
+        "blocks": [
+          {
+            "text": "Not every one-value question fits a memo. Partition to K Equal Sum Subsets: can a list of positive numbers be split into `k` groups that all have the same sum? Each group must reach `t`, the total divided by `k`. Think of `k` buckets and give each number, in turn, a bucket. A shared array `sums` holds the bucket totals. `Dfs(i)` answers \"can `a[i]` and everything after it be placed?\", so the aggregate is **any**."
+          },
+          {
+            "code": "bool Dfs(int[] a, int i, int[] sums, int t) {\n    if (i == a.Length) return true;\n    for (int b = 0; b < sums.Length; b++) {\n        if (sums[b] + a[i] > t) continue;\n        if (b > 0 && sums[b] == sums[b - 1]) {\n            continue;\n        }\n        sums[b] += a[i];\n        if (Dfs(a, i + 1, sums, t)) return true;\n        sums[b] -= a[i];\n    }\n    return false;\n}"
+          },
+          {
+            "text": "The answer for `i` also depends on `sums`, and the possible bucket contents are far too many to use as a key. So there is no memo, and `sums` is shared state that must be restored exactly: the frame added `a[i]`, so it subtracts `a[i]`. Setting the bucket to 0 would also wipe out numbers that earlier frames put there. After a `true` no undo is needed, because the search is over.\n\nThe base case does not inspect `sums`. No bucket ever exceeds `t` and together they hold k * t, so once every number is placed each bucket is exactly `t`."
+          },
+          {
+            "figure": "a = [4,4,3,3,2,2], k = 2, t = 9\n\nstep                  sums\n4 into bucket 0       [4, 0]\n4 into bucket 0       [8, 0]\n3 into bucket 1       [8, 3]\n3 into bucket 1       [8, 6]\n2 into bucket 1       [8, 8]\nlast 2 fits nowhere   false\nundo 2, 3 and 3       [8, 0]\nundo the second 4     [4, 0]\n4 into bucket 1       [4, 4]\n3 into bucket 0       [7, 4]\n3 into bucket 1       [7, 7]\n2 into bucket 0       [9, 7]\n2 into bucket 1       [9, 9]  true"
+          },
+          {
+            "text": "Without pruning (skipping branches that cannot contain an answer) the tree has k^n leaves: n numbers, each with k buckets to choose from. Four prunings make it practical, and each is safe for a reason:"
+          },
+          {
+            "bullets": [
+              "Return `false` at once if the total is not divisible by k or the largest number exceeds `t`: no split can exist.",
+              "Skip a bucket the number would overflow. All numbers are positive, so a bucket above `t` can never come back down.",
+              "Skip a bucket whose sum equals the previous bucket's. The two are interchangeable, so it would repeat a search that already failed.",
+              "Place large numbers first. The order of placing does not change which splits exist, and a big number fits in few buckets, so dead ends usually show up near the top of the tree."
+            ]
+          },
+          {
+            "text": "The first and last of these belong to the caller:"
+          },
+          {
+            "code": "bool CanSplit(int[] a, int k) {\n    int total = 0;\n    foreach (int x in a) total += x;\n    if (total % k != 0) return false;\n    int t = total / k;\n    Array.Sort(a);\n    Array.Reverse(a);        // largest first\n    if (a[0] > t) return false;\n    return Dfs(a, 0, new int[k], t);\n}"
+          },
+          {
+            "text": "Measured: `[5,5,5,4,4,4,3]` into 3 groups (impossible) takes 271 calls of `Dfs` without the equal-sum skip and 26 with it. The numbers 1 to 12 into 3 groups take 108 calls in ascending order and 13 with the largest first."
+          }
+        ]
+      },
+      {
+        "title": "Recognising it, and the look-alikes",
+        "blocks": [
+          {
+            "bullets": [
+              "\"How many ways\", \"is it possible\", \"fewest\", \"cheapest\", \"longest\": one value is wanted.",
+              "The answer is built by taking a next piece, and what remains is a smaller copy of the same problem.",
+              "Different routes reach the same remaining problem, so a memo pays off.",
+              "Large limits (length 1,000 or more) rule out listing."
+            ]
+          },
+          {
+            "text": "If every solution must be printed, a count per state cannot rebuild them: use {{backtracking-basic|basic backtracking}}. If one local rule is provably safe, a greedy rule ({{greedy-sort}}) needs no search. If the task is the fewest moves between states that can loop back to an earlier state, use breadth-first search ({{bfs-graph}}), because a memoised recursion needs states that only move forward."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "no memo                exponential\nwith memo              states * work\nstairs, k step sizes   O(n * k) time\nmemo and call stack    O(n) space\nbottom-up table        O(n), no stack\nkey misses some state  wrong answers\nk buckets, no memo     O(k^n) worst case"
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The answer is one number or a boolean: count the ways, can it be segmented, fewest pieces, largest value.",
+      "A solution is built by repeatedly taking a next piece (a word, one or two digits, a coin, a step), and what remains is a smaller instance of the same problem.",
+      "Different sequences of choices lead to the same remaining problem (same `start`, same remaining amount), so subtrees repeat.",
+      "The inputs are large (length 1,000, amount 10,000), so listing every solution is impossible but a table over the states is small.",
+      "You can name a small state, such as an index or an index plus a sum, that fully determines the rest of the answer."
+    ],
+    "notWhen": [
+      "If every solution must be **listed**, use {{backtracking-basic|basic backtracking}} with a path, because a count or boolean per state cannot reproduce the solutions and the output itself is exponential.",
+      "If a local choice is provably safe (the furthest reachable index when each array value is a maximum jump length, the earliest end for meetings), use a greedy rule ({{greedy-sort}} covers both), because it needs no search at all.",
+      "If the question is the fewest **moves** between states that can cycle back on themselves, use BFS ({{bfs-graph}}), because a memoised DFS needs subproblems that only move forward.",
+      "If the remaining problem depends on the exact set of items already used (cells on a grid path), the state is too large to memoise; that is plain backtracking with pruning. The call can still return a `bool`, but it has to change shared state, recurse and undo, as in Partition to K Equal Sum Subsets: add the number to a bucket, recurse, and subtract it again if that fails."
+    ],
+    "template": "int CountWays(int n, int[] steps) {\n    var memo = new int[n];\n    Array.Fill(memo, -1);\n    return Dfs(0, n, steps, memo);\n}\nint Dfs(int start, int n,\n        int[] steps, int[] memo) {\n    if (start == n) return 1;\n    if (memo[start] != -1) return memo[start];\n    int ans = 0;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        ans += Dfs(start + len, n, steps, memo);\n    }\n    memo[start] = ans;\n    return ans;\n}",
+    "templateNotes": [
+      "The base case returns the value of **one finished solution**: 1 for a count, `true` for any, 0 for a minimum cost. Returning 0 at the base of a count is the classic bug that makes every answer 0.",
+      "`ans` starts at the identity of the combine step: 0 for `+=`, `false` for any, `int.MaxValue` for `Math.Min`.",
+      "The loop is the same 'valid next pieces' loop as basic backtracking, but there is no path to extend or undo: the child receives the new state in its arguments.",
+      "The base case comes before the memo lookup (`start == n` is not a memo index), and the result is stored just before returning. -1 means 'not computed'; 0 can be a real answer, so it cannot be the marker.",
+      "For any, return `true` as soon as one child succeeds and memoise the `false` results; for a minimum, check the sentinel before adding 1.",
+      "The memo index is the state. If the result also depends on a second quantity (a running sum, a coin index), that quantity must be part of the key."
+    ],
+    "walkthrough": "`n = 4`, `steps = [1, 2]`. The calls first go straight down: `Dfs(0)` calls `Dfs(1)`, which calls `Dfs(2)`, then `Dfs(3)`, then `Dfs(4)`. They finish in this order:\n\n`Dfs(4)`: the base case, returns 1.\n`Dfs(3)`: step 1 gave 1, step 2 would overshoot, so `memo[3] = 1`.\n`Dfs(2)`: step 1 gave 1, step 2 reaches 4 for another 1, so `memo[2] = 2`.\n`Dfs(1)`: step 1 gave 2, step 2 asks for `Dfs(3)`, a memo hit worth 1, so `memo[1] = 3`.\n`Dfs(0)`: step 1 gave 3, step 2 asks for `Dfs(2)`, a memo hit worth 2, so the answer is **5**.\n\nEach stair was computed once; the two memo hits replaced whole subtrees. The 5 ways are 1+1+1+1, 1+1+2, 1+2+1, 2+1+1 and 2+2.",
+    "time": "O(n * k) for the template; in general O(states * work per state)",
+    "space": "O(n) for the memo and the recursion stack",
+    "complexityWhy": "There are n distinct values of `start` below the base case. Thanks to the memo each is computed once, and computing it loops over the k step sizes with O(1) work each, so O(n * k). Without the memo the same `start` is recomputed along every route that reaches it and the time is exponential (about 1.6^n for steps 1 and 2). In general, count the distinct memo keys and multiply by the cost of one call excluding its recursive calls, including hidden costs such as `Substring`. Space is the memo plus a recursion stack as deep as the longest chain of choices.",
+    "pitfalls": [
+      "The base case returns 0 instead of 1 when counting, so nothing is ever counted.",
+      "Using 0 or `false` as the 'not computed' marker when it is also a valid result: dead-end states are recomputed every time and the running time stays exponential.",
+      "Adding 1 to `int.MaxValue` when minimising: it wraps to a negative number, which then wins every `Math.Min`.",
+      "A memo key that leaves out part of the state (Target Sum, where each number gets a + or - sign to reach a target, memoised on the index alone although the running sum matters too), which returns a result computed for a different situation.",
+      "Forgetting the zero cases in Decode Ways: a piece may not start with `'0'`, yet `\"10\"` and `\"20\"` are valid two-digit pieces.",
+      "Recording the wrong fact in an any-search: the value to store after the loop is `false`. A `true` ends the whole search anyway."
+    ],
+    "csharpTips": [
+      "`Array.Fill(memo, -1)` initialises an `int[]` memo; `new int[n]` alone is all zeros, and 0 is often a real answer.",
+      "`bool?[] memo` gives three states for boolean results: `null` (unknown), `true`, `false`. Test with `memo[i].HasValue` and read with `memo[i].Value`.",
+      "For a two-part state use `Dictionary<(int, int), int>` with `TryGetValue`, or a 2D array `new int[n, m]` when both ranges are small and non-negative.",
+      "Counts overflow `int` quickly; use `long` for the memo and the return type, or apply the modulus the problem specifies."
+    ]
+  },
+  "problems": [
+    {
+      "id": "backtracking-aggregation-p1",
+      "title": "Decode Ways",
+      "difficulty": "Medium",
+      "prompt": "Letters are encoded as numbers, `A` = 1 up to `Z` = 26. Given a non-empty string of digits, return how many ways it can be decoded. Example: `\"226\"` has 3 decodings (`2 2 6`, `22 6`, `2 26`), and `\"06\"` has 0 because no code starts with a zero.",
+      "insight": "**Key insight:** At every position the next code is one digit or two, so the count for the suffix from `start` is the count after taking one digit plus the count after taking two; the choices never overlap. A piece beginning with `'0'` is worth 0 ways and a two-digit piece counts only up to 26. The answer for a suffix depends only on `start`, so memoising on it makes the search linear.\n\nAt each position the next piece is one digit or two, so the tree has at most two branches per node, and only the count is wanted. A piece cannot start with `'0'` (that position contributes 0 ways), and a two-digit piece must be at most 26; since its first digit is not zero it is automatically at least 10. The count for a suffix depends only on `start`, so memoise on it.",
+      "code": "int NumDecodings(string s) {\n    var memo = new int[s.Length];\n    Array.Fill(memo, -1);\n    return Dfs(s, 0, memo);\n}\n\nint Dfs(string s, int start, int[] memo) {\n    if (start == s.Length) return 1;\n    if (s[start] == '0') return 0;\n    if (memo[start] != -1) return memo[start];\n    int ans = Dfs(s, start + 1, memo);\n    if (start + 1 < s.Length) {\n        int two = (s[start] - '0') * 10\n                + (s[start + 1] - '0');\n        if (two <= 26) {\n            ans += Dfs(s, start + 2, memo);\n        }\n    }\n    memo[start] = ans;\n    return ans;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the string. There are n memo entries and each call does O(1) work besides its two recursive calls, so O(n) time with the memo, compared with roughly 1.6^n without it (a string of all 1s behaves like the Fibonacci numbers, where each value is the sum of the two before it). The memo and the recursion depth are both O(n)."
+    },
+    {
+      "id": "backtracking-aggregation-p2",
+      "title": "Word Break",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s` and a list of words, decide whether `s` can be cut into a sequence of one or more listed words (words may be reused). Example: `\"applepenapple\"` with `apple`, `pen` is true; `\"catsandog\"` with `cats`, `dog`, `sand`, `and`, `cat` is false.",
+      "insight": "**Key insight:** Whether the suffix from `start` can be segmented does not depend on how the prefix before it was cut, so `start` alone is the state and each suffix is decided once. The combine is **any**: try every dictionary word that begins at `start` and succeed as soon as one leaves a segmentable remainder. The memo pays off mainly on `false` suffixes, which many prefix splits would otherwise re-explore.\n\nThe aggregate is **any**: start from `false` and stop at the first piece whose remainder also succeeds. Whether the suffix from `start` can be segmented does not depend on how the prefix was cut, so `start` is the whole state. The memo matters most for `false`: dead-end suffixes are otherwise explored again from every prefix split that reaches them.",
+      "code": "bool WordBreak(string s, IList<string> dict) {\n    var words = new HashSet<string>(dict);\n    var memo = new bool?[s.Length];\n    return Dfs(s, 0, words, memo);\n}\n\nbool Dfs(string s, int start,\n         HashSet<string> words, bool?[] memo) {\n    if (start == s.Length) return true;\n    if (memo[start].HasValue) {\n        return memo[start].Value;\n    }\n    bool ans = false;\n    for (int e = start + 1; e <= s.Length; e++) {\n        var w = s.Substring(start, e - start);\n        if (!words.Contains(w)) continue;\n        if (Dfs(s, e, words, memo)) {\n            ans = true;\n            break;\n        }\n    }\n    memo[start] = ans;\n    return ans;\n}",
+      "time": "O(n^3)",
+      "space": "O(n) plus the word set",
+      "complexityWhy": "n is the length of `s`. There are n states; each tries up to n end positions, and each try builds and hashes a substring of up to n characters, giving O(n^3). Counting only the loops would suggest O(n^2): the `Substring` and the hash are the hidden factor. Without the memo, an input of many `a`s followed by `b`, with words `a` and `aa`, takes exponential time. The memo and the recursion depth are O(n). A cheap improvement to mention: stop the inner loop once the piece is longer than the longest word, which bounds each state's work by that length instead of n."
+    },
+    {
+      "id": "backtracking-aggregation-p3",
+      "title": "Coin Change (fewest coins)",
+      "difficulty": "Medium",
+      "prompt": "Given coin values (unlimited supply of each) and an `amount`, return the fewest coins that add up to exactly `amount`, or -1 if it cannot be made. Example: coins `[1, 2, 5]`, amount 11 gives 3 (5 + 5 + 1); coins `[2]`, amount 3 gives -1.",
+      "insight": "**Key insight:** The fewest coins for `remain` is 1 plus the fewest coins for `remain - coin`, minimised over every coin that fits, and the state is just the remaining amount: no index is needed, because the order coins are picked in cannot change how many there are. Unreachable amounts carry a sentinel (`int.MaxValue`) that must be checked before adding 1, and it is turned into -1 only once at the top.\n\nThe aggregate is **min**, so `ans` starts at a sentinel meaning 'unreachable' and each usable coin offers 1 plus the answer for the smaller amount. The state is just the remaining amount. Two details matter: check the sentinel before adding 1 (otherwise the sentinel plus 1 wraps to a negative 'best'), and translate the sentinel to -1 only once, at the top. No `start` index is needed, although each set of coins is reached in many orders: every ordering has the same number of coins, so the minimum is unaffected.",
+      "code": "int CoinChange(int[] coins, int amount) {\n    var memo = new int[amount + 1];\n    Array.Fill(memo, -1);\n    int best = Dfs(coins, amount, memo);\n    return best == int.MaxValue ? -1 : best;\n}\n\nint Dfs(int[] coins, int remain, int[] memo) {\n    if (remain == 0) return 0;\n    if (memo[remain] != -1) return memo[remain];\n    int ans = int.MaxValue;\n    foreach (int coin in coins) {\n        if (coin > remain) continue;\n        int sub = Dfs(coins, remain - coin, memo);\n        if (sub != int.MaxValue) {\n            ans = Math.Min(ans, sub + 1);\n        }\n    }\n    memo[remain] = ans;\n    return ans;\n}",
+      "time": "O(amount * n)",
+      "space": "O(amount)",
+      "complexityWhy": "With n coin values there are `amount + 1` possible remainders, each solved once with a loop over the n coins: O(amount * n). The memo is O(amount), and the recursion can be amount / (smallest coin) frames deep, which is why the bottom-up loop over 1..amount is preferred for large amounts. Greedy (largest coin first) is not correct in general: coins `[1, 3, 4]` and amount 6 need 3 + 3, not 4 + 1 + 1."
+    },
+    {
+      "id": "backtracking-aggregation-p4",
+      "title": "Palindrome Partitioning: minimum cuts",
+      "difficulty": "Hard",
+      "prompt": "Given a non-empty string `s`, return the minimum number of cuts needed so that every piece is a palindrome (it reads the same in both directions). Example: `\"aab\"` needs 1 cut (`aa | b`); `\"aba\"` needs 0.",
+      "insight": "**Key insight:** `Dfs(start)` is the fewest palindromic pieces covering the suffix: `min` over each palindromic `s[start..e]` of 1 plus the answer from `e + 1`, and cuts are pieces minus 1. Each palindrome test would cost O(n), so `pal[i, j]` is precomputed from the inside out: a substring is a palindrome when its end characters match and the substring between them already is.\n\nThis is Palindrome Partitioning (list every way to cut a string into palindromes, shown in {{backtracking-basic}}) with **min** in place of listing: `Dfs(start)` returns the fewest pieces that cover the suffix, trying every palindromic piece that begins at `start`. Counting pieces keeps the base case simple (0 pieces for the empty suffix); the cuts are the pieces minus 1. A precomputed table `pal[i, j]` answers each palindrome test in O(1); otherwise every test would cost O(n).\n\nThe table is filled with `i` going **down** because `pal[i, j]` reads `pal[i + 1, j - 1]`, the same substring without its two end characters, and that row must already be complete. `j - i < 2` covers lengths 1 and 2, which have nothing inside. With `i` going up the inner cell would still be `false`, and \"abcba\" would be reported as not a palindrome.\n\nThe trace follows `\"aab\"`. Each row is one piece tried at `start`, the answer for the suffix after it, and the number of pieces that gives (1 + the suffix's answer). Each `start` keeps its smallest row, and two pieces means 1 cut.",
+      "code": "int MinCut(string s) {\n    int n = s.Length;\n    var pal = new bool[n, n];\n    for (int i = n - 1; i >= 0; i--) {\n        for (int j = i; j < n; j++) {\n            pal[i, j] = s[i] == s[j] &&\n                (j - i < 2 || pal[i + 1, j - 1]);\n        }\n    }\n    var memo = new int[n];\n    Array.Fill(memo, -1);\n    return Dfs(0, n, pal, memo) - 1;\n}\n\nint Dfs(int start, int n,\n        bool[,] pal, int[] memo) {\n    if (start == n) return 0;\n    if (memo[start] != -1) return memo[start];\n    int ans = int.MaxValue;\n    for (int e = start; e < n; e++) {\n        if (!pal[start, e]) continue;\n        int rest = Dfs(e + 1, n, pal, memo);\n        ans = Math.Min(ans, 1 + rest);\n    }\n    memo[start] = ans;\n    return ans;\n}",
+      "time": "O(n^2)",
+      "space": "O(n^2)",
+      "complexityWhy": "n is the length of `s`. The table has n^2 entries, each filled in O(1) from the entry for the inner substring. The DFS has n states, each looping over at most n end positions with O(1) work, so it is O(n^2) as well. Checking palindromes by scanning instead would make it O(n^3). Space is dominated by the n x n table; the memo and the stack are O(n). The sentinel needs no guard here, because a single character is always a palindrome and so every suffix has an answer.",
+      "trace": "start  piece  after     pieces\n2      b      Dfs(3)=0  1\n1      a      Dfs(2)=1  2\n1      ab     not a palindrome\n0      a      Dfs(1)=2  3\n0      aa     Dfs(2)=1  2  (best)\n0      aab    not a palindrome\n\nmemo = [2, 2, 1]: 2 pieces, 1 cut"
+    }
+  ],
+  "questions": [
+    {
+      "id": "backtracking-aggregation-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You can climb 1, 2 or 3 stairs at a time. Return the **number** of distinct step sequences that land exactly on stair `n` (`n` up to 50). Which approach fits?",
+      "options": [
+        "Backtracking that builds each step sequence in a path and counts the leaves",
+        "BFS from stair 0, stopping the first time stair n is dequeued",
+        "DFS that returns the count for the stairs still to climb, memoised on the position",
+        "Greedy: take the 3-step whenever it still fits"
+      ],
+      "answer": 2,
+      "explanation": "Only a count is asked for, and the number of ways from a given stair does not depend on how you got there, so each position is solved once and reused: O(n) states. Enumerating the sequences is the same tree without the memo, and the number of sequences grows exponentially (tens of billions by n = 40). BFS ({{bfs-graph}}) answers 'fewest steps', and a greedy rule ({{greedy-sort}}) produces one sequence, not a count.",
+      "after": 10
+    },
+    {
+      "id": "backtracking-aggregation-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given a string `s` and a dictionary, return **every sentence** that can be formed by inserting spaces so that each piece is a dictionary word. Which approach fits?",
+      "options": [
+        "Memoised DFS returning a `bool` for each start index of the string",
+        "Backtracking with a path of pieces, recording a copy at each complete split",
+        "Bottom-up DP storing the number of ways to split each prefix",
+        "Greedy: always cut off the longest dictionary word that matches"
+      ],
+      "answer": 1,
+      "explanation": "The output is the sentences themselves, so the search must carry the chosen pieces in a path and record them at each leaf: {{backtracking-basic|basic backtracking}}. A boolean or a count per index says whether or how many, but cannot reproduce the sentences. A boolean memo is still useful as a **prune** (skip suffixes known to be unbreakable), but it does not replace the enumeration. Greedy finds at most one split and can miss valid ones.",
+      "after": 10,
+      "uses": "backtracking-basic"
+    },
+    {
+      "id": "backtracking-aggregation-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Put `+` or `-` in front of each of `n` numbers (n up to 20, values up to 1000). Return **how many** sign assignments make the total equal `target`. Which approach is correct and avoids repeated work?",
+      "options": [
+        "DFS returning a count, memoised on the index alone",
+        "Sort the numbers, then move two pointers inward",
+        "Backtracking that records every sign pattern, then returns the list's length",
+        "DFS returning a count, memoised on (index, running sum)"
+      ],
+      "answer": 3,
+      "explanation": "The number of ways to finish depends on two things: which numbers are left and what the sum is so far, so the memo key must be the pair (index, running sum). Keyed on the index alone, a result computed for one running sum is wrongly returned for another. Recording all the patterns works but stores up to 2^20 lists just to count them. Two pointers ({{two-pointers-opposite}}) has nothing to exploit here: a sign is chosen for each element, not for pairs.",
+      "after": 10
+    },
+    {
+      "id": "backtracking-aggregation-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`a[i]` is the longest jump allowed from index `i`. Decide whether the last index can be reached from index 0, for `n` up to 1,000,000. Which approach fits?",
+      "options": [
+        "Greedy: scan once, tracking the furthest index reachable so far",
+        "Memoised DFS on the index that tries every jump length",
+        "Backtracking that lists every jump sequence",
+        "DFS returning the count of jump sequences, then test count > 0"
+      ],
+      "answer": 0,
+      "explanation": "Reachable indices always form a prefix: if index j is reachable, so is everything before it. One number, the furthest reach, therefore summarises the whole state, and a single O(n) pass decides the question (the greedy scan from {{greedy-sort}}). The memoised DFS is correct but does up to `a[i]` work per index, O(n^2) in the worst case, far too slow for a million elements, and it recurses dangerously deep. Counting or listing the sequences does strictly more work than a yes/no needs.",
+      "after": 12,
+      "uses": "greedy-sort"
+    },
+    {
+      "id": "backtracking-aggregation-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "From an integer `x`, one move goes to `x + 1`, `x - 1` or `2 * x`. Return the **fewest moves** that turn `start` into `target` (both between 1 and 10,000). Which approach fits?",
+      "options": [
+        "Memoised DFS returning the minimum over the three moves from `x`",
+        "BFS over integers with a visited set, counting levels",
+        "Greedy: double while below the target, then step by 1",
+        "Backtracking over all move sequences, keeping the shortest"
+      ],
+      "answer": 1,
+      "explanation": "Each move costs 1 and the moves can **cycle** (`x + 1` then `x - 1` returns to `x`), so the states form a graph with loops, and the fewest moves when every move costs the same is BFS ({{bfs-graph}}). A memoised DFS needs subproblems that only move forward; here `Dfs(x)` calls `Dfs(x + 1)`, which calls `Dfs(x)` again before either has a result, so it never terminates. Greedy doubling fails too: from 3 to 8 the best is 3, 4, 8 (two moves), while doubling first gives 3, 6, 7, 8.",
+      "after": 10,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "backtracking-aggregation-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given up to 16 positive integers and `k`, decide whether they can be split into `k` groups that all have the same sum. Which approach is correct?",
+      "options": [
+        "Greedy: sort descending and always add to the group with the smallest sum",
+        "DFS returning a `bool`: try each number in each of the k buckets, undoing on failure",
+        "Memoised DFS keyed only on the index of the next number to place",
+        "Sort, then pair the smallest with the largest using two pointers"
+      ],
+      "answer": 1,
+      "explanation": "No local rule is safe here: with `[3, 3, 2, 2, 2]` and k = 2, 'add to the smallest group' builds 3 + 2 and 3 + 2 and then cannot place the last 2, although 3 + 3 and 2 + 2 + 2 works. So search: assign each number to a bucket, return `true` at the first complete assignment, and undo when a branch fails. The index alone is not a valid memo key, because the answer for the remaining numbers depends on the current bucket sums. Pruning (skip a bucket that would overflow, skip buckets with equal sums) keeps the tree manageable for 16 numbers.",
+      "after": 10
+    },
+    {
+      "id": "backtracking-aggregation-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Counting the ways to climb `n` stairs with steps of 1 or 2, using a DFS memoised on the current stair. What is the running time?",
+      "options": [
+        "O(2^n)",
+        "O(n^2)",
+        "O(log n)",
+        "O(n)"
+      ],
+      "answer": 3,
+      "explanation": "There are only n distinct stairs to stand on, each is computed once, and each computation does O(1) work besides its two recursive calls (repeat calls are memo hits). States times work per state is n * 1. Without the memo the call tree branches twice per level and the time is exponential, which is the O(2^n) option.",
+      "after": 5
+    },
+    {
+      "id": "backtracking-aggregation-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Memoised Word Break on a string of length `n`: each call loops over every end position, builds `s.Substring(start, e - start)` and looks it up in a `HashSet<string>`. What is the worst-case time?",
+      "options": [
+        "O(n)",
+        "O(n^2)",
+        "O(n^3)",
+        "O(2^n)"
+      ],
+      "answer": 2,
+      "explanation": "There are n states and each loops over up to n end positions, which already gives n^2 iterations. Each iteration creates a substring of up to n characters and hashes it, both linear in its length, so the total is O(n^3). O(n^2) is the trap that treats `Substring` and the hash lookup as free. The memo is what rules out the exponential bound.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A Word Break DFS uses `bool[] memo`, where `false` means both 'not computed yet' and 'cannot be segmented'. For `s` = many `a`s followed by one `b` (length `n`), with words `a` and `aa`, how does the running time grow?",
+      "options": [
+        "Exponentially, since failed suffixes are explored again",
+        "O(n^2), since each suffix is still solved once",
+        "O(n^3), once the substring cost is counted",
+        "O(n), since the first failure stops the search"
+      ],
+      "answer": 0,
+      "explanation": "Every suffix fails because of the final `b`, and a failure is stored as `false`, which looks the same as 'unknown', so the memo never produces a hit. The search then tries every way of cutting the `a`s into pieces of length 1 and 2, a number of paths that grows like the Fibonacci numbers (each the sum of the two before it), about 1.6^n. Memoising matters most for the **negative** results: use `bool?[]`, an `int[]` with three values, or a set of failed starts. A success needs no memo, because it ends the search.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Counting coin **combinations** for an amount `A` with `n` coin values: `Dfs(i, r)` returns `Dfs(i + 1, r) + Dfs(i, r - coins[i])` (the second term only when the coin fits), memoised on `(i, r)`. What is the running time?",
+      "options": [
+        "O(A)",
+        "O(n * A)",
+        "O(n * A^2)",
+        "O(2^n)"
+      ],
+      "answer": 1,
+      "explanation": "The memo key is the pair (coin index, remaining amount), so there are about n * A distinct states, and each does O(1) work beyond its two recursive calls. O(A) forgets that the index is part of the state; without it the count would treat 1 + 2 and 2 + 1 as different. The A^2 option would apply if each state looped over how many copies of the coin to take, which the 'stay on i' call avoids.",
+      "after": 11
+    },
+    {
+      "id": "backtracking-aggregation-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Target Sum: put `+` or `-` in front of each of `n` non-negative numbers and count the ways that make the result equal `target`. The numbers add up to `S` (with `target` between 0 and `S`), and the search is memoised on (index, running sum). Which expression is a valid upper bound on the number of memo entries?",
+      "options": [
+        "n * (target + 1)",
+        "2 * S + 1",
+        "n * (2 * S + 1)",
+        "n"
+      ],
+      "answer": 2,
+      "explanation": "The running sum can be any value from -S to +S, which is 2S + 1 possibilities, and it is paired with one of n indices, so at most n * (2S + 1) keys exist and the time is O(n * S). The target does not limit the states: partial sums wander well above and below it before the end. This is why the memo beats the 2^n sign patterns when S is small, and why a dictionary (or an array offset by S) is needed for the negative sums.",
+      "after": 11
+    },
+    {
+      "id": "backtracking-aggregation-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Partition to K Equal Sum Subsets by DFS: each of the `n` numbers is tried in each of the `k` buckets, with no memo. Ignoring pruning, how many complete assignments can the search explore?",
+      "options": [
+        "k^n",
+        "n^k",
+        "n * k",
+        "2^n"
+      ],
+      "answer": 0,
+      "explanation": "Each number independently chooses one of k buckets, so the decision tree has depth n and branching factor k: k^n leaves. n^k swaps the roles (it would be k decisions with n options each). n * k is the size of the choice table, not the number of paths, since nothing is memoised. Pruning (overflowing buckets, buckets with equal sums, placing large numbers first) cuts this dramatically but does not change the worst-case form.",
+      "after": 9
+    },
+    {
+      "id": "backtracking-aggregation-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the memoised DFS that counts the ways to climb from stair `start` to stair `n` using steps of 1 or 2. `memo` has length `n` and is filled with -1.",
+      "code": "int Dfs(int start, int n, int[] memo) {\n    if (start > n) return 0;\n    if (start == n) return [[1]];\n    if (memo[start] != -1) return memo[start];\n    int ans = [[2]];\n    ans += Dfs(start + 1, n, memo);\n    ans += Dfs(start + 2, n, memo);\n    memo[start] = ans;\n    return ans;\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "1",
+            "n"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "1",
+            "-1",
+            "0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Landing on stair `n` exactly is **one** completed way, so the base case returns 1; returning 0 makes every sum 0. `ans` starts at 0, the identity for addition, and collects the ways through each next step. Starting at 1 would count every intermediate stair as an extra way, and -1 is only the memo's 'not computed' marker, not a value to add to.",
+      "after": 5
+    },
+    {
+      "id": "backtracking-aggregation-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete Decode Ways (`A` = 1 ... `Z` = 26): count the decodings of `s[start..]`. `memo` is filled with -1.",
+      "code": "int Dfs(string s, int start, int[] memo) {\n    if (start == s.Length) return 1;\n    if ([[1]]) return 0;\n    if (memo[start] != -1) return memo[start];\n    int ans = Dfs(s, start + 1, memo);\n    if (start + 1 < s.Length) {\n        int two = (s[start] - '0') * 10\n                + (s[start + 1] - '0');\n        if ([[2]]) {\n            ans += Dfs(s, start + 2, memo);\n        }\n    }\n    memo[start] = ans;\n    return ans;\n}",
+      "blanks": [
+        {
+          "options": [
+            "s[start] == 0",
+            "s[start] == '1'",
+            "s[start] == '0'"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "two < 26",
+            "two <= 26",
+            "two >= 10"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "No code starts with a zero, so a suffix beginning with `'0'` has 0 decodings; this one check rejects `\"06\"`, while `\"10\"` still works because the 1 can take the two-digit piece. The comparison must be with the **character** `'0'`: `s[start] == 0` compares against the NUL character and is never true. A two-digit piece is valid up to 26 inclusive (`Z`); `two < 26` loses `Z`, and `two >= 10` is always true here, so it would accept 27 to 99.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-aggregation-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the memoised Word Break: can `s[start..]` be split into words from `words`? `memo` has length `s.Length`.",
+      "code": "bool Dfs(string s, int start,\n         HashSet<string> words, bool?[] memo) {\n    if (start == s.Length) return [[1]];\n    if (memo[start].HasValue) {\n        return memo[start].Value;\n    }\n    bool ans = false;\n    for (int e = start + 1; [[2]]; e++) {\n        var w = s.Substring(start, [[3]]);\n        if (!words.Contains(w)) continue;\n        if (Dfs(s, e, words, memo)) {\n            ans = true;\n            break;\n        }\n    }\n    memo[start] = ans;\n    return ans;\n}",
+      "blanks": [
+        {
+          "options": [
+            "false",
+            "true",
+            "memo[start].Value"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "e < s.Length",
+            "e <= s.Length",
+            "e <= s.Length - start"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "e - start",
+            "e",
+            "e - start + 1"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "An empty suffix means every character was covered by a word, so the base case is `true`; indexing the memo there would be out of range. `e` is the **exclusive** end of the piece, so it must be allowed to equal `s.Length`, otherwise no piece can ever include the last character. `Substring` takes a length, and the half-open range from `start` to `e` has `e - start` characters; `e - start + 1` reads one character too many and no longer matches the recursive call on `e`.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the memoised DFS for the fewest coins that make `remain` (unlimited coins). It returns `int.MaxValue` when the amount cannot be made. `memo` is filled with -1.",
+      "code": "int Dfs(int[] coins, int remain, int[] memo) {\n    if (remain == 0) return [[1]];\n    if (memo[remain] != -1) return memo[remain];\n    int ans = [[2]];\n    foreach (int coin in coins) {\n        if (coin > remain) continue;\n        int sub = Dfs(coins, remain - coin, memo);\n        if ([[3]]) continue;\n        ans = Math.Min(ans, sub + 1);\n    }\n    memo[remain] = ans;\n    return ans;\n}",
+      "blanks": [
+        {
+          "options": [
+            "1",
+            "0",
+            "int.MaxValue"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "0",
+            "-1",
+            "int.MaxValue"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "sub == 0",
+            "sub == -1",
+            "sub == int.MaxValue"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "An amount of 0 needs 0 coins. For a minimum, `ans` starts at the largest value so that any real answer replaces it; starting at 0 or -1 would win every `Math.Min`. The guard must skip an **unreachable** child: adding 1 to a `sub` of `int.MaxValue` silently wraps to `int.MinValue` (C# arithmetic is unchecked by default), which would then be reported as the best answer. `sub == 0` is a perfectly good child (the coin finishes the amount), and -1 is only the memo's 'not computed' marker, never a returned value.",
+      "after": 17
+    },
+    {
+      "id": "backtracking-aggregation-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete Target Sum: count the ways to give each of `a[i..]` a `+` or `-` sign so that the final total equals `t`. `sum` is the signed total of the numbers before index `i`.",
+      "code": "int Dfs(int[] a, int i, int sum, int t,\n        Dictionary<(int, int), int> memo) {\n    if (i == a.Length) return [[1]];\n    var key = [[2]];\n    if (memo.TryGetValue(key, out int hit)) {\n        return hit;\n    }\n    int ans = Dfs(a, i + 1, sum + a[i], t, memo)\n            + Dfs(a, i + 1, sum - a[i], t, memo);\n    memo[key] = ans;\n    return ans;\n}",
+      "blanks": [
+        {
+          "options": [
+            "1",
+            "sum == t ? 1 : 0",
+            "sum == t ? 0 : 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "(i, t)",
+            "(sum, t)",
+            "(i, sum)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A complete assignment counts as one way only if it hits the target, so the base case is `sum == t ? 1 : 0`; returning 1 unconditionally counts all 2^n assignments. The memo key must hold everything that varies between calls and affects the result: the index and the running sum. `t` never changes, so `(i, t)` is really just the index and `(sum, t)` just the sum; either one returns a value computed for a different state. For `[1, 2, 1]` with target 2, keying on the sum alone gives 1 instead of 2.",
+      "after": 14
+    },
+    {
+      "id": "backtracking-aggregation-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the un-memoised core of Word Break: return `true` if some dictionary word starting at `start` is followed by a breakable remainder. `Dfs(s, e)` answers the same question for the suffix starting at `e`.",
+      "lines": [
+        "for (int e = start + 1; e <= s.Length; e++) {",
+        "    var w = s.Substring(start, e - start);",
+        "    if (!words.Contains(w)) continue;",
+        "    if (Dfs(s, e)) return true;",
+        "}",
+        "return false;"
+      ],
+      "explanation": "The piece must be built before it can be tested, and the dictionary test must come before the recursive call: asking about the remainder first would accept pieces that are not words. In an any-search, `return true` sits **inside** the loop, at the first success, and `return false` comes only after every piece has been tried. Returning the child's result directly inside the loop is the classic bug: it gives up after the first candidate piece.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the bottom-up version of the stair count (steps of 1 or 2). `dp[i]` is the number of ways from stair `i` to stair `n`, exactly what the memoised `Dfs(i)` returns.",
+      "lines": [
+        "var dp = new int[n + 1]; dp[n] = 1;",
+        "for (int i = n - 1; i >= 0; i--) {",
+        "    dp[i] = dp[i + 1];",
+        "    if (i + 2 <= n) dp[i] += dp[i + 2];",
+        "}",
+        "return dp[0];"
+      ],
+      "explanation": "The table replaces the memo and the loop order replaces the recursion: `dp[i]` depends on larger indices, so `i` runs downward and the base case `dp[n] = 1` is set before the loop. Inside, the one-step term is assigned first and the two-step term added to it; in the other order the assignment would overwrite the sum. The answer is the state the recursion started from, `dp[0]`.",
+      "after": 7
+    },
+    {
+      "id": "backtracking-aggregation-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the bucket loop of the K Equal Subsets search. `a[i]` is the positive number being placed, `sums[b]` is the total in bucket `b`, `t` is the required sum, and `Dfs(i + 1)` reports whether the remaining numbers can be placed.",
+      "lines": [
+        "for (int b = 0; b < sums.Length; b++) {",
+        "    if (sums[b] + a[i] > t) continue;",
+        "    sums[b] += a[i];",
+        "    if (Dfs(i + 1)) return true;",
+        "    sums[b] -= a[i];",
+        "}",
+        "return false;"
+      ],
+      "explanation": "Test the capacity before changing anything, so that a `continue` leaves the buckets untouched. Then choose (add to the bucket), explore, and on success return `true` immediately: an any-search needs only one witness (one assignment that works), and the state no longer matters. Only a failed attempt reaches the undo, which must restore the bucket before the next one is tried. `return false` belongs after the loop, once every bucket has failed.",
+      "after": 9
+    },
+    {
+      "id": "backtracking-aggregation-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "Decode Ways (`A` = 1 ... `Z` = 26): this should return the number of decodings of `s[i..]`. `memo` is filled with -1. Tap the buggy line.",
+      "code": "int Dfs(string s, int i, int[] memo) {\n    if (i == s.Length) return 1;\n    if (s[i] == '0') return 0;\n    if (memo[i] != -1) return memo[i];\n    int ans = Dfs(s, i + 1, memo);\n    if (i + 1 < s.Length) {\n        int two = s[i] * 10 + s[i + 1];\n        if (two <= 26) ans += Dfs(s, i + 2, memo);\n    }\n    memo[i] = ans;\n    return ans;\n}",
+      "bugLine": 7,
+      "fix": "        int two = (s[i] - '0') * 10 + s[i + 1] - '0';",
+      "explanation": "`s[i]` is a `char`, and arithmetic on it uses its character code: `'1'` is 49, so `\"12\"` becomes 49 * 10 + 50 = 540 instead of 12. The test `two <= 26` then never passes and every two-digit decoding is lost, so `\"12\"` returns 1 instead of 2. Subtract `'0'` from each character to get its digit value. The zero check, the bounds check and the memo handling are all correct.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-aggregation-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "Word Break: this should return whether `s[start..]` can be split into words from `words`, memoising each start index it fully explores. Tap the buggy line.",
+      "code": "bool Dfs(string s, int start,\n         HashSet<string> words, bool?[] memo) {\n    if (start == s.Length) return true;\n    if (memo[start].HasValue) {\n        return memo[start].Value;\n    }\n    for (int e = start + 1; e <= s.Length; e++) {\n        var w = s.Substring(start, e - start);\n        if (!words.Contains(w)) continue;\n        if (Dfs(s, e, words, memo)) return true;\n    }\n    memo[start] = true;\n    return false;\n}",
+      "bugLine": 12,
+      "fix": "    memo[start] = false;",
+      "explanation": "Reaching the line after the loop means every piece failed, so the fact to remember is `false`. Storing `true` makes the **next** visit to this dead-end suffix report success, so strings that cannot be segmented are accepted: with words `a` and `aa`, `\"aab\"` returns true because the suffix `\"b\"` is recorded as breakable after its first failure. Successes need no entry here, because `return true` unwinds the whole search. It is easy to confuse 'visited' with 'result'; the memo stores the result.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "K Equal Subsets: `sums[b]` is the total in bucket `b`, all numbers are positive, and their total is `t` times the number of buckets. This should return whether `a[i..]` can be placed so that no bucket exceeds `t`. Tap the buggy line.",
+      "code": "bool Dfs(int[] a, int i, int[] sums, int t) {\n    if (i == a.Length) return true;\n    for (int b = 0; b < sums.Length; b++) {\n        if (sums[b] + a[i] > t) continue;\n        sums[b] += a[i];\n        if (Dfs(a, i + 1, sums, t)) return true;\n        sums[b] = 0;\n    }\n    return false;\n}",
+      "bugLine": 7,
+      "fix": "        sums[b] -= a[i];",
+      "explanation": "The undo must reverse exactly what this frame did: it added `a[i]`, so it subtracts `a[i]`. Resetting the bucket to 0 also throws away numbers that **earlier** frames placed there, so those numbers are no longer counted and an impossible input can come back `true`: `[4, 4, 4, 3, 3]` with two buckets of 9 has no valid split, yet this version accepts it. Returning `true` without undoing is fine, because the search is over.",
+      "after": 9
+    },
+    {
+      "id": "backtracking-aggregation-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`Dfs(coins, remain)` should return whether `remain` can be made exactly from the positive coin values (unlimited use). Select the correct body.",
+      "optionsAreCode": true,
+      "options": [
+        "if (remain == 0) return true;\nforeach (int coin in coins) {\n    if (coin > remain) continue;\n    return Dfs(coins, remain - coin);\n}\nreturn false;",
+        "if (remain == 0) return true;\nforeach (int coin in coins) {\n    if (coin > remain) continue;\n    if (Dfs(coins, remain - coin)) return true;\n}\nreturn false;",
+        "if (remain == 0) return true;\nforeach (int coin in coins) {\n    if (coin > remain) continue;\n    if (!Dfs(coins, remain - coin)) return false;\n}\nreturn true;",
+        "if (remain == 0) return false;\nforeach (int coin in coins) {\n    if (coin > remain) continue;\n    if (Dfs(coins, remain - coin)) return true;\n}\nreturn false;"
+      ],
+      "answer": 1,
+      "explanation": "An any-search returns `true` at the first child that succeeds and `false` only after all children fail. `return Dfs(...)` inside the loop commits to the first coin that fits: with coins `[3, 2]` and amount 4 it tries 3, fails on the remaining 1 and never tries 2 + 2. The version that returns `false` on the first failing child computes **all** instead of any, and even reports `true` when no coin fits at all. A base case of `false` for amount 0 means nothing can ever succeed.",
+      "after": 3
+    },
+    {
+      "id": "backtracking-aggregation-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`dp[i]` should mean '`s[i..]` can be split into dictionary words', the value the memoised `Dfs(i)` returns. `dp` is a new `bool[n + 1]` with `n = s.Length`, and `Has(s, i, e)` tells whether the characters from `i` up to but excluding `e` form a word. Select the correct fill.",
+      "optionsAreCode": true,
+      "options": [
+        "dp[n] = true;\nfor (int i = 0; i < n; i++) {\n    for (int e = i + 1; e <= n; e++) {\n        if (dp[e] && Has(s, i, e)) dp[i] = true;\n    }\n}\nreturn dp[0];",
+        "dp[n] = true;\nfor (int i = n - 1; i >= 0; i--) {\n    for (int e = i + 1; e < n; e++) {\n        if (dp[e] && Has(s, i, e)) dp[i] = true;\n    }\n}\nreturn dp[0];",
+        "dp[n] = true;\nfor (int i = n - 1; i >= 0; i--) {\n    for (int e = i + 1; e <= n; e++) {\n        if (dp[e] && Has(s, i, e)) dp[i] = true;\n    }\n}\nreturn dp[0];",
+        "dp[n] = true;\nfor (int i = n - 1; i >= 0; i--) {\n    for (int e = i + 1; e <= n; e++) {\n        if (dp[e] && Has(s, i, e)) dp[i] = true;\n    }\n}\nreturn dp[n];"
+      ],
+      "answer": 2,
+      "explanation": "`dp[i]` reads `dp[e]` for `e > i`, so those entries must be final first: `i` has to run from `n - 1` down to 0, with the empty suffix `dp[n] = true` as the base case. Filling `i` upward reads entries that are still `false`, so `\"ab\"` with words `a`, `b` fails. `e` is an exclusive end and must reach `n`, or the base case is never used and everything stays `false`. The answer is the state the recursion starts from, `dp[0]`; `dp[n]` is the base case and is always `true`.",
+      "after": 16
+    },
+    {
+      "id": "backtracking-aggregation-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`c` holds distinct positive coin values. Select the function that counts the **combinations** making amount `r`, where `1 + 2` and `2 + 1` are the same combination. Where there is an `i`, the first call passes 0 (memo omitted for brevity).",
+      "optionsAreCode": true,
+      "options": [
+        "int Go(int r) {\n    if (r == 0) return 1;\n    if (r < 0) return 0;\n    int ans = 0;\n    foreach (int x in c) ans += Go(r - x);\n    return ans;\n}",
+        "int Go(int i, int r) {\n    if (r == 0) return 1;\n    if (i == c.Length || r < 0) return 0;\n    return Go(i + 1, r - c[i]) + Go(i + 1, r);\n}",
+        "int Go(int i, int r) {\n    if (r == 0) return 1;\n    if (i == c.Length || r < 0) return 0;\n    return Go(i, r - c[i]) + Go(i + 1, r - c[i]);\n}",
+        "int Go(int i, int r) {\n    if (r == 0) return 1;\n    if (i == c.Length || r < 0) return 0;\n    return Go(i, r - c[i]) + Go(i + 1, r);\n}"
+      ],
+      "answer": 3,
+      "explanation": "To ignore order, fix an order: decide the coins by index, either using coin `i` again (stay on `i`) or leaving it for good (`i + 1` with the same remainder). Each combination of coins is then built in exactly one way. Looping over all coins at every level counts ordered sequences, so amount 3 from `[1, 2]` gives 3 instead of 2. Moving to `i + 1` after using a coin allows each coin only once. Subtracting the coin in both branches has no way to skip a coin and counts some combinations twice.",
+      "after": 6
+    },
+    {
+      "id": "backtracking-aggregation-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `Dfs(0, 5, steps)` return for `steps = [1, 3]`?",
+      "code": "int Dfs(int start, int n, int[] steps) {\n    if (start == n) return 1;\n    int ans = 0;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        ans += Dfs(start + len, n, steps);\n    }\n    return ans;\n}",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "answer": 2,
+      "explanation": "Work from the end, writing f(x) for `Dfs(x, 5, steps)`: f(5) = 1, f(4) = f(5) = 1, f(3) = f(4) = 1 (a 3-step would overshoot), f(2) = f(3) + f(5) = 2, f(1) = f(2) + f(4) = 3, f(0) = f(1) + f(3) = 4. The four sequences are 1+1+1+1+1, 3+1+1, 1+3+1 and 1+1+3. The answer 2 counts combinations and forgets that this recursion counts each **order** separately.",
+      "after": 2
+    },
+    {
+      "id": "backtracking-aggregation-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `Dfs(\"1210\", 0)` return?",
+      "code": "int Dfs(string s, int i) {\n    if (i == s.Length) return 1;\n    if (s[i] == '0') return 0;\n    int ans = Dfs(s, i + 1);\n    if (i + 1 < s.Length) {\n        int two = (s[i] - '0') * 10\n                + (s[i + 1] - '0');\n        if (two <= 26) ans += Dfs(s, i + 2);\n    }\n    return ans;\n}",
+      "options": [
+        "0",
+        "2",
+        "3",
+        "5"
+      ],
+      "answer": 1,
+      "explanation": "From the end, writing f(i) for the call at index i: f(4) = 1; f(3) = 0 because the piece would start with `0`; f(2) = f(3) + f(4) = 1 (only `10` works); f(1) = f(2) + f(3) = 1 (2 then 10; taking `21` leaves a lone 0); f(0) = f(1) + f(2) = 2. The decodings are `1 2 10` and `12 10`. The answer 5 is the count you get by ignoring the zero rule (every f(i) = f(i + 1) + f(i + 2)), and 0 assumes any zero kills the string, but `10` is a valid piece.",
+      "after": 8
+    },
+    {
+      "id": "backtracking-aggregation-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these set up the aggregate correctly in a DFS that returns a value? Select all that apply.",
+      "options": [
+        "Count: a finished solution returns 1, `ans` starts at 0, children are added",
+        "Count: a finished solution returns 0, because there is nothing left to choose or add",
+        "Any: a finished solution returns `true`, `ans` starts `false`, and the first `true` child can return at once",
+        "Min cost: `ans` starts at 0 so that the first `Math.Min` has a real value to compare with",
+        "Min cost: a finished solution returns 0, `ans` starts at an 'unreachable' sentinel such as `int.MaxValue`"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "`ans` starts at the identity of the combining operation: 0 for a sum, `false` for an OR, the largest value for a minimum. The base case is the value of one finished solution: 1 way, `true`, or cost 0. Returning 0 at the base of a count makes every total 0, and starting a minimum at 0 means no real cost can ever beat it. Only the any-search may stop early, because one success already decides the answer.",
+      "after": 3
+    },
+    {
+      "id": "backtracking-aggregation-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "For which of these is the position in the input (`start`) **alone** a complete memo key? Select all that apply.",
+      "options": [
+        "Word Break: can the suffix from `start` be split into words",
+        "Target Sum: ways to sign the numbers from `start` on so the total hits the target",
+        "Decode Ways: number of decodings of the suffix from `start`",
+        "Word Search: can the word from index `start` on be traced from the current cell",
+        "Palindrome min cuts: fewest palindromic pieces covering the suffix from `start`",
+        "K Equal Subsets: can the numbers from `start` on be placed into the buckets"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A memo key is complete when the result depends on nothing else. For Word Break, Decode Ways and palindrome cuts the suffix is an independent problem: how the prefix was cut does not matter. Target Sum also depends on the running sum, K Equal Subsets on the current bucket sums, and Word Search (the grid search in {{backtracking-basic}}) on the cell and on which cells the path has already used; memoising those on the position alone returns answers computed for a different situation. If the extra state is small (a sum), add it to the key; if it is a whole set of used items, memoising rarely helps.",
+      "after": 18
+    },
+    {
+      "id": "backtracking-aggregation-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A value-returning search must answer 'does **every** choice from here succeed?'. It folds each child in with `ans = ans && child`. Which statement about `ans` is right?",
+      "options": [
+        "It starts `false`, exactly as it does in an any-search",
+        "It starts `true`, and the first succeeding child ends the loop",
+        "It starts `true`, and only a failing child can change it",
+        "Its start does not matter: the first child overwrites it"
+      ],
+      "answer": 2,
+      "explanation": "`ans` must start at the value that leaves the combine step unchanged, so that the children alone decide the result. For `&&` that value is `true`: `true && child` is just `child`. Starting at `false` can never recover, because `false && child` is `false` whatever the child says, so the first child does not overwrite it. Stopping at the first success is the any-search shortcut; here one success proves nothing about the remaining children, and only a failure settles the answer early."
+    },
+    {
+      "id": "backtracking-aggregation-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A counting search passes the new position to its child as an argument, `start + len`, and has no shared `path`. Why does it need no undo line after the recursive call?",
+      "options": [
+        "The memo undoes the choice when it stores the call's result",
+        "The base case resets the position before it returns the count",
+        "A counting search never comes back to the same call a second time",
+        "Nothing shared was changed: the choice exists only in the child's argument"
+      ],
+      "answer": 3,
+      "explanation": "Undoing is needed only when a call changes something that other calls can see, such as a shared list. Here the choice is the value `start + len` handed to the child; the caller's own `start` is untouched, and the argument vanishes when the child returns. The memo stores results and plays no part in this, and the caller certainly continues its loop after each child returns."
+    },
+    {
+      "id": "backtracking-aggregation-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A staircase has 30 stairs and each move climbs 1 or 3. For which request is it enough for every call to return one value, with no list of solutions kept?",
+      "options": [
+        "Print every sequence of moves that lands exactly on stair 30",
+        "Return all the sequences that contain exactly two 3-moves",
+        "Is there any sequence of moves that lands exactly on stair 30?",
+        "Return the sequences ordered from the fewest moves to the most"
+      ],
+      "answer": 2,
+      "explanation": "A yes/no question needs only one value per call: can the climb be finished from here? The other three requests ask for the sequences themselves, so they have to be built and listed, and the number of sequences grows exponentially with the stairs. Whether to list or to aggregate is decided by what the question wants back, not by the shape of the search."
+    },
+    {
+      "id": "backtracking-aggregation-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "With `n = 6` and `steps = {1, 3}`, what does the call `Count(4, 6, steps)` return, and what does that number mean?",
+      "code": "int Count(int start, int n, int[] steps) {\n    if (start == n) return 1;\n    int ans = 0;\n    foreach (int len in steps) {\n        if (start + len > n) continue;\n        ans += Count(start + len, n, steps);\n    }\n    return ans;\n}",
+      "options": [
+        "1: from stair 4 the only way to finish is 1 + 1",
+        "3: stair 4 can be reached from stair 0 in three ways",
+        "6: every call returns the total for the whole staircase",
+        "2: one way is counted for each step size in `steps`"
+      ],
+      "answer": 0,
+      "explanation": "`Count(start)` answers for its own subtree: the number of ways to **finish from** `start`. From stair 4 a move of 3 overshoots, so the only route is 4, 5, 6 and the call returns 1. How many ways lead **to** stair 4 (three: 1+1+1+1, 1+3, 3+1) is a different question that this call knows nothing about. Only `Count(0)` gives the total, which is 6 here."
+    },
+    {
+      "id": "backtracking-aggregation-c05",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The un-memoised `Count` runs for `n = 4` with step sizes 1 and 2, starting from stair 0. How many separate times is the call for stair 3 made?",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "5"
+      ],
+      "answer": 2,
+      "explanation": "Stair 3 is called from stair 1 and from stair 2, and the call for stair 2 is itself made twice (from stair 0 and from stair 1): 1 + 2 = 3 calls. Each of them works out the same answer, because the result depends only on the number 3 and not on the route that led there. That repetition, growing at every level, is where the exponential cost comes from."
+    },
+    {
+      "id": "backtracking-aggregation-c06",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A count in which every call may use every coin returns 5 for the coins 1 and 2 and the amount 4. What does the version that passes a `start` index, so that a call cannot go back to earlier coins, return?",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "answer": 1,
+      "explanation": "Without a `start` index every order is counted separately: 1+1+1+1, 1+1+2, 1+2+1, 2+1+1 and 2+2 make 5. With it the coins of one solution can only be picked in index order, so each **combination** is counted once: 1+1+1+1, 1+1+2 and 2+2, which is 3. The index changes what is counted, not just the speed, and it has to be part of the memo key."
+    },
+    {
+      "id": "backtracking-aggregation-c07",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The bottom-up loop from this card runs with `n = 4` and `steps = {1, 3}`. What does `ways` hold at the end, from `ways[0]` to `ways[4]`?",
+      "code": "long[] ways = new long[n + 1];\nways[n] = 1;\nfor (int i = n - 1; i >= 0; i--) {\n    foreach (int len in steps) {\n        if (i + len <= n) {\n            ways[i] += ways[i + len];\n        }\n    }\n}",
+      "options": [
+        "4, 3, 2, 1, 1",
+        "1, 1, 1, 2, 3",
+        "3, 2, 2, 1, 1",
+        "3, 2, 1, 1, 1"
+      ],
+      "answer": 3,
+      "explanation": "`ways[4]` is the base case 1. Going left: `ways[3]` and `ways[2]` can only use the 1-move, so each copies its right neighbour, 1. `ways[1] = ways[2] + ways[4] = 2` and `ways[0] = ways[1] + ways[3] = 3`. `1, 1, 1, 2, 3` is the mirror image: it counts the ways to **arrive at** each stair from stair 0, but `ways[i]` means the ways to finish **from** `i`, so the answer sits at index 0."
+    },
+    {
+      "id": "backtracking-aggregation-c08",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The template's `CountWays(3, new[] { 2 })` returns 0: with only 2-moves, stair 3 cannot be reached. What does `memo` hold when it returns?",
+      "options": [
+        "[0, 0, 0]",
+        "[0, -1, 0]",
+        "[-1, -1, -1]",
+        "[0, -1, -1]"
+      ],
+      "answer": 1,
+      "explanation": "`Dfs(0)` calls `Dfs(2)`. From stair 2 a move of 2 overshoots, so the loop adds nothing and `memo[2] = 0` is stored; back in `Dfs(0)` the sum is 0 and `memo[0] = 0`. Stair 1 is never visited, so it keeps the marker -1. The zeros are real answers at dead ends, which is exactly why 0 could not serve as the 'not computed' marker."
+    },
+    {
+      "id": "backtracking-aggregation-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In the template `memo` is `new int[n]`. What happens if the memo lookup is moved above the base case, so that `memo[start]` is read before `start == n` is tested?",
+      "options": [
+        "The call with `start == n` reads `memo[n]`, which is outside the array, and throws",
+        "The call with `start == n` returns -1, the marker for 'not computed yet'",
+        "The call with `start == n` returns 0, since a new array is filled with zeros",
+        "Nothing changes: the lookup misses and the base case still returns 1"
+      ],
+      "answer": 0,
+      "explanation": "The memo has one slot per stair below the top, indexes 0 to n - 1. The base-case call has `start == n`, which is not a memo index, so reading `memo[n]` throws `IndexOutOfRangeException`. Testing the base case first means the lookup is only ever reached with `start < n`. The lookup cannot quietly miss, because an array read outside its bounds never returns a value."
+    },
+    {
+      "id": "backtracking-aggregation-c10",
+      "after": 14,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A `bool?[] memo` starts with every entry `null`. The search then stores `memo[4] = false`. What do `memo[4].HasValue` and `memo[5].HasValue` give, in that order?",
+      "options": [
+        "true, false",
+        "false, false",
+        "true, true",
+        "false, true"
+      ],
+      "answer": 0,
+      "explanation": "`HasValue` asks whether anything has been stored, not what was stored. A stored `false` is a real result (this state cannot be solved), so `memo[4].HasValue` is true, while the untouched `memo[5]` is still `null` and gives false. Treating `false` as 'nothing stored' is exactly the bug of a plain `bool[]` memo, where dead ends are explored again and again."
+    },
+    {
+      "id": "backtracking-aggregation-c11",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does the worked solution `CoinChange` return for the coins `[2, 5]` and the amount 6?",
+      "options": [
+        "-1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "From 6 the coin 2 leads to 4, then 2, then 0: three coins. The coin 5 leaves 1, which no coin can make, so that call returns the sentinel `int.MaxValue`; the guard skips it instead of adding 1. The minimum over the usable branches is 3. Answering -1 is what a largest-coin-first greedy rule gives: it takes the 5 and gets stuck, but the search tries every coin."
+    },
+    {
+      "id": "backtracking-aggregation-c12",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The worked solution `MinCut` runs on `s = \"aabb\"`. What does `Dfs(0, ...)` return, and what does `MinCut` return?",
+      "options": [
+        "`Dfs(0)` returns 2 and `MinCut` returns 2",
+        "`Dfs(0)` returns 1 and `MinCut` returns 0",
+        "`Dfs(0)` returns 3 and `MinCut` returns 2",
+        "`Dfs(0)` returns 2 and `MinCut` returns 1"
+      ],
+      "answer": 3,
+      "explanation": "`Dfs` counts **pieces**: the best split is `aa | bb`, two palindromic pieces, so `Dfs(0)` returns 2. The whole string is not a palindrome, so one piece is impossible. `MinCut` subtracts 1 at the top, because k pieces need k - 1 cuts: the answer is 1. Returning the piece count itself is the off-by-one this design invites."
+    }
+  ]
+}

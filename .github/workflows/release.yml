@@ -1,0 +1,77 @@
+name: Release the Windows app
+
+# Push a tag like v1.0 and this builds the Windows app, zips it and attaches it to a GitHub
+# release, so people can download it without installing anything first.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Test the core
+        run: dotnet test tests/AlgoReps.Core.Tests --nologo
+
+      # A folder, not a single-file bundle: WPF's mixed-mode DirectWriteForwarder.dll can't be
+      # loaded from a bundle (BadImageFormatException at startup on .NET 11).
+      - name: Build a self-contained app (no .NET install needed to run it)
+        run: >
+          dotnet publish src/AlgoReps.Windows -c Release -r win-x64 --self-contained true
+          -o ../publish --nologo
+
+      - name: Launch the built app and take screenshots (proves the published build runs)
+        shell: pwsh
+        run: |
+          $env:ALGOREPS_DATA = "$env:RUNNER_TEMP\algoreps-data"
+          $shots = "$env:GITHUB_WORKSPACE\screenshots"
+          Get-ChildItem ..\publish | Select-Object Name, Length | Format-Table -AutoSize
+          $out = "$env:RUNNER_TEMP\app-stdout.txt"; $err = "$env:RUNNER_TEMP\app-stderr.txt"
+          $p = Start-Process -FilePath ..\publish\AlgoReps.exe -ArgumentList "--screenshots", $shots -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "The app didn't finish in 3 minutes" }
+          "exit code: $($p.ExitCode)"
+          Get-Content $out, $err
+          if (-not (Test-Path "$shots\log.txt")) {
+            "--- Windows event log (.NET / Application Error) ---"
+            Get-WinEvent -LogName Application -MaxEvents 40 -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -match '\.NET|Application Error|Windows Error Reporting' } |
+              ForEach-Object { $_.Message }
+            throw "The app quit without writing $shots\log.txt"
+          }
+          Get-Content "$shots\log.txt"
+          if (-not (Select-String -Path "$shots\log.txt" -Pattern '^ok$' -Quiet)) { throw "Screenshots failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+
+      - name: Zip it
+        shell: pwsh
+        run: Compress-Archive -Path ..\publish\* -DestinationPath ..\AlgoInterviewWorkout-windows-x64.zip
+
+      - name: Attach it to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" AlgoInterviewWorkout-windows-x64.zip --title "Algo Interview Workout ${{ github.ref_name }}" --generate-notes
+        working-directory: ${{ github.workspace }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlgoInterviewWorkout-windows-x64
+          path: AlgoInterviewWorkout-windows-x64.zip

@@ -1,0 +1,1192 @@
+{
+  "id": "caches",
+  "title": "Caches: LRU, LFU and TTL",
+  "tagline": "A bounded key-value store that chooses what to forget: LRU in O(1) from a dictionary plus a doubly linked list, then TTL, LFU and thread safety.",
+  "lesson": {
+    "idea": "A **cache** keeps the answers to slow questions (a database read, a call to another service, a long calculation) in memory, so that asking again is instant. Memory is limited, so a cache has a **capacity**, and when it is full it must **evict**: throw one entry out to make room. The rule that picks the victim is the **eviction policy**.\n\nThe policy interviewers ask for is **LRU**, least recently used: evict the entry that has gone longest without being read or written, on the bet that what was used recently will be used again soon. The challenge is doing it in O(1) per operation, and the answer is two structures working together. A `Dictionary` finds an entry by key in O(1). A **doubly linked list** (a chain of nodes in which each one points at its neighbour on both sides, see {{linked-list}}) keeps the entries in order of last use, and can move one to the front or drop the last one in O(1). The dictionary's values are the list's nodes, and that is what joins the two.\n\nCandidates report the same follow-ups again and again: add a **TTL** (each entry expires a fixed time after it is written), make it **thread-safe**, that is, correct when several parts of a program call it at the same moment (one lock, because even a read reorders the list; see {{concurrency}}), switch to **LFU** (evict the least often used entry instead), and explain how you would find out why a cache misses too much. This topic covers each of them.",
+    "deepDive": [
+      {
+        "title": "What a cache is and why it exists",
+        "blocks": [
+          {
+            "text": "Some answers are slow to get: a database query, a call to another service, a file read, a long calculation. A **cache** is a small, fast store, usually in memory, that keeps answers it has already fetched, so the next request for the same thing is served at once. In code it is a lookup from a **key** (what was asked) to a **value** (the answer): at heart, a `Dictionary`."
+          },
+          {
+            "code": "string GetUser(int id) {\n    if (cache.TryGetValue(id, out string u)) {\n        return u;               // fast path\n    }\n    u = LoadFromDatabase(id);   // slow path\n    cache[id] = u;\n    return u;\n}"
+          },
+          {
+            "text": "A bare dictionary has two problems. It grows for ever, and memory is limited, so a real cache has a **capacity** and must throw something out when it is full. And its copy can go out of date when the real data changes. Most of this topic is about the first problem: which entry do you throw out? You want the one least likely to be asked for again, nobody can see the future, so every policy is a guess based on past use.\n\nCandidates report \"implement an LRU cache\" as one of the most frequently asked coding questions in big-tech loops, usually followed by \"add a TTL\", \"make it thread-safe\", \"what if you wanted LFU\" and \"how would you find out why it misses so much\". It is popular because it is small enough for half an hour and still needs two data structures working together, careful pointer work and design judgement."
+          }
+        ]
+      },
+      {
+        "title": "The words you need",
+        "blocks": [
+          {
+            "bullets": [
+              "**Hit**: the key was in the cache. **Miss**: it was not, so the slow source had to be asked.",
+              "**Hit rate**: hits divided by all lookups. 70 hits and 30 misses is a 70% hit rate.",
+              "**Capacity**: the most entries the cache may hold.",
+              "**Eviction**: removing an entry to make room. The **eviction policy** is the rule that picks which one.",
+              "**LRU** (least recently used): evict the entry unused for the longest time. **LFU** (least frequently used): evict the entry used the fewest times.",
+              "**TTL** (time to live): how long an entry stays valid after it is written. **Expiry**: an entry's TTL running out.",
+              "**Stale**: the cached copy no longer matches the real data.",
+              "**Invalidation**: removing or replacing a cached entry because the real data changed.",
+              "**Memoisation**: caching the results of a function, keyed by its arguments. Top-down dynamic programming, where a recursive function remembers each answer so that it is worked out only once ({{dp-1d}}), is exactly this."
+            ]
+          },
+          {
+            "text": "Two words describe who keeps the cache and the real data in step. **Cache-aside**: your code talks to both, as in `GetUser` above. It reads the cache first, loads from the source on a miss and stores the result; when it changes data it writes to the source and removes the cached entry. **Write-through**: every write goes to the cache, and the cache itself writes it on to the source straight away. Reads then always find current data, at the price of every write paying for two."
+          }
+        ]
+      },
+      {
+        "title": "LRU: why it takes two structures",
+        "blocks": [
+          {
+            "text": "LRU bets that what was used recently will be used again soon. A **use** is a `Get` that finds the key, or any `Put`. When the cache is full and a new key arrives, the entry whose last use is furthest in the past goes. The interview requirement is that `Get` and `Put` both run in O(1).\n\nLook at what each half of the job needs. Finding a key fast is a `Dictionary`: O(1). But a dictionary has no idea in what order its entries were used. Keeping entries in order of use means moving one to the \"newest\" end on every use and removing one from the \"oldest\" end on eviction. In an array or `List<T>`, moving an item from the middle to the front shifts everything in between: O(n). In a **doubly linked list**, a chain of nodes in which each node holds a reference to the one before it and the one after it ({{linked-list}}), it is a few reference assignments, O(1), provided you already hold the node.\n\n\"Provided you already hold the node\" is where the two join: the dictionary maps each key to its **node** in the list, not to the value."
+          },
+          {
+            "figure": "map: key -> node\n\n 7 ---------------------.\n 4 -------------.       |\n 9 -----.       |       |\n        v       v       v\n H <-> [9] <-> [4] <-> [7] <-> T\n      newest          oldest"
+          },
+          {
+            "text": "Why doubly linked: unlinking a node needs the node before it, and only a `prev` reference gives you that without a walk. Why each node stores its **key** as well as its value: eviction starts from the oldest node and must also delete that key from the dictionary.\n\nThe sentence to say: \"A dictionary gives me O(1) lookup, a doubly linked list gives me O(1) reordering, and the dictionary stores the list's nodes, so I never have to search the list.\""
+          }
+        ]
+      },
+      {
+        "title": "Get and put, drawn",
+        "blocks": [
+          {
+            "text": "A cache of capacity 3 holding keys 9, 4 and 7, newest first. H and T are the two ends of the list."
+          },
+          {
+            "figure": "start        H  9  4  7  T\n\nGet(7)       hit: unlink 7, add at front\n             H  7  9  4  T\n\nPut(5, ..)   new key, cache full:\n             evict the node before T (4)\n             and drop key 4 from the map\n             H  5  7  9  T\n\nPut(9, ..)   existing key: new value,\n             move to front, no eviction\n             H  9  5  7  T\n\nGet(4)       miss: return -1, no change"
+          },
+          {
+            "text": "Four cases cover everything. `Get` on a missing key changes nothing. `Get` on a present key moves it to the front. `Put` on a present key replaces the value and moves it to the front. `Put` on a new key evicts the oldest first if the cache is full, then adds at the front. Notice that even `Get` changes the list. That fact comes back when two threads share the cache."
+          }
+        ]
+      },
+      {
+        "title": "Writing it by hand: sentinels",
+        "blocks": [
+          {
+            "text": "`H` and `T` above are **sentinels**: two empty nodes, `head` and `tail`, that are always in the list and never hold data (the dummy head from {{linked-list}}, at both ends). With them every real node always has a non-null `prev` and `next`, so the two list operations need no `if` at all. Without them each has four cases: empty list, only node, first node, last node."
+          },
+          {
+            "code": "class Node {\n    public int key, val;\n    public Node prev, next;\n}\n\nvoid Unlink(Node n) {\n    n.prev.next = n.next;\n    n.next.prev = n.prev;\n}\n\nvoid AddFront(Node n) {\n    n.next = head.next;\n    n.prev = head;\n    head.next.prev = n;\n    head.next = n;\n}"
+          },
+          {
+            "text": "`Unlink` makes the two neighbours point at each other. `AddFront` puts `n` between `head` and the old first node:"
+          },
+          {
+            "figure": "before    H <-> [9] <-> ...\n\n1  n.next = head.next     n  -> [9]\n2  n.prev = head          H <-  n\n3  head.next.prev = n     n <-  [9]\n4  head.next = n          H  -> n\n\nafter     H <-> [n] <-> [9] <-> ..."
+          },
+          {
+            "text": "`head.next` is assigned **last**, because lines 1 and 3 still need the old first node, and `head.next` is the only reference to it.\n\nThe cache is then short. `Get`: look the key up; on a miss return -1; on a hit `Unlink`, `AddFront`, return the value. `Put`: if the key exists, `Unlink` its node; otherwise, if the cache is full, take `tail.prev`, `Unlink` it and remove its key from the dictionary, then create a node and register it; either way set the value and `AddFront`. The complete class is the lesson's template.\n\nTwo things to say while writing it. The class assumes a capacity of at least 1, so ask. And returning -1 for a miss comes from the classic statement of the question; a real cache would be generic and offer `bool TryGet(key, out value)`."
+          }
+        ]
+      },
+      {
+        "title": "A full trace",
+        "blocks": [
+          {
+            "text": "Capacity 3. The list is shown newest first."
+          },
+          {
+            "figure": "call        returns  list      evicted\nPut(1, 10)           1\nPut(2, 20)           2 1\nPut(3, 30)           3 2 1\nGet(1)      10       1 3 2\nPut(4, 40)           4 1 3     2\nGet(2)      -1       4 1 3\nPut(3, 33)           3 4 1\nPut(5, 50)           5 3 4     1\nGet(1)      -1       5 3 4\nGet(4)      40       4 5 3"
+          },
+          {
+            "text": "`Get(1)` saved key 1 from the first eviction: it moved to the front, so key 2 was the oldest when key 4 arrived. `Put(3, 33)` hit an existing key, so nothing was evicted even though the cache was full. That use of key 3 left key 1 at the back, and key 5 pushed it out."
+          }
+        ]
+      },
+      {
+        "title": "The shorter version with LinkedList<T>",
+        "blocks": [
+          {
+            "text": ".NET's `LinkedList<T>` is already a doubly linked list with O(1) `AddFirst`, `RemoveLast` and `Remove(node)`, so it can replace the hand-written nodes. Each list entry is a (key, value) tuple, and the dictionary stores the `LinkedListNode`."
+          },
+          {
+            "code": "class LRUCache {\n    int cap;\n    LinkedList<(int key, int val)> order = new();\n    Dictionary<int,\n        LinkedListNode<(int key, int val)>> map\n        = new();\n    public LRUCache(int cap) { this.cap = cap; }\n\n    public int Get(int key) {\n        if (!map.TryGetValue(key, out var n)) {\n            return -1;\n        }\n        order.Remove(n);\n        order.AddFirst(n);\n        return n.Value.val;\n    }\n    public void Put(int key, int val) {\n        if (map.TryGetValue(key, out var n)) {\n            order.Remove(n);\n        } else if (map.Count == cap) {\n            map.Remove(order.Last.Value.key);\n            order.RemoveLast();\n        }\n        map[key] = order.AddFirst((key, val));\n    }\n}"
+          },
+          {
+            "text": "`order.Remove(n)` takes a node and is O(1); the overload that takes a value searches the list and is O(n). `AddFirst(n)` re-inserts that same node, and `AddFirst((key, val))` creates a node and returns it. In `Put` the `else if` matters: nothing is evicted when the key already exists.\n\n`Put` swaps in a fresh node instead of editing the old one, for a C# reason: a tuple is a value type (reading or assigning it copies the whole value, see {{memory-model}}), so `n.Value` hands back a copy and `n.Value.val = val` does not compile. You would have to assign a whole tuple: `n.Value = (key, val)`.\n\nWhich version to write? Ask: \"I can use `LinkedList<T>`, or write the list myself; which would you like to see?\" Candidates report that interviewers often want the list by hand, which is why that is the template. Worked problem 4 of {{csharp-collections}} shows one more arrangement, a list of keys with two dictionaries."
+          }
+        ]
+      },
+      {
+        "title": "LFU: least frequently used",
+        "blocks": [
+          {
+            "text": "LFU keeps a **use count** per key and evicts the key with the smallest count. Among keys tied on the smallest count it evicts the least recently used one. It suits workloads where a few keys stay popular for a long time.\n\nThe O(1) design groups keys into **buckets** by count. Each bucket is a linked list of the keys with that count, most recently used first, so each bucket is a small LRU list. Three pieces of state:"
+          },
+          {
+            "bullets": [
+              "`items`: key to value, count and the key's node in its bucket",
+              "`buckets`: count to the list of keys with that count",
+              "`minFreq`: the smallest count that any key currently has"
+            ]
+          },
+          {
+            "text": "A use moves the key out of bucket `count` and to the front of bucket `count + 1`. An eviction removes the **last** key of bucket `minFreq`. `minFreq` never needs a search: a new key always has count 1, so adding one sets `minFreq = 1`; and if a use empties bucket `minFreq`, the key that just left it now has count `minFreq + 1`, so that is the new minimum."
+          },
+          {
+            "figure": "capacity 3; bucket = count:[keys]\n\ncall    buckets            minFreq\nPut(1)  1:[1]              1\nPut(2)  1:[2 1]            1\nPut(3)  1:[3 2 1]          1\nGet(1)  1:[3 2] 2:[1]      1\nGet(1)  1:[3 2] 3:[1]      1\nGet(2)  1:[3] 2:[2] 3:[1]  1\nPut(4)  1:[4] 2:[2] 3:[1]  1\n        evicts 3, alone in bucket 1\nGet(4)  2:[4 2] 3:[1]      2\n        bucket 1 is empty: minFreq 2\nPut(5)  1:[5] 2:[4] 3:[1]  1\n        tie in bucket 2: evicts 2,\n        its least recently used key"
+          },
+          {
+            "text": "The weak spot of LFU shows if you go on: `Put(6)` would evict key 5, the newest entry, because new keys start at count 1. Meanwhile a key that was popular last week keeps its large count and is never evicted. Real LFU caches let counts fade over time. Worked problem 4 has the code."
+          }
+        ]
+      },
+      {
+        "title": "TTL: entries that expire",
+        "blocks": [
+          {
+            "text": "A **TTL** bounds how stale an entry can be: each entry is valid for a fixed time after it is written. Store the moment it stops being valid, `expires = now + ttl`, next to the value. The convention in this topic: an entry is valid while `now < expires` and expired once `now >= expires`.\n\nDo not read the system clock inside the class. Pass the clock in as a function, so a test can move time by changing a variable instead of sleeping:"
+          },
+          {
+            "code": "class TtlCache {\n    Dictionary<string, (string val, long expires)>\n        map = new();\n    long ttl;\n    Func<long> now;\n\n    public TtlCache(long ttl, Func<long> now) {\n        this.ttl = ttl;\n        this.now = now;\n    }\n    public void Put(string key, string val) {\n        map[key] = (val, now() + ttl);\n    }\n    public string Get(string key) {\n        if (!map.TryGetValue(key, out var e)) {\n            return null;\n        }\n        if (now() >= e.expires) {\n            map.Remove(key);\n            return null;\n        }\n        return e.val;\n    }\n}"
+          },
+          {
+            "code": "long clock = 0;\nvar c = new TtlCache(10, () => clock);\nc.Put(\"a\", \"x\");            // expires at 10\nclock = 9;\nstring s1 = c.Get(\"a\");     // \"x\"\nclock = 10;\nstring s2 = c.Get(\"a\");     // null: expired"
+          },
+          {
+            "text": "The lambda `() => clock` is an inline function. It reads the variable `clock` each time it is called, so the test controls time. Production code passes `() => Environment.TickCount64`, a millisecond counter that never jumps backwards (.NET 8 also has a `TimeProvider` class for this).\n\n`Get` above does **lazy expiry**: an expired entry is removed only when someone asks for it. That is cheap, but an entry nobody reads again stays in memory and keeps occupying a slot. The other half is a **cleanup pass** that walks the entries from time to time and removes the expired ones. Real caches usually do both.\n\nIn the hand-written LRU a TTL is three changes: the node gains `public long expires;`, `Put` sets `n.expires = now() + ttl` before `AddFront`, and `Get`, after finding the node, first checks `now() >= n.expires` and if so unlinks it, removes the key and returns -1. Worked problem 2 is the full class on `LinkedList<T>`.\n\nA cleanup pass over a `LinkedList<T>` must save the neighbour before removing a node, because `Remove` clears the removed node's `Previous` and `Next`:"
+          },
+          {
+            "code": "var n = order.Last;\nwhile (n != null) {\n    var before = n.Previous;\n    if (now() >= n.Value.expires) {\n        order.Remove(n);\n        map.Remove(n.Value.key);\n    }\n    n = before;\n}"
+          }
+        ]
+      },
+      {
+        "title": "Making it thread-safe",
+        "blocks": [
+          {
+            "text": "A **thread** is one independent path of execution, and a server runs many at once. If two threads call into the same cache at the same moment, their steps can interleave in any order. `AddFront` is four assignments; another thread running `Unlink` between the second and the third leaves nodes pointing at the wrong neighbours, and the list is corrupt from then on. `Dictionary` is not safe for simultaneous writes either.\n\nThe trap is thinking only `Put` writes. **`Get` writes too**: it moves the node to the front. So every operation changes shared state, and the fix is one **lock** that both methods take, so only one thread at a time is inside the cache:"
+          },
+          {
+            "code": "class SafeCache {\n    readonly object gate = new object();\n    LRUCache inner = new LRUCache(1000);\n\n    public int Get(int key) {\n        lock (gate) { return inner.Get(key); }\n    }\n    public void Put(int key, int val) {\n        lock (gate) { inner.Put(key, val); }\n    }\n}"
+          },
+          {
+            "bullets": [
+              "A **reader-writer lock** (`ReaderWriterLockSlim`) lets many readers in together while writers go alone. It does not help here, because an LRU `Get` is a writer: there are no pure readers to let in together.",
+              "A `ConcurrentDictionary`, the library's thread-safe dictionary, does not help by itself either. The dictionary and the list must change together as one step, and two structures that are each safe are not safe as a pair.",
+              "If the single lock becomes a bottleneck, split the cache into several smaller caches, each with its own lock, and pick one by a hash of the key, the number a dictionary computes from a key ({{hash-tables}}). This is called **sharding** or **lock striping**. Recency is then tracked per shard."
+            ]
+          },
+          {
+            "text": "The sentence to say: \"Even `Get` mutates the list, so I'd take one lock around both operations; a reader-writer lock buys nothing because there are no read-only operations.\" {{concurrency}} covers threads and locks in depth."
+          }
+        ]
+      },
+      {
+        "title": "More misses than hits: size or policy?",
+        "blocks": [
+          {
+            "text": "Candidates report this follow-up: the cache misses more than it hits; is it too small, or is the eviction policy wrong? Do not guess. Say what you would measure.\n\nFirst sort the misses by cause. A key never requested before is a **cold miss**, and no cache of any size or policy could have served it. A key that was cached and has **expired** is a TTL question. A key that was cached and was **evicted** is the interesting kind. To count those, remember the keys (not the values) of recently evicted entries; a miss on one of them would have been a hit in a bigger or smarter cache.\n\nThen record the sequence of requested keys and replay it offline against other capacities and policies. Only keys are needed, so this is cheap."
+          },
+          {
+            "figure": "one recorded workload, LRU replay\n\ncapacity   hit rate\n100        30%\n200        59%\n400        95%\n800        95%"
+          },
+          {
+            "text": "The hit rate climbs with capacity and then goes flat. That is a **size** problem: the **working set**, the keys in regular use (300 here), did not fit until the capacity passed it. The last 5% are one-off keys, cold misses, and no capacity fixes those."
+          },
+          {
+            "figure": "a loop over 101 keys, capacity 100\n\npolicy     hit rate\nLRU        0%\nFIFO       0%\nrandom     97%"
+          },
+          {
+            "text": "Here the access pattern defeats the **policy**: the key LRU has just evicted is always the next one requested. FIFO (first in, first out) evicts whichever entry was added longest ago, and loses in the same way. Other patterns that defeat a policy: a one-off scan over every key flushes LRU's hot entries, and a change in which keys are popular leaves LFU clinging to old counts.\n\nThe sentence to say: \"I'd split the misses into cold, expired and evicted, then replay the recorded keys at other capacities and with other policies. If more capacity fixes it, it was size. If another policy at the same capacity fixes it, it was the policy.\""
+          }
+        ]
+      },
+      {
+        "title": "Other policies, and the costs",
+        "blocks": [
+          {
+            "bullets": [
+              "**FIFO** (first in, first out): evict the entry that was **added** longest ago, however often it is used. A queue plus a dictionary. `Get` does not reorder anything.",
+              "**Random**: evict any entry. No bookkeeping at all, and on many workloads its hit rate is not far behind LRU.",
+              "**LRU**: the usual default. Good when recent use predicts the next use.",
+              "**LFU**: good when popularity is stable. Slow to forget, and hard on new keys."
+            ]
+          },
+          {
+            "figure": "design                get       put\nLRU, dict + list      O(1)      O(1)\nLRU, List<T> order    O(n)      O(n)\nLRU, singly linked    O(n)      O(n)\nLFU, count buckets    O(1)      O(1)\nLFU, min-heap         O(log n)  O(log n)\nTTL check on access   O(1)      O(1)\ncleanup pass          O(n) per pass"
+          },
+          {
+            "text": "The min-heap row is LFU with its keys kept in a heap ordered by count, a structure that hands back its smallest item and pays O(log n) for every change ({{heap}}). Every design stores O(capacity) entries. The O(1) rows share one idea: a dictionary takes you straight to the node, and a doubly linked list lets you move or remove that node without touching any other."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The same expensive lookup or calculation is requested again and again, and a slightly old answer is acceptable or the data never changes.",
+      "Memory is bounded, so entries must be evicted: LRU is the default, on the assumption that recent use predicts the next use.",
+      "A few keys stay popular for a long time and bursts of one-off keys must not push them out: LFU.",
+      "Data goes stale after a known time (prices, login tokens, lookups from another service): give each entry a TTL.",
+      "The task reads 'design a structure with O(1) get and put' plus an ordering rule: a dictionary for the lookup combined with a linked list, or buckets of lists, for the order.",
+      "A pure function (the same arguments always give the same result) is called repeatedly with the same arguments: memoisation, a cache that never evicts."
+    ],
+    "notWhen": [
+      "If nearly every key is requested only once, do not cache, because every lookup misses and the cache adds only memory and work.",
+      "If the set of possible keys is small and bounded, use a plain `Dictionary` or array because nothing ever needs evicting (memoisation; see {{dp-1d}}).",
+      "If a stale answer is never acceptable (an account balance during a transfer), read the real data because a cache trades freshness for speed.",
+      "If you need entries in key order or the nearest key, use `SortedDictionary` or binary search on a sorted list ({{binary-search}}) because a cache orders by use, not by key."
+    ],
+    "template": "class LRUCache {\n    class Node {\n        public int key, val;\n        public Node prev, next;\n    }\n    int cap;\n    Dictionary<int, Node> map = new();\n    Node head = new Node(), tail = new Node();\n\n    public LRUCache(int capacity) {\n        cap = capacity;\n        head.next = tail;\n        tail.prev = head;\n    }\n    void Unlink(Node n) {\n        n.prev.next = n.next;\n        n.next.prev = n.prev;\n    }\n    void AddFront(Node n) {\n        n.next = head.next;\n        n.prev = head;\n        head.next.prev = n;\n        head.next = n;\n    }\n    public int Get(int key) {\n        if (!map.TryGetValue(key, out Node n)) {\n            return -1;\n        }\n        Unlink(n);\n        AddFront(n);\n        return n.val;\n    }\n    public void Put(int key, int val) {\n        if (map.TryGetValue(key, out Node n)) {\n            Unlink(n);\n        } else {\n            if (map.Count == cap) {\n                Node lru = tail.prev;\n                Unlink(lru);\n                map.Remove(lru.key);\n            }\n            n = new Node { key = key };\n            map[key] = n;\n        }\n        n.val = val;\n        AddFront(n);\n    }\n}",
+    "templateNotes": [
+      "`head` and `tail` are sentinels: empty nodes that are always in the list. Every real node therefore has a non-null `prev` and `next`, and `Unlink` and `AddFront` need no `if`.",
+      "The most recently used node is `head.next`; the least recently used is `tail.prev`. An empty cache is `head.next == tail`.",
+      "`Unlink` makes the two neighbours point at each other. `AddFront` assigns `head.next` **last**, because its first and third lines still read the old `head.next`.",
+      "`Get`: a miss returns -1. A hit is unlink, add at the front, return the value. A read changes the order.",
+      "`Put`: an existing key is unlinked so that it can go back in at the front. A new key first evicts `tail.prev` if the cache is full, then gets a node and a dictionary entry. Both paths end with the same two lines.",
+      "The node stores its `key` so that eviction, which starts from the node at the tail, knows which dictionary entry to remove.",
+      "The class assumes capacity >= 1, so ask. With capacity 0, `tail.prev` would be the `head` sentinel."
+    ],
+    "walkthrough": "Capacity 2. The list is written newest first; it sits between the sentinels `head` and `tail`.\n\n`Put(5, 50)`: key 5 is new and the cache is not full. A node is created and registered in `map`, and `AddFront` puts it between `head` and `tail`.\n`Put(8, 80)`: new again. List: 8, 5.\n`Get(5)`: found. `Unlink` joins 8 to `tail`, then `AddFront` puts 5 right after `head`. List: 5, 8. Returns 50.\n`Put(3, 30)`: new, and `map.Count == cap`. `tail.prev` is the node for 8: it is unlinked and key 8 is removed from `map`. List: 3, 5.\n`Get(8)`: not in `map`. Returns -1 and nothing moves.\n`Put(5, 55)`: key 5 exists, so its node is unlinked, given the value 55 and added at the front. Nothing is evicted. List: 5, 3.\n`Put(9, 90)`: new, and the cache is full. `tail.prev` is 3, which is evicted. List: 9, 5.\n`Get(3)`: returns -1.",
+    "walkthroughTrace": "capacity 2\n\ncall        returns  list  evicted\nPut(5, 50)           5\nPut(8, 80)           8 5\nGet(5)      50       5 8\nPut(3, 30)           3 5   8\nGet(8)      -1       3 5\nPut(5, 55)           5 3\nPut(9, 90)           9 5   3\nGet(3)      -1       9 5",
+    "time": "O(1) per operation",
+    "space": "O(capacity)",
+    "complexityWhy": "A dictionary lookup, insert or removal is O(1) on average. `Unlink` and `AddFront` are a fixed number of assignments, and the node to act on is always already in hand: it comes from the dictionary, or it is `tail.prev`. Nothing ever walks the list, so `Get` and `Put` are O(1). The cache holds at most capacity nodes and dictionary entries, plus the two sentinels. Replace the linked list with a `List<T>` and every use costs O(n) for the shift; drop the dictionary and every lookup costs O(n) for the walk.",
+    "pitfalls": [
+      "Forgetting that `Get` is a use. If it does not move the node to the front, the cache evicts in insertion order (FIFO), not LRU.",
+      "Evicting from the list but not from the dictionary, or removing the wrong key. The dictionary then keeps a node that is no longer in the list, and its count never drops.",
+      "Evicting when the key already exists. Updating a key adds no entry, so nothing should be removed.",
+      "Assigning `head.next = n` too early in `AddFront`, which loses the old first node before its `prev` has been fixed.",
+      "Storing only the value in the node. Eviction then cannot tell which key to remove from the dictionary.",
+      "Locking only `Put`. `Get` rewires the list too, so two threads calling `Get` at once can corrupt it."
+    ],
+    "csharpTips": [
+      "`map.TryGetValue(key, out Node n)` does one lookup and declares `n` for the rest of the method; `ContainsKey` followed by `map[key]` looks the key up twice.",
+      "`LinkedList<T>` gives the short version: `AddFirst(value)` returns the `LinkedListNode<T>` to store in the dictionary, and `Remove(node)`, `AddFirst(node)` and `RemoveLast()` are O(1). `Remove(value)` is O(n).",
+      "A tuple held in a node comes back as a copy: `n.Value.val = 5` does not compile. Assign a whole tuple, `n.Value = (key, val)`, or store a class.",
+      "Pass time in as a `Func<long>` so that a test can move the clock; in production pass `() => Environment.TickCount64`, a millisecond counter that never jumps backwards.",
+      "`lock (gate) { ... }` on a private `readonly object` lets one thread at a time into the block. `Get` and `Put` must lock the **same** object."
+    ]
+  },
+  "problems": [
+    {
+      "id": "caches-p1",
+      "title": "Hit counter for the last 5 minutes",
+      "difficulty": "Easy",
+      "prompt": "Design a counter for the hits a page received in the last 5 minutes. `Hit(now)` records one hit at time `now`, in seconds. `GetHits(now)` returns how many recorded hits have a timestamp `t` with `now - 300 < t <= now`. Calls arrive with timestamps that never decrease. Example: after hits at 1, 2 and 2, `GetHits(300)` is 3, `GetHits(301)` is 2 (the hit at 1 has aged out) and `GetHits(302)` is 0.",
+      "insight": "**Key insight:** Timestamps never decrease, so the queue `times` is already sorted oldest first and every expired hit sits at the front. `Trim` dequeues while the front is `<= now - 300` and stops at the first live hit, because nothing behind a live entry can be older than it. Whatever remains in the queue is the count.\n\nA hit is an entry with a time to live of 300 seconds, so this is expiry in its smallest form. Timestamps arrive in order, so a `Queue<int>` holds them oldest first and the expired ones are always at the front: dequeue until the front is inside the window, then stop. Nothing behind a live entry can be expired. A cache whose entries all share one TTL can run its cleanup pass the same way.\n\n`Trim` runs in both methods, so the queue never holds more than one window of hits. The boundary is `<=`: at time 301 a hit stamped 1 is exactly 300 seconds old and no longer counts.\n\nExpect the follow-up: with millions of hits per second, storing every timestamp is too much. Keep 300 buckets, one per second, each with that second's timestamp and a count, and memory is fixed. The trace shows the queue after each call.",
+      "trace": "call          queue    returns\nHit(1)        1\nHit(2)        1 2\nHit(2)        1 2 2\nGetHits(300)  1 2 2    3\nGetHits(301)  2 2      2\nGetHits(302)  (empty)  0",
+      "code": "class HitCounter {\n    Queue<int> times = new();\n\n    void Trim(int now) {\n        while (times.Count > 0\n               && times.Peek() <= now - 300) {\n            times.Dequeue();\n        }\n    }\n    public void Hit(int now) {\n        Trim(now);\n        times.Enqueue(now);\n    }\n    public int GetHits(int now) {\n        Trim(now);\n        return times.Count;\n    }\n}",
+      "time": "O(1) amortised",
+      "space": "O(hits in one window)",
+      "complexityWhy": "Each timestamp is enqueued once and dequeued at most once, so over any run of calls the total work is proportional to the number of hits: O(1) amortised per call, although a single call may dequeue many. The queue only ever holds hits from the last 300 seconds, so the space is the number of hits in one window. The bucket version uses a fixed 300 slots however busy the page is."
+    },
+    {
+      "id": "caches-p2",
+      "title": "LRU cache with a TTL",
+      "difficulty": "Medium",
+      "prompt": "Extend an LRU cache so that every entry expires a fixed time after it was last written. The constructor takes the capacity (at least 1), the time to live `ttl` and a clock function `now`. `Put` stores the value with `expires = now() + ttl`. `Get` returns -1 for a missing **or expired** key and removes an expired entry it finds. A successful `Get` counts as a use for LRU but does not extend the expiry. When a new key arrives at a full cache, evict the least recently used entry.",
+      "insight": "**Key insight:** Store the deadline, not the write time: each `Entry` carries `expires = now() + ttl`, so validity is one comparison, `now() < expires`. Expiry is lazy, checked in `Get` only when the key is asked for, and the node is unlinked first either way: an expired node leaves, a live one moves to the front. No timer or sweep is needed.\n\nTake the `LinkedList<T>` form of LRU and store an `Entry` object in each node, holding the moment the entry stops being valid. An entry is live while `now() < expires`.\n\n`Get` unlinks the node first in both cases: an expired entry has to leave the list, and a live one is about to be re-added at the front. This is lazy expiry: the check happens only when the key is asked for. `Put` always creates a fresh entry, so writing a key restarts its clock (absolute expiry). Sliding expiry, where each read also pushes `expires` out, would be one more line in `Get`.\n\nSay the trade-off out loud: eviction still takes the least recently used entry, even when another entry has already expired and is only waiting to be noticed. A periodic cleanup pass removes those. With per-entry TTLs you would keep a min-heap on `expires` (a structure that always hands back its smallest value, see {{heap}}) to find them quickly.\n\nTrace: capacity 2, ttl 10. Each row shows the clock, the call, and the list newest first with each key's expiry time in brackets.",
+      "trace": "capacity 2, ttl 10\n\ntime  call       returns  list\n0     Put(1,10)           1(10)\n4     Put(2,20)           2(14) 1(10)\n6     Get(1)     10       1(10) 2(14)\n10    Get(1)     -1       2(14)\n12    Put(3,30)           3(22) 2(14)\n13    Get(2)     20       2(14) 3(22)\n14    Get(2)     -1       3(22)",
+      "code": "class TtlLruCache {\n    class Entry {\n        public int key, val;\n        public long expires;\n    }\n    int cap;\n    long ttl;\n    Func<long> now;\n    LinkedList<Entry> order = new();\n    Dictionary<int, LinkedListNode<Entry>> map\n        = new();\n    public TtlLruCache(int cap, long ttl,\n                       Func<long> now) {\n        (this.cap, this.ttl, this.now)\n            = (cap, ttl, now);\n    }\n    public int Get(int key) {\n        if (!map.TryGetValue(key, out var n)) {\n            return -1;\n        }\n        order.Remove(n);\n        if (now() >= n.Value.expires) {\n            map.Remove(key);\n            return -1;\n        }\n        order.AddFirst(n);\n        return n.Value.val;\n    }\n    public void Put(int key, int val) {\n        if (map.TryGetValue(key, out var n)) {\n            order.Remove(n);\n        } else if (map.Count == cap) {\n            map.Remove(order.Last.Value.key);\n            order.RemoveLast();\n        }\n        var e = new Entry { key = key, val = val,\n            expires = now() + ttl };\n        map[key] = order.AddFirst(e);\n    }\n}",
+      "time": "O(1) per operation",
+      "space": "O(capacity)",
+      "complexityWhy": "Every step is a dictionary operation or a `LinkedList` operation on a node already in hand (`Remove(node)`, `AddFirst`, `RemoveLast`), each O(1), plus one call to the clock. The cache holds at most capacity entries. Expired entries that nobody asks for again still occupy slots until they are evicted or a cleanup pass, O(n) per pass, removes them."
+    },
+    {
+      "id": "caches-p3",
+      "title": "Time-based key-value store",
+      "difficulty": "Medium",
+      "prompt": "Design a store that remembers every value a key has had. `Set(key, val, t)` records that `key` took the value `val` at time `t`; for each key the calls arrive with strictly increasing `t`. `Get(key, t)` returns the value the key had at time `t`: the one with the largest timestamp that is <= `t`, or the empty string if there is none. Example: after `Set(\"cfg\", \"red\", 2)` and `Set(\"cfg\", \"blue\", 5)`, `Get(\"cfg\", 4)` is \"red\", `Get(\"cfg\", 5)` is \"blue\" and `Get(\"cfg\", 1)` is \"\".",
+      "insight": "**Key insight:** For one key, `Set` calls arrive with increasing `t`, so `map[key]` is sorted without any sorting. `Get` is then 'the last entry with time <= t' in a sorted list, a {{binary-search|binary search}} that keeps the best candidate in `ans` and moves `lo` right whenever `list[mid].t <= t`. If nothing qualifies, `ans` stays the empty string.\n\nThis is a cache that keeps old versions instead of evicting them, and it uses the same two-structure idea as LRU: a `Dictionary` to reach the key in O(1), plus a second structure chosen for the question asked about that key. Here the question is 'the latest version at or before t'. Timestamps arrive in increasing order, so each key's list is sorted without any effort, and the question becomes a binary search for the last entry whose time is <= t (the halving search taught in {{binary-search}}).\n\nThe search keeps the best candidate so far in `ans`. When `list[mid].t <= t` that entry qualifies, so remember it and look to the right for a later one; otherwise look to the left. If nothing qualifies, `ans` is still the empty string.\n\nThe trace searches the three versions of one key for t = 8.",
+      "trace": "versions stored for \"cfg\"\nindex  0     1      2\ntime   2     5      9\nvalue  red   blue   green\n\nGet(\"cfg\", 8)\nlo  hi  mid  time <= 8?  ans\n0   2   1    5: yes      blue\n2   2   2    9: no       blue\n2   1   loop ends: return blue",
+      "code": "class TimeMap {\n    Dictionary<string, List<(int t, string val)>>\n        map = new();\n\n    public void Set(string key, string val,\n                    int t) {\n        if (!map.ContainsKey(key)) {\n            map[key] = new();\n        }\n        map[key].Add((t, val));\n    }\n    public string Get(string key, int t) {\n        if (!map.TryGetValue(key, out var list)) {\n            return \"\";\n        }\n        int lo = 0, hi = list.Count - 1;\n        string ans = \"\";\n        while (lo <= hi) {\n            int mid = lo + (hi - lo) / 2;\n            if (list[mid].t <= t) {\n                ans = list[mid].val;\n                lo = mid + 1;\n            } else {\n                hi = mid - 1;\n            }\n        }\n        return ans;\n    }\n}",
+      "time": "O(1) set, O(log m) get",
+      "space": "O(total sets)",
+      "complexityWhy": "`Set` is a dictionary lookup and an append to a `List`: O(1) amortised (averaged over many calls, because a `List` sometimes has to grow; see {{big-o}}). `Get` is a dictionary lookup and a binary search over the m versions stored for that key: O(log m). Both also hash the key string (the dictionary computes a number from its characters, see {{hash-tables}}), which costs its length. Every value ever set is kept, so the space is the total number of `Set` calls. Scanning back from the newest version would cost O(m) per `Get`."
+    },
+    {
+      "id": "caches-p4",
+      "title": "LFU cache",
+      "difficulty": "Hard",
+      "prompt": "Design a cache with capacity at least 1 in which `Get` and `Put` run in O(1) and a full cache evicts the **least frequently used** key. A key's use count is 1 when it is first put, and grows by 1 on every `Get` that finds it and every `Put` that updates it. When several keys share the lowest count, evict the least recently used of them. `Get` returns -1 for a missing key.",
+      "insight": "**Key insight:** Group keys by use count: `buckets[f]` is a list of the keys with count `f`, most recently used first, and `minFreq` names the lowest count in use, so the victim is always `buckets[minFreq].Last` with no search. A count only ever rises by 1, so `Bump` moves a key to the neighbouring bucket, and `minFreq` only needs fixing when the bucket it left is now empty. A new key always resets `minFreq` to 1.\n\nKeep three things. `items` maps a key to its value, its count and its node. `buckets` maps a count to a linked list of the keys with that count, most recently used first. `minFreq` is the lowest count in use, so the victim is always the last key of `buckets[minFreq]`: lowest count, and least recently used within it.\n\n`Bump` records one use: take the key out of its bucket, add 1 to its count, put it at the front of the next bucket. If the bucket it left is now empty and was the minimum, the minimum is one higher, because the key that just left is in the next bucket. A new key enters with count 0 and is bumped to 1, which is why `Bump` skips the removal when the count is 0, and why `Put` sets `minFreq = 1` for it: a new key is always the least frequently used.\n\nEmptied buckets stay in the dictionary to keep the code short; production code would remove them. In the trace `Put(k)` stores the value 10 * k, and each row shows the buckets as count:[keys] and `minFreq` after the call.",
+      "trace": "capacity 2\n\ncall    returns  buckets      min\nPut(1)           1:[1]        1\nPut(2)           1:[2 1]      1\nGet(1)  10       1:[2] 2:[1]  1\nPut(3)           1:[3] 2:[1]  1\n        evicted 2: lowest count\nGet(3)  30       2:[3 1]      2\nPut(4)           1:[4] 2:[3]  1\n        evicted 1: tie, older use",
+      "code": "class LFUCache {\n    class Item {\n        public int val, freq;\n        public LinkedListNode<int> node;\n    }\n    int cap, minFreq;\n    Dictionary<int, Item> items = new();\n    Dictionary<int, LinkedList<int>> buckets\n        = new();\n    public LFUCache(int cap) { this.cap = cap; }\n\n    void Bump(int key) {\n        Item it = items[key];\n        if (it.freq > 0) {\n            var old = buckets[it.freq];\n            old.Remove(it.node);\n            if (old.Count == 0\n                && minFreq == it.freq) minFreq++;\n        }\n        it.freq++;\n        if (!buckets.ContainsKey(it.freq)) {\n            buckets[it.freq] = new();\n        }\n        it.node = buckets[it.freq].AddFirst(key);\n    }\n    public int Get(int key) {\n        if (!items.ContainsKey(key)) return -1;\n        Bump(key);\n        return items[key].val;\n    }\n    public void Put(int key, int val) {\n        if (!items.ContainsKey(key)) {\n            if (items.Count == cap) {\n                var lfu = buckets[minFreq];\n                items.Remove(lfu.Last.Value);\n                lfu.RemoveLast();\n            }\n            items[key] = new Item();\n            minFreq = 1;\n        }\n        items[key].val = val;\n        Bump(key);\n    }\n}",
+      "time": "O(1) per operation",
+      "space": "O(capacity)",
+      "complexityWhy": "`Bump` is a fixed number of dictionary lookups plus `Remove(node)` and `AddFirst` on a `LinkedList`, all O(1); the node is stored in the item, so a bucket is never searched. Eviction reads `Last` of one bucket, also O(1), and `minFreq` is kept up to date without a scan. There are at most capacity items and nodes. A min-heap ({{heap}}) ordered by count and last use would also work, but costs O(log n) per use."
+    }
+  ],
+  "questions": [
+    {
+      "id": "caches-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A cache with a fixed capacity must, when full, drop the entry that has gone longest without being read or written. `Get` and `Put` must both be O(1). Which pair of structures does this?",
+      "options": [
+        "A `Dictionary` of values plus a `List<int>` of keys in order of use",
+        "A `Dictionary` from key to node plus a doubly linked list in order of use",
+        "A `Dictionary` of values plus a min-heap of keys by time of last use",
+        "A `SortedDictionary` keyed by the time of each entry's last use"
+      ],
+      "answer": 1,
+      "explanation": "The dictionary finds the node for a key in O(1), and a doubly linked list can unlink that node and re-insert it at the front, or drop the node at the back, in O(1). A `List<int>` of keys keeps the order but moving a key to the front shifts the others: O(n). A heap ({{heap}}) or a `SortedDictionary` ordered by last-use time costs O(log n) per use, and a heap cannot update an entry in the middle at all.",
+      "after": 3
+    },
+    {
+      "id": "caches-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A service shows currency exchange rates fetched from an outside provider, which may change them at any moment. Serving a rate from memory is fine as long as it is never more than 60 seconds old. Which cache feature guarantees that?",
+      "options": [
+        "LRU eviction, with a capacity large enough for every currency",
+        "LFU eviction, so that the most requested currencies stay cached",
+        "A TTL: store an expiry time with each rate and check it on read",
+        "A lock around `Get` and `Put`, so no reader sees a partial write"
+      ],
+      "answer": 2,
+      "explanation": "Eviction policies decide what to drop when the cache is **full**; they say nothing about how old an entry is. A popular rate in an LRU or LFU cache can stay for hours, because every read keeps it alive. Only a time to live bounds staleness: stamp each entry with `now + 60 seconds` when it is written and treat it as missing once that moment has passed. A lock makes simultaneous access safe, which is a different problem.",
+      "after": 9
+    },
+    {
+      "id": "caches-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A product cache with LRU eviction serves a few hundred popular products at a high hit rate. Once an hour a report job reads every one of 2 million products exactly once, and for minutes afterwards almost every request misses. Which eviction policy resists this best?",
+      "options": [
+        "FIFO, because reads by the report job do not reorder a queue",
+        "LFU, because one read cannot outrank an entry with a high count",
+        "LRU with twice the capacity, so that the scan has room to pass",
+        "Random eviction, because it has no order for a scan to disturb"
+      ],
+      "answer": 1,
+      "explanation": "In an LRU cache every product the job touches becomes the most recent entry, so the scan pushes all the popular entries out. LFU compares use counts: a product read once enters with count 1 and is the first to be evicted, while the popular entries keep their high counts and survive. FIFO fares no better than LRU, because each scanned product is a new insertion that pushes out the oldest entry. A bigger LRU cache still drowns under 2 million keys, and random eviction eventually hits every popular entry too.",
+      "after": 12
+    },
+    {
+      "id": "caches-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`Ways(n)` is a pure recursive function: the same `n` always gives the same result. During one run it is called millions of times, but only with `n` from 0 to 10,000. What kind of cache fits?",
+      "options": [
+        "An LRU cache of capacity 100, to keep the memory use small",
+        "A TTL cache, so that results are recomputed from time to time",
+        "An LFU cache, so that the most frequent values of `n` are kept",
+        "Memoisation: an array or dictionary of results, never evicted"
+      ],
+      "answer": 3,
+      "explanation": "The results never change, so nothing goes stale and a TTL would only throw away correct answers. There are at most 10,001 distinct keys, so the store is small and bounded and nothing ever needs evicting: a plain `long[]` or `Dictionary<int, long>` filled on first use. That is memoisation, the simplest cache there is. An eviction policy would add bookkeeping, and with capacity 100 it would force results to be recomputed, which inside a recursion can be very expensive.",
+      "after": 13
+    },
+    {
+      "id": "caches-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An LRU cache built from a `Dictionary` and a doubly linked list is going to be shared by many threads. Which change makes it correct?",
+      "options": [
+        "Take one `lock` around the whole body of both `Get` and `Put`",
+        "Use a reader-writer lock, with `Get` as reader and `Put` as writer",
+        "Swap the `Dictionary` for a `ConcurrentDictionary`; keep the list",
+        "Take a `lock` in `Put` only, because `Get` does not add entries"
+      ],
+      "answer": 0,
+      "explanation": "Every operation changes shared state: `Put` obviously, and `Get` because it moves the node to the front of the list. So all of them must exclude each other, and one `lock` taken by both methods does that. A reader-writer lock admits several readers at once, which is only safe if readers change nothing; here two `Get` calls would rewire the list at the same time. A `ConcurrentDictionary` protects the dictionary but not the list, nor the need to change both as one step. Locking only `Put` leaves `Get` free to corrupt the list.",
+      "after": 10
+    },
+    {
+      "id": "caches-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "An LRU cache of capacity 10,000 has a 35% hit rate. You record the requested keys and replay them offline: capacity 20,000 gives 36% and capacity 40,000 also gives 36%. A count shows that 60% of the requests are for keys that appear only once in the whole recording. What is the right conclusion?",
+      "options": [
+        "The working set is larger than the capacity; keep doubling it",
+        "The access pattern is defeating LRU; switch the policy to LFU",
+        "Most misses are first-time keys; no size or policy can serve them",
+        "Entries are expiring before they are reused; lengthen the TTL"
+      ],
+      "answer": 2,
+      "explanation": "If the cache were too small, the hit rate would climb as the capacity grew; it stays flat, so size is not the limit. 60% of the requests are for keys seen exactly once, and a key that has never been requested before cannot be in any cache. Those are cold misses, and they hold the hit rate below 40% whatever the capacity or policy. LFU cannot help with keys that have no history, and nothing in the data mentions expiry. The honest answer is that most of this workload cannot be cached, so the fix lies elsewhere.",
+      "after": 11
+    },
+    {
+      "id": "caches-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "An LRU cache holds `n` entries in a `Dictionary<int, Node>` plus a doubly linked list with head and tail sentinels. What do `Get` and `Put` cost?",
+      "options": [
+        "O(1) for `Get` and O(n) for `Put`",
+        "O(log n) for `Get` and for `Put`",
+        "O(n) for `Get` and O(1) for `Put`",
+        "O(1) for `Get` and O(1) for `Put`"
+      ],
+      "answer": 3,
+      "explanation": "The dictionary reaches the node in O(1) on average, and with the node in hand, unlinking it and adding it at the front are a fixed number of assignments. Eviction needs no search either: the victim is `tail.prev`, and its key is stored in the node. So both operations are O(1) however many entries there are. O(n) for `Put` assumes eviction has to hunt for the oldest entry, and O(log n) describes a heap ({{heap}}) or a sorted collection such as `SortedDictionary`, which this design avoids.",
+      "after": 5
+    },
+    {
+      "id": "caches-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A candidate writes an LRU cache with a `Dictionary<int, int>` for the values and a `List<int> keys` for the order of use, most recent first. Every use runs the two lines below. With `n` entries, what does one `Get` cost?",
+      "code": "keys.Remove(key);\nkeys.Insert(0, key);",
+      "options": [
+        "O(1)",
+        "O(log n)",
+        "O(n)",
+        "O(n log n)"
+      ],
+      "answer": 2,
+      "explanation": "`List<int>.Remove(key)` searches for the value from the front and then shifts everything after it one slot left; `Insert(0, key)` shifts every element one slot right. Each is O(n), so a `Get` is O(n) even though the dictionary lookup is O(1). The linked list exists to remove exactly this cost: with the node in hand, unlinking and re-inserting are a handful of assignments.",
+      "after": 3
+    },
+    {
+      "id": "caches-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Suppose the LRU cache keeps its `Dictionary<int, Node>` but the list is **singly** linked: nodes have `next` only, with the newest at the head. Which step of a `Get` that hits can no longer be done in O(1)?",
+      "options": [
+        "Finding the node that belongs to the key",
+        "Unlinking the node from where it is now",
+        "Inserting the node at the head of the list",
+        "Reading the value stored in the node"
+      ],
+      "answer": 1,
+      "explanation": "To unlink a node, the node **before** it must be made to point past it. A doubly linked node reaches its predecessor through `prev`; a singly linked node cannot, so the predecessor has to be found by walking from the head: O(n). The dictionary still finds the node in O(1), inserting at the head is two assignments, and reading the value is one field access. This is the reason the cache uses a doubly linked list.",
+      "after": 3
+    },
+    {
+      "id": "caches-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "An LFU cache is built on a min-heap instead of count buckets: every use enqueues a new `(key, count, time)` entry, and eviction dequeues entries until it finds one that is still current (lazy deletion). `n` is the number of entries in the heap. Which statement describes the cost?",
+      "options": [
+        "A use costs O(1), and the heap never outgrows the capacity",
+        "A use costs O(log n), and the heap also holds out-of-date entries",
+        "A use costs O(n), since the key's old entry must be found first",
+        "A use costs O(log n), and the heap never outgrows the capacity"
+      ],
+      "answer": 1,
+      "explanation": "Enqueuing into a binary heap ({{heap}}) is O(log n), so every `Get` hit and every `Put` pays O(log n) instead of the O(1) of the bucket design. A heap cannot find or update an entry in the middle, so the old entry for the key is not removed; it stays behind until it reaches the top. The heap therefore grows with the number of **uses**, not with the capacity, and one eviction may have to throw away many out-of-date entries before it finds a live one.",
+      "after": 12
+    },
+    {
+      "id": "caches-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A TTL cache has no capacity limit and uses lazy expiry only: an expired entry is removed when a `Get` asks for its key. One million distinct keys are written once each and never read. How many entries does the cache hold an hour after all of them have expired?",
+      "options": [
+        "None: an entry disappears when its TTL runs out",
+        "One million: nothing ever triggers their removal",
+        "About half: each write removes one expired entry",
+        "One: only the most recently written entry is kept"
+      ],
+      "answer": 1,
+      "explanation": "Lazy expiry runs only inside `Get`, for the key being asked for. These keys are never requested again, so their expired entries are never looked at and never removed: the memory stays in use for good. Expiry is not an event that happens by itself; some code has to run. That is why caches pair lazy expiry with a capacity limit, with a cleanup pass that sweeps out expired entries, or with both.",
+      "after": 9
+    },
+    {
+      "id": "caches-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A hit counter stores each hit's timestamp in a `Queue<int>`, and both `Hit` and `GetHits` begin by dequeuing every timestamp that is 300 seconds old or more. Over a long run with `h` hits in total, what is the total time spent dequeuing, and how large can the queue get?",
+      "options": [
+        "O(h) in total; the queue holds at most one window of hits",
+        "O(h^2) in total; the queue holds at most one window of hits",
+        "O(h log h) in total; the queue holds every hit ever recorded",
+        "O(h) in total; the queue holds every hit ever recorded"
+      ],
+      "answer": 0,
+      "explanation": "Each timestamp is enqueued once and dequeued at most once, so however the work is spread over the calls, all the dequeuing together is O(h): O(1) amortised per call, even though one call after a quiet spell may remove thousands. Because every call trims first, whatever is left in the queue is less than 300 seconds old, so its size is bounded by the hits in one window. O(h^2) would need calls to re-examine entries already handled, which a queue never does.",
+      "after": 16
+    },
+    {
+      "id": "caches-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`head` is the front sentinel of a doubly linked list that also has a `tail` sentinel. Complete the method that inserts node `n` right after `head`.",
+      "code": "void AddFront(Node n) {\n    n.next = [[1]];\n    n.prev = [[2]];\n    head.next.prev = n;\n    [[3]] = n;\n}",
+      "blanks": [
+        {
+          "options": [
+            "head",
+            "head.next",
+            "tail"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "head",
+            "head.prev",
+            "tail.prev"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "head.prev",
+            "tail.prev",
+            "head.next"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`n` goes between `head` and the current first node, which is `head.next`. So `n.next` is `head.next` and `n.prev` is `head`. Then the old first node's `prev` must become `n`, and finally `head.next` becomes `n`. That last assignment has to come last, because `head.next` is the only reference to the old first node. `tail` and `tail.prev` are the right neighbours only when the list happens to be empty.",
+      "after": 5
+    },
+    {
+      "id": "caches-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete `Put` for the hand-written LRU cache. `head` and `tail` are sentinels and the most recently used node is `head.next`.",
+      "code": "public void Put(int key, int val) {\n    if (map.TryGetValue(key, out Node n)) {\n        Unlink(n);\n    } else {\n        if ([[1]]) {\n            Node lru = [[2]];\n            Unlink(lru);\n            map.Remove([[3]]);\n        }\n        n = new Node { key = key };\n        map[key] = n;\n    }\n    n.val = val;\n    AddFront(n);\n}",
+      "blanks": [
+        {
+          "options": [
+            "map.Count > cap",
+            "map.Count == cap - 1",
+            "map.Count == cap"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "tail.prev",
+            "head.next",
+            "tail"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "key",
+            "lru.key",
+            "lru.val"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A new key may only be added when there is room, so the test is `map.Count == cap`. With `> cap` the cache settles at one entry too many, and `== cap - 1` evicts one entry early (and with capacity 1 it would unlink the `head` sentinel). The least recently used node is the one just before the tail sentinel, `tail.prev`; `tail` itself holds no data, and `head.next` is the newest entry. The dictionary entry to delete is the evicted node's key, `lru.key`, not the key being inserted.",
+      "after": 14
+    },
+    {
+      "id": "caches-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`list` holds one key's `(t, val)` pairs in increasing order of `t`. Complete the search that returns the value with the largest timestamp that is <= `t`, or the empty string if there is none.",
+      "code": "int lo = 0, hi = list.Count - 1;\nstring ans = \"\";\nwhile (lo <= hi) {\n    int mid = lo + (hi - lo) / 2;\n    if ([[1]]) {\n        ans = list[mid].val;\n        [[2]];\n    } else {\n        [[3]];\n    }\n}\nreturn ans;",
+      "blanks": [
+        {
+          "options": [
+            "list[mid].t <= t",
+            "list[mid].t < t",
+            "list[mid].t >= t"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "hi = mid - 1",
+            "lo = mid",
+            "lo = mid + 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "lo = mid + 1",
+            "hi = mid - 1",
+            "hi = mid"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "An entry qualifies when its time is at or before the query time, so the test is `<=`; with `<` an exact match on the timestamp is skipped and an older value is returned. A qualifying entry is remembered in `ans`, and a later one may exist to the right, so the search continues with `lo = mid + 1`. Otherwise the answer lies to the left: `hi = mid - 1`. `lo = mid` and `hi = mid` do not shrink the range when `lo == hi`, so the loop would never end.",
+      "after": 18
+    },
+    {
+      "id": "caches-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "This is `Get` in a hand-written LRU cache with a TTL. `now()` returns the current time. An entry is valid while the clock is **before** `n.expires`; when the clock reaches `n.expires` exactly, it has expired. Complete it.",
+      "code": "public int Get(int key) {\n    if (!map.TryGetValue(key, out Node n)) {\n        return -1;\n    }\n    if ([[1]]) {\n        Unlink(n);\n        [[2]];\n        return -1;\n    }\n    Unlink(n);\n    AddFront(n);\n    return n.val;\n}",
+      "blanks": [
+        {
+          "options": [
+            "now() > n.expires",
+            "now() >= n.expires",
+            "now() < n.expires"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "AddFront(n)",
+            "n.expires = now() + ttl",
+            "map.Remove(key)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Expired means the clock has reached `expires`, so the test is `now() >= n.expires`. With `>` an entry is still served at the very moment it should be gone, and `<` treats every live entry as expired. An expired node must leave **both** structures: `Unlink` takes it out of the list and `map.Remove(key)` takes it out of the dictionary. Adding it back at the front, or giving it a new expiry, would bring a dead entry back to life.",
+      "after": 9
+    },
+    {
+      "id": "caches-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "In this LFU cache, eviction removes `buckets[minFreq].Last`, which must be the least recently used key among those with the lowest count. Complete `Bump`, which records one more use of a key.",
+      "code": "void Bump(int key) {\n    Item it = items[key];\n    if (it.freq > 0) {\n        var old = buckets[it.freq];\n        old.Remove(it.node);\n        if (old.Count == 0\n            && [[1]]) minFreq++;\n    }\n    it.freq++;\n    if (!buckets.ContainsKey(it.freq)) {\n        buckets[it.freq] = new();\n    }\n    it.node = buckets[it.freq].[[2]](key);\n}",
+      "blanks": [
+        {
+          "options": [
+            "minFreq < it.freq",
+            "minFreq == it.freq",
+            "minFreq > 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "AddFirst",
+            "AddLast",
+            "Find"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`minFreq` may only rise when the bucket that has just become empty **was** the minimum bucket: `minFreq == it.freq`. If a higher bucket empties, keys with lower counts still exist and the minimum is unchanged. The key then joins the bucket for its new count at the **front**, because eviction takes `Last` and the key just used is the most recent in that bucket. `AddLast` would make the newest key the next victim, and `Find` only searches: it adds nothing.",
+      "after": 19
+    },
+    {
+      "id": "caches-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the body of `public int Get(int key)` for the hand-written LRU cache.",
+      "lines": [
+        "if (!map.TryGetValue(key, out Node n)) {",
+        "    return -1;",
+        "}",
+        "Unlink(n);",
+        "AddFront(n);",
+        "return n.val;"
+      ],
+      "explanation": "Look the key up first; a miss returns -1 and touches nothing. On a hit the node moves to the front, and that takes two steps in this order: `Unlink` removes it from its current place, then `AddFront` inserts it after `head`. Reversed, `AddFront` would overwrite the node's `prev` and `next` while its old neighbours still point at it, and `Unlink` would then cut the node straight back out of the front. The value is returned last.",
+      "after": 5
+    },
+    {
+      "id": "caches-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the body of `string GetUser(int id)`, which reads through a cache (cache-aside): use the cached value if there is one, otherwise load it and remember it.",
+      "lines": [
+        "if (cache.TryGetValue(id, out string u)) {",
+        "    return u;",
+        "}",
+        "u = LoadFromDatabase(id);",
+        "cache[id] = u;",
+        "return u;"
+      ],
+      "explanation": "Check the cache first and return at once on a hit; that is the fast path. On a miss, load from the slow source, store the result in the cache, then return it. The load has to come before the store, or the cache would remember the empty value that the failed lookup left in `u`. And the lookup has to come first of all, because it is the line that declares `u`.",
+      "after": 2
+    },
+    {
+      "id": "caches-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`order` is a `LinkedList<Entry>` and `Drop(n)` removes node `n` from `order` and its key from the dictionary. Arrange the cleanup pass that walks from the last node to the first and drops every expired entry.",
+      "lines": [
+        "var n = order.Last;",
+        "while (n != null) {",
+        "    var before = n.Previous;",
+        "    if (now() >= n.Value.expires) Drop(n);",
+        "    n = before;",
+        "}"
+      ],
+      "explanation": "Start at `order.Last` and loop while there is a node. Inside the loop the neighbour must be saved **before** the node may be dropped: `LinkedList<T>.Remove` clears the removed node's `Previous` and `Next`, so reading `n.Previous` afterwards gives `null` and the pass would stop at the first expired entry. With the neighbour safe in `before`, drop the node if it has expired, then step to `before`.",
+      "after": 9
+    },
+    {
+      "id": "caches-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This is the body of `Put(int key, int val)` in the hand-written LRU cache. `head` and `tail` are sentinels, the newest node is `head.next`, and `Unlink` and `AddFront` are correct. Tap the buggy line.",
+      "code": "if (map.TryGetValue(key, out Node n)) {\n    Unlink(n);\n} else {\n    if (map.Count == cap) {\n        Node lru = tail.prev;\n        Unlink(lru);\n        map.Remove(key);\n    }\n    n = new Node { key = key };\n    map[key] = n;\n}\nn.val = val;\nAddFront(n);",
+      "bugLine": 7,
+      "fix": "        map.Remove(lru.key);",
+      "explanation": "The evicted node is `lru`, so the dictionary entry to delete is `lru.key`. `map.Remove(key)` tries to remove the key being inserted, which is not there, so the evicted key stays in the dictionary pointing at a node that is no longer in the list. From then on `map.Count` is above `cap`, the `== cap` test never fires again and the cache grows without limit; a later `Get` of the evicted key would even unlink a node that is not in the list. The rest is right: `tail.prev` is the least recently used node.",
+      "after": 14
+    },
+    {
+      "id": "caches-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`times` holds hit timestamps in seconds, oldest first. `GetHits(now)` should return the number of hits whose timestamp `t` satisfies `now - 300 < t <= now`. Tap the buggy line.",
+      "code": "Queue<int> times = new();\nvoid Trim(int now) {\n    while (times.Count > 0\n           && times.Peek() < now - 300) {\n        times.Dequeue();\n    }\n}\npublic int GetHits(int now) {\n    Trim(now);\n    return times.Count;\n}",
+      "bugLine": 4,
+      "fix": "           && times.Peek() <= now - 300) {",
+      "explanation": "A hit stamped exactly `now - 300` is outside the window, because the window is `now - 300 < t`. The loop must therefore also remove a front entry that **equals** `now - 300`: the test is `<=`. With `<`, a hit at time 1 is still counted by `GetHits(301)`, when it is a full 300 seconds old. The `Count > 0` guard is needed because `Peek` throws on an empty queue, and stopping at the first live entry is correct because the queue is in time order.",
+      "after": 16
+    },
+    {
+      "id": "caches-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "LFU cache. `Bump(key)` adds 1 to the key's count, moves it to the front of the bucket for its new count, and raises `minFreq` when it empties the minimum bucket. A new `Item` starts with count 0. `Put` should insert or update a key, evicting the last key of `buckets[minFreq]` when a new key arrives at a full cache. Tap the buggy line.",
+      "code": "public void Put(int key, int val) {\n    if (!items.ContainsKey(key)) {\n        if (items.Count == cap) {\n            var lfu = buckets[minFreq];\n            items.Remove(lfu.Last.Value);\n            lfu.RemoveLast();\n        }\n        items[key] = new Item();\n    }\n    items[key].val = val;\n    Bump(key);\n    minFreq = 1;\n}",
+      "bugLine": 12,
+      "fix": "    if (items[key].freq == 1) minFreq = 1;",
+      "explanation": "`minFreq = 1` is right only when the key is **new**: a new key has count 1, the lowest possible. Here it also runs after an update of an existing key, whose count is now 2 or more, so `minFreq` can name a bucket that is empty. The next eviction then reads `Last` of an empty bucket, gets `null` and throws. The reset must apply to new keys only, for example by checking that the count is 1 after `Bump`, or by moving the line next to `new Item()`.",
+      "after": 19
+    },
+    {
+      "id": "caches-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "A doubly linked list has `head` and `tail` sentinels, so every real node has a non-null `prev` and `next`. Which snippet removes node `n` from the list?",
+      "optionsAreCode": true,
+      "options": [
+        "n.prev.next = n.prev;\nn.next.prev = n.next;",
+        "n.prev = n.next;\nn.next = n.prev;",
+        "n.prev.next = n.next;\nn.next.prev = n.prev;",
+        "n.prev.next = n.next.next;\nn.next.prev = n.prev;"
+      ],
+      "answer": 2,
+      "explanation": "Unlinking means the two neighbours must point at each other: the node before `n` gets `n.next` as its `next`, and the node after `n` gets `n.prev` as its `prev`. Assigning `n.prev.next = n.prev` makes the previous node point at itself. Changing only `n`'s own fields leaves both neighbours still pointing at `n`, so it is still in the list. Skipping to `n.next.next` removes the node after `n` as well.",
+      "after": 5
+    },
+    {
+      "id": "caches-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "In the `LinkedList` version of the LRU cache, `n` is the `LinkedListNode<(int key, int val)>` of an existing key. Which snippet changes the value stored in that node to `val`?",
+      "optionsAreCode": true,
+      "options": [
+        "n.Value.val = val;",
+        "var e = n.Value;\ne.val = val;",
+        "n.Value = (key, val);",
+        "(int key, int val) e = n.Value;\ne = (key, val);"
+      ],
+      "answer": 2,
+      "explanation": "A tuple is a value type (it is copied whenever it is read or assigned, see {{memory-model}}), and `n.Value` is a property, so reading it gives a **copy** of the tuple. `n.Value.val = val` would change that temporary copy, and the compiler rejects it. Copying into a local and changing the local compiles, but the node still holds the old tuple. The same goes for assigning a new tuple to a local. The only way to change what the node holds is to assign a whole new tuple to the property: `n.Value = (key, val)`.",
+      "after": 7
+    },
+    {
+      "id": "caches-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`order` is a `LinkedList<(int key, int val)>` with the most recently used entry first, and `map` holds each key's node. Which body of `Put(int key, int val)` is a correct LRU `Put`?",
+      "optionsAreCode": true,
+      "options": [
+        "if (map.Count == cap) {\n    map.Remove(order.Last.Value.key);\n    order.RemoveLast();\n}\nif (map.TryGetValue(key, out var n)) {\n    order.Remove(n);\n}\nmap[key] = order.AddFirst((key, val));",
+        "if (map.TryGetValue(key, out var n)) {\n    order.Remove(n);\n} else if (map.Count == cap) {\n    order.RemoveLast();\n    map.Remove(order.Last.Value.key);\n}\nmap[key] = order.AddFirst((key, val));",
+        "if (!map.ContainsKey(key)\n    && map.Count == cap) {\n    map.Remove(order.Last.Value.key);\n    order.RemoveLast();\n}\nmap[key] = order.AddFirst((key, val));",
+        "if (map.TryGetValue(key, out var n)) {\n    order.Remove(n);\n} else if (map.Count == cap) {\n    map.Remove(order.Last.Value.key);\n    order.RemoveLast();\n}\nmap[key] = order.AddFirst((key, val));"
+      ],
+      "answer": 3,
+      "explanation": "The correct version unlinks the old node when the key exists, evicts **only otherwise** and only when full, reading the last node's key before removing that node, and finally adds a fresh node at the front and records it. Checking for a full cache first evicts an entry even when the call merely updates an existing key. Calling `RemoveLast` before reading `order.Last` deletes the dictionary entry of the wrong node, or fails when the list is now empty. Skipping `order.Remove(n)` leaves the key's old node in the list as a second, stale entry.",
+      "after": 7
+    },
+    {
+      "id": "caches-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`c` is an LRU cache of capacity 2. After these calls, which keys does it hold?",
+      "code": "c.Put(1, 10);\nc.Put(2, 20);\nc.Get(1);\nc.Put(3, 30);\nc.Get(2);\nc.Put(4, 40);",
+      "options": [
+        "1 and 4",
+        "2 and 4",
+        "3 and 4",
+        "1 and 3"
+      ],
+      "answer": 2,
+      "explanation": "After the two puts the order is 2, 1 (newest first). `Get(1)` is a use, so the order becomes 1, 2. `Put(3, 30)` finds the cache full and evicts the oldest, key 2: order 3, 1. `Get(2)` misses and changes nothing. `Put(4, 40)` evicts the oldest again, now key 1: the cache holds 4 and 3. The answer 2 and 4 comes from forgetting that `Get(1)` refreshed key 1, which is evicting in insertion order.",
+      "after": 6
+    },
+    {
+      "id": "caches-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "`c` is an LFU cache of capacity 2. A key's count is 1 when first put and rises by 1 on each later use; ties on the lowest count are broken by evicting the least recently used. After these calls, which keys does it hold?",
+      "code": "c.Put(1, 10);\nc.Get(1);\nc.Get(1);\nc.Put(2, 20);\nc.Put(3, 30);\nc.Get(3);\nc.Put(4, 40);",
+      "options": [
+        "3 and 4",
+        "1 and 3",
+        "2 and 4",
+        "1 and 4"
+      ],
+      "answer": 3,
+      "explanation": "Key 1 is put and read twice: count 3. `Put(2, 20)` adds key 2 with count 1. `Put(3, 30)` needs room and evicts the lowest count, key 2, even though key 2 is the most recently used entry. `Get(3)` raises key 3 to count 2. `Put(4, 40)` evicts the lowest count again: key 3 with 2, against key 1 with 3. The cache holds 1 and 4. An LRU cache would end with 3 and 4, because it would have evicted key 1 first, which is the difference between the two policies.",
+      "after": 8
+    },
+    {
+      "id": "caches-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A cache has more misses than hits. Which observations point to the **capacity** being too small, rather than to the eviction policy or to something else? Select all that apply.",
+      "options": [
+        "Replaying the recorded keys at twice the capacity raises the hit rate sharply",
+        "Most misses are for keys that have never been requested before",
+        "The keys that are requested again and again far outnumber the capacity",
+        "Replaying the keys with LFU at the same capacity raises the hit rate sharply",
+        "Most misses are for entries that were removed because their TTL ran out"
+      ],
+      "answers": [
+        0,
+        2
+      ],
+      "explanation": "Capacity is the problem when the keys in regular use, the working set, do not fit. Two signs: there are far more repeatedly requested keys than slots, and replaying the same requests with more capacity lifts the hit rate sharply. Misses on keys never seen before are cold misses that no cache can avoid. If a different policy at the **same** capacity fixes it, the access pattern was defeating the policy, not the size. Misses on expired entries are a TTL setting, not an eviction question at all.",
+      "after": 11
+    },
+    {
+      "id": "caches-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "In the LRU cache the dictionary already maps each key to its node. Why does every node also store its own `key`?",
+      "options": [
+        "So that `Unlink` can locate the two neighbours of the node",
+        "So that two nodes holding equal values can be told apart",
+        "So that eviction, starting at the tail node, can delete its dictionary entry",
+        "So that `Get` can confirm it has the right node after a hash collision"
+      ],
+      "answer": 2,
+      "explanation": "Eviction does not start from a key. It starts from the list: the victim is the node at `tail.prev`, and the cache must then delete that entry from the dictionary too, which needs the key. Without it, the only way to find the dictionary entry would be to search every entry for that node, O(n). `Unlink` uses only `prev` and `next`. Equal values are no problem, since nodes are found by key, never by value. The dictionary resolves hash collisions (two keys that land in the same slot, see {{hash-tables}}) by itself.",
+      "after": 3
+    },
+    {
+      "id": "caches-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An LRU cache is full. Key A has been read 50 times, most recently at 9:00. Key B was written once, at 9:05, and never read. Key C has been read twice, most recently at 9:10. At 9:15 a new key arrives. Which entry does LRU evict?",
+      "options": [
+        "Key B, because it has been used the fewest times",
+        "Key A, because its last use is the furthest back",
+        "Key C, because it has been read less often than A",
+        "The new key, because the cache is already full"
+      ],
+      "answer": 1,
+      "explanation": "LRU looks only at **when** each entry was last read or written, and key A's last use (9:00) is the furthest in the past. How **often** an entry was used does not count, so A's 50 reads do not save it; evicting the least often used entry is a different policy, LFU. The new key is always stored: eviction exists to make room for it."
+    },
+    {
+      "id": "caches-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`cache` is an empty `Dictionary<int, string>`. The calls `GetUser(7)`, `GetUser(3)`, `GetUser(7)`, `GetUser(7)`, `GetUser(3)` are made in that order. How many times does `LoadFromDatabase` run?",
+      "code": "string GetUser(int id) {\n    if (cache.TryGetValue(id, out string u)) {\n        return u;\n    }\n    u = LoadFromDatabase(id);\n    cache[id] = u;\n    return u;\n}",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "5"
+      ],
+      "answer": 1,
+      "explanation": "The first call for an id misses, loads from the database and stores the answer; every later call for that id finds it in the dictionary and returns on the fast path. There are two different ids, 7 and 3, so the slow load runs twice. 5 would be right with no cache at all, and 3 is the number of repeat calls, which are exactly the ones the cache serves."
+    },
+    {
+      "id": "caches-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`GetUser(7)` has already run once, so user 7's name is in `cache`, a plain `Dictionary`. Another program then changes user 7's name in the database. What does the next `GetUser(7)` return?",
+      "code": "string GetUser(int id) {\n    if (cache.TryGetValue(id, out string u)) {\n        return u;\n    }\n    u = LoadFromDatabase(id);\n    cache[id] = u;\n    return u;\n}",
+      "options": [
+        "The new name, because `TryGetValue` rechecks the database",
+        "The new name, because the changed entry left the cache",
+        "An exception, because the two copies no longer match",
+        "The old name, because the database is not asked again"
+      ],
+      "answer": 3,
+      "explanation": "Key 7 is in the dictionary, so the method returns the copy stored earlier and never reaches `LoadFromDatabase`. Nothing links the dictionary to the database: `TryGetValue` looks only in memory, and no code removed the entry when the real data changed. This is the second problem of a bare dictionary used as a cache: its copy can go out of date."
+    },
+    {
+      "id": "caches-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Over one minute a cache had 60 hits and 20 misses. What was its hit rate?",
+      "options": [
+        "25%",
+        "33%",
+        "60%",
+        "75%"
+      ],
+      "answer": 3,
+      "explanation": "Hit rate is hits divided by **all** lookups: 60 / (60 + 20) = 75%. 25% is the share of lookups that missed, 33% divides the misses by the hits, and 60% reads the number of hits as if it were already a percentage."
+    },
+    {
+      "id": "caches-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A service uses cache-aside. To rename user 7 it writes the new name to the database and removes user 7's entry from the cache. What happens on the next read of user 7?",
+      "options": [
+        "A miss: the new name is loaded from the database and cached",
+        "A hit on the new name, which the cache stored during the write",
+        "A hit on the old name, because the cached copy is now stale",
+        "A miss that returns nothing, because the entry was invalidated"
+      ],
+      "answer": 0,
+      "explanation": "With cache-aside your code looks after both stores, and on a change it **removes** the cached entry (invalidation) instead of updating it. The next read therefore misses, loads the current name from the source and stores it again. A hit on the new name describes write-through, where the write goes to the cache and the cache passes it on. A stale hit could only happen if the old entry had been left in place."
+    },
+    {
+      "id": "caches-c06",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An LRU cache of capacity 3 holds keys 2, 8 and 6, newest first: `H 2 8 6 T`. What is the list right after `Put(8, 80)`?",
+      "options": [
+        "`H 2 8 6 T`",
+        "`H 8 2 T`",
+        "`H 8 2 6 T`",
+        "`H 2 6 8 T`"
+      ],
+      "answer": 2,
+      "explanation": "Key 8 is already in the cache, so `Put` replaces its value and moves it to the front; the other keys keep their order. Nothing is evicted, because updating a key adds no entry, even though the cache is full. Leaving the list unchanged forgets that every `Put` is a use, and the newest end is the one next to `H`, not the one next to `T`."
+    },
+    {
+      "id": "caches-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An LRU cache of capacity 3 holds keys 5, 3 and 1, newest first: `H 5 3 1 T`. `Get(1)` is called and then `Put(6, 60)`. Which key is evicted?",
+      "options": [
+        "Key 1",
+        "Key 3",
+        "Key 5",
+        "No key is evicted"
+      ],
+      "answer": 1,
+      "explanation": "`Get(1)` is a hit, so key 1 moves to the front: `H 1 5 3 T`. `Put(6, 60)` brings a new key to a full cache, so the node just before `T` goes, and that is now key 3. Answering key 1 treats `Get` as a read that leaves the list alone, but a `Get` that hits is a use and changes the order."
+    },
+    {
+      "id": "caches-c08",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`c` is an LRU cache of capacity 2 in which `Get` returns -1 on a miss. What is `r` after this code?",
+      "code": "c.Put(1, 10);\nc.Put(2, 20);\nc.Put(1, 11);\nc.Put(3, 30);\nint r = c.Get(1);",
+      "options": [
+        "-1",
+        "10",
+        "11",
+        "30"
+      ],
+      "answer": 2,
+      "explanation": "`Put(1, 11)` hits an existing key: it replaces the value and moves key 1 to the front, so the list is 1, 2 and nothing is evicted. `Put(3, 30)` then evicts the oldest entry, which is now key 2, and `Get(1)` finds the value 11. The answer -1 comes from evicting in the order the keys were first added, as if the second `Put` on key 1 were not a use."
+    },
+    {
+      "id": "caches-c09",
+      "after": 7,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "The `LinkedList<T>` version of the LRU cache gets a new method, `Delete`, which removes one key from the cache if it is there. Complete it.",
+      "code": "public void Delete(int key) {\n    if (!map.TryGetValue(key, out var n)) {\n        return;\n    }\n    order.[[1]](n);\n    map.[[2]](key);\n}",
+      "blanks": [
+        {
+          "options": [
+            "RemoveLast",
+            "Remove",
+            "AddFirst"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "ContainsKey",
+            "Add",
+            "Remove"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "An entry lives in **both** structures, so deleting it takes two steps: `order.Remove(n)` unlinks the node, which is O(1) because the node is already in hand, and `map.Remove(key)` drops the dictionary entry. `RemoveLast` takes no argument and removes the oldest entry, not this one. `ContainsKey` only looks, so the dictionary would go on pointing at a node that has left the list."
+    },
+    {
+      "id": "caches-c10",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An LFU cache of capacity 3 is full. Its buckets, written as count:[keys, most recently used first], are `1:[7 4] 2:[9]`, and `minFreq` is 1. `Put` is now called with a new key, 5. Which key is evicted?",
+      "options": [
+        "Key 7",
+        "Key 4",
+        "Key 9",
+        "Key 5"
+      ],
+      "answer": 1,
+      "explanation": "Eviction removes the **last** key of bucket `minFreq`. Bucket 1 holds 7 and 4 with the most recently used first, so the last one, key 4, is the least recently used of the keys tied on the lowest count. Key 7 has the same count but was used more recently, and key 9 has a higher count, which protects it however long ago it was used. Key 5 then enters bucket 1 at the front."
+    },
+    {
+      "id": "caches-c11",
+      "after": 10,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A busy LRU cache is split into 8 shards. Each shard is a small LRU cache with its own lock, and a hash of the key picks the shard. Which statement is true?",
+      "options": [
+        "The entry evicted is always the least recently used of all 8 shards",
+        "`Get` needs no lock any more, because each shard holds few entries",
+        "Two threads calling `Get` with the same key can run at the same time",
+        "Two threads whose keys fall in different shards do not block each other"
+      ],
+      "answer": 3,
+      "explanation": "Each shard has its own lock, so threads wait for each other only when their keys land in the same shard; that is the whole gain. Recency is tracked per shard, so an eviction removes the oldest entry of one shard, which need not be the oldest overall. Inside a shard nothing has changed: `Get` still moves a node, so it still takes that shard's lock, and two calls with the same key always meet at the same lock."
+    },
+    {
+      "id": "caches-c12",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A cache misses too often, so you sort its misses by cause. Which kind of miss would have been a hit in a bigger cache?",
+      "options": [
+        "A key that is being requested for the very first time",
+        "A key whose entry expired when its TTL ran out",
+        "A key that was evicted a moment ago to make room",
+        "A key whose entry was removed because its data changed"
+      ],
+      "answer": 2,
+      "explanation": "An evicted key was in the cache and was pushed out only for lack of room, so more capacity would have kept it: these are the misses worth counting. A first-time key is a cold miss that no cache of any size could serve. Expired and invalidated entries were removed on purpose, because their data could no longer be trusted, and extra room would not have saved them."
+    },
+    {
+      "id": "caches-c13",
+      "after": 15,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "An LRU cache has a `Dictionary<int, int>` from key to **value** and a doubly linked list of keys in order of use. The dictionary does not store the nodes. With `n` entries, what does a `Get` that hits cost?",
+      "options": [
+        "O(1): the dictionary finds the value, and the move is a few assignments",
+        "O(n): the nodes behind the key must all be shifted along by one",
+        "O(log n): the list is kept in order, so the key is found by halving",
+        "O(n): the key's node has to be found by walking the list"
+      ],
+      "answer": 3,
+      "explanation": "The dictionary gives the value in O(1), but a hit must also move the key's node to the front, and moving is O(1) only once you hold the node. With no node stored, the list has to be walked from one end to find it: O(n). Nothing is shifted in a linked list (that is what a `List<T>` pays), and an order by last use does not help a search by key."
+    },
+    {
+      "id": "caches-c14",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A hand-written LRU cache of capacity 2 has one bug: `Get` returns the value but never moves the node to the front. Which keys does it hold after this code?",
+      "code": "c.Put(1, 10);\nc.Put(2, 20);\nc.Get(1);\nc.Put(3, 30);",
+      "options": [
+        "1 and 2",
+        "1 and 3",
+        "2 and 3",
+        "Only 3"
+      ],
+      "answer": 2,
+      "explanation": "Without the move, `Get(1)` leaves the order as 2, 1, so key 1 is still at the back when `Put(3, 30)` needs room, and key 1 is evicted: the cache holds 2 and 3. A correct LRU cache would have refreshed key 1 and evicted key 2, ending with 1 and 3. A cache whose reads never reorder anything evicts in insertion order, which is FIFO, not LRU."
+    },
+    {
+      "id": "caches-c15",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`c` is the worked problem's `TtlLruCache` with capacity 2 and a TTL of 10, and its clock reads the variable `clock`. What are `a` and `b` after this code?",
+      "code": "long clock = 0;\nvar c = new TtlLruCache(2, 10, () => clock);\nc.Put(7, 70);\nclock = 6;\nc.Get(7);\nclock = 8;\nc.Put(7, 71);\nclock = 12;\nint a = c.Get(7);\nclock = 18;\nint b = c.Get(7);",
+      "options": [
+        "-1 and -1",
+        "70 and -1",
+        "71 and -1",
+        "71 and 71"
+      ],
+      "answer": 2,
+      "explanation": "`Put(7, 71)` at time 8 creates a fresh entry, so the clock restarts: the entry now expires at 18, not at 10. At time 12 it is live, so `a` is 71. At time 18 the test `now() >= expires` is true, so the entry is removed and `b` is -1. The `Get` at time 6 did not push the expiry out; in this class only a write does that."
+    },
+    {
+      "id": "caches-c16",
+      "after": 17,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A `TtlLruCache` has capacity 2 and a TTL of 10. `Put(1, 10)` runs at time 0, `Put(2, 20)` at time 5 and `Get(1)` at time 6. At time 11, `Put(3, 30)` arrives. Which key is evicted to make room?",
+      "options": [
+        "Key 1, because it expired at time 10",
+        "Key 2, because it is the least recently used",
+        "Neither, because key 1's expiry already freed a slot",
+        "Key 3, because a full cache turns new keys away"
+      ],
+      "answer": 1,
+      "explanation": "`Put` never looks at expiry times. It sees a full dictionary and removes `order.Last`, and after the `Get(1)` at time 6 that is key 2, which would have been valid until 15. Key 1 expired at 10, but lazy expiry removes an entry only when someone asks for it, so it still occupies a slot. This is the trade-off the worked problem says to mention; a cleanup pass is what removes entries like key 1."
+    },
+    {
+      "id": "caches-c17",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A `TimeMap` receives `Set(\"k\", \"a\", 3)`, then `Set(\"k\", \"b\", 7)`, then `Set(\"k\", \"c\", 12)`. What does `Get(\"k\", 11)` return?",
+      "options": [
+        "`\"a\"`",
+        "`\"b\"`",
+        "`\"c\"`",
+        "The empty string"
+      ],
+      "answer": 1,
+      "explanation": "`Get` returns the value with the largest timestamp that is at or before the query time. At time 11 the versions stamped 3 and 7 qualify, and the later of the two, `\"b\"`, is the answer. `\"c\"` is the nearest in time, but it was not set until 12, so the key did not have that value yet. The empty string is only for a query before the first version, such as time 2."
+    },
+    {
+      "id": "caches-c18",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`c` is the worked problem's `LFUCache` with capacity 2. Which key does the last line evict?",
+      "code": "c.Put(1, 10);\nc.Put(1, 11);\nc.Put(2, 20);\nc.Put(3, 30);",
+      "options": [
+        "Key 1",
+        "Key 2",
+        "Key 3",
+        "No key is evicted"
+      ],
+      "answer": 1,
+      "explanation": "The second `Put` on key 1 updates an existing key, and an update is a use, so key 1 has count 2. Key 2 then enters with count 1. When key 3 arrives at the full cache, the victim is the last key of `buckets[minFreq]`, and bucket 1 holds only key 2. An LRU cache would have evicted key 1, the entry unused for longest; LFU keeps it because of its higher count."
+    }
+  ]
+}

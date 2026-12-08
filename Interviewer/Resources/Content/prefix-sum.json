@@ -1,0 +1,1089 @@
+{
+  "id": "prefix-sum",
+  "title": "Prefix Sum",
+  "tagline": "Precompute running totals so any range sum is one subtraction, and pair them with a dictionary to count or measure subarrays in O(n).",
+  "lesson": {
+    "idea": "Adding up a range with a loop costs O(n) every time you ask. A prefix array pays O(n) once to store running totals: `pre[i]` is the sum of the first `i` elements, so `pre[0] = 0` and `pre` has one more slot than the input. The sum of any range is then one subtraction, `a[i..j] = pre[j + 1] - pre[i]`, because the shorter prefix cancels everything before `i`. The extra leading 0 is what makes ranges starting at index 0 work without a special case.\n\nThe second half of the pattern turns that identity around. A subarray (a run of neighbouring elements) ending at the current position has sum `k` exactly when some **earlier** prefix equals `sum - k`, where `sum` is the running total so far. So you sweep once, keep `sum`, and ask a dictionary how many earlier prefixes had the value you need. Seeding the dictionary with prefix 0 (count 1, or index -1) represents the empty prefix, so subarrays starting at index 0 are found.\n\nUnlike a sliding window (two edges that move right across the array while a running sum is kept, as in {{sliding-window-longest}}), none of this needs the values to be non-negative: it relies on subtraction, not on the sum growing as the window grows. The same idea extends to remainders (two prefixes with equal remainder mod `k` bound a subarray divisible by `k`), to products (everything left of an index times everything right of it), to 2D grids (a rectangle sum from four corner totals), and in reverse to the difference array, where each range update is recorded only at its two ends and one running-total pass produces the final values.",
+    "deepDive": [
+      {
+        "title": "The problem: the same question, many times",
+        "blocks": [
+          {
+            "text": "A shop stores its sales per day in an array, and a dashboard keeps asking for the total from day `i` to day `j`. The obvious answer is a loop over that range: O(n) per question. With 100,000 days and 100,000 questions that can reach 10 billion additions.\n\nThe data does not change between questions, so most of that work is repeated. The prefix sum idea is to pay O(n) once, up front, and then answer every question in O(1)."
+          }
+        ]
+      },
+      {
+        "title": "Running totals",
+        "blocks": [
+          {
+            "text": "A **prefix** of an array is its first few elements. The **prefix sum** `pre[i]` is the total of the first `i` elements. Read that wording carefully: the first `i` elements, not \"up to index `i`\". So `pre[0]` is the total of nothing, which is 0, and `pre` has one more slot than the input."
+          },
+          {
+            "figure": "index   0   1   2   3   4\na       3   1   4   1   5\n\ni       0   1   2   3   4   5\npre     0   3   4   8   9  14"
+          },
+          {
+            "text": "Each entry is the one before it plus one more element, so a single pass builds it:"
+          },
+          {
+            "code": "int[] pre = new int[a.Length + 1];\nfor (int i = 0; i < a.Length; i++) {\n    pre[i + 1] = pre[i] + a[i];\n}"
+          }
+        ]
+      },
+      {
+        "title": "A range is one subtraction",
+        "blocks": [
+          {
+            "text": "To get the total of `a[1..3]`, take the total of the first four elements and remove the part you do not want, the first one:"
+          },
+          {
+            "figure": "pre[4] = 3 + 1 + 4 + 1  = 9\npre[1] = 3              = 3\n             subtract:\na[1..3] =    1 + 4 + 1  = 6"
+          },
+          {
+            "text": "In general the sum of `a[i..j]`, both ends included, is `pre[j + 1] - pre[i]`. It is `j + 1` because indices 0 to `j` are `j + 1` elements. It is `i` because exactly `i` elements sit before index `i`. If you ever write `pre[j] - pre[i]`, you have dropped `a[j]`.\n\nThe leading 0 pays for itself when a range starts at index 0: `a[0..2]` is `pre[3] - pre[0]` = 8 - 0. Without that slot every query would need an `if` for this case."
+          }
+        ]
+      },
+      {
+        "title": "Flip it: count subarrays that sum to k",
+        "blocks": [
+          {
+            "text": "A **subarray** is a run of neighbouring elements. New task: how many subarrays have a total of exactly `k`? Trying every start and end is O(n^2) pairs, even with `pre`.\n\nRearrange the range formula. A subarray totals `k` when `pre[end] - pre[start] = k`, which is the same as `pre[start] = pre[end] - k`. So walk left to right keeping a running `sum`. At each element, every **earlier** prefix whose value is `sum - k` is the start of one subarray that ends here. A dictionary from prefix value to \"how many times seen\" answers that in O(1)."
+          },
+          {
+            "figure": "a = [1, 2, -2, 3], k = 3\nseen starts as {0:1}\n\nx   sum  need  found  seen after\n1    1    -2     0    {0:1, 1:1}\n2    3     0     1    {0:1, 1:1, 3:1}\n-2   1    -2     0    {0:1, 1:2, 3:1}\n3    4     1     2    {.. 1:2, 4:1}\n\nanswer: 0 + 1 + 0 + 2 = 3"
+          },
+          {
+            "text": "Step 2 finds `[1, 2]`. The last step finds two at once, `[2, -2, 3]` and `[3]`, because the prefix value 1 had been seen twice. That is why the dictionary holds counts and not just yes or no."
+          },
+          {
+            "code": "var seen = new Dictionary<int, int>();\nseen[0] = 1;\n// for each element, after sum += x:\nseen.TryGetValue(sum - k, out int c);\nres += c;          // c is 0 when missing\nseen[sum] = seen.GetValueOrDefault(sum) + 1;"
+          }
+        ]
+      },
+      {
+        "title": "Two details that decide correctness",
+        "blocks": [
+          {
+            "text": "**The seed.** `seen[0] = 1` records the empty prefix: the total before any element. A subarray that starts at index 0 needs an earlier prefix of 0, and this is the only one. In the trace, `[1, 2]` was found only through the seed. Without it the answer comes out as 2, not 3.\n\n**The order.** Look up first, then record the current sum. If you record first and `k` is 0, the value you look up is the current sum itself, so every prefix matches itself and you count empty subarrays. For `[1, -1, 2]` with `k = 0` the right answer is 1 (`[1, -1]`). Recording first gives 4.\n\nWhy not a sliding window, the technique of {{sliding-window-longest}} in which two edges move right and a running sum is kept? A window assumes that growing it raises the sum and shrinking it lowers the sum. One negative number breaks that. Prefix sums rely only on subtraction, so negative values and zeros are fine."
+          }
+        ]
+      },
+      {
+        "title": "Longest instead of how many",
+        "blocks": [
+          {
+            "text": "Change what the dictionary stores: not how often a prefix value occurred, but the **first index** where it occurred. The earliest start gives the longest subarray. The seed becomes `first[0] = -1`, meaning the empty prefix ends just before index 0."
+          },
+          {
+            "code": "int Longest(int[] a, int k) {\n    var first = new Dictionary<int, int>();\n    first[0] = -1;\n    int sum = 0, best = 0;\n    for (int i = 0; i < a.Length; i++) {\n        sum += a[i];\n        if (first.TryGetValue(sum - k,\n                              out int j)) {\n            best = Math.Max(best, i - j);\n        }\n        first.TryAdd(sum, i);\n    }\n    return best;\n}"
+          },
+          {
+            "text": "A prefix stored with index `j` covers elements 0 to `j`, so the subarray runs from `j + 1` to `i` and its length is `i - j`."
+          },
+          {
+            "figure": "a = [1, -1, 5, -2, 3], k = 3\n\ni   x   sum  need  found at  best\n0   1    1    -2      no       0\n1  -1    0    -3      no       0\n2   5    5     2      no       0\n3  -2    3     0      -1       4\n4   3    6     3       3       4"
+          },
+          {
+            "text": "At `i = 1` the sum is 0 again. `TryAdd` only inserts a key that is not there yet, so 0 keeps its index of -1. Overwrite it with 1 and the row for `i = 3` would report a length of 2 instead of 4.\n\nFor the **shortest** such subarray do the opposite: overwrite with `first[sum] = i`, so the latest start wins."
+          }
+        ]
+      },
+      {
+        "title": "The same trick with remainders",
+        "blocks": [
+          {
+            "text": "\"Sum divisible by `k`\" has no single target value to look up. Use this instead: the difference of two prefixes is a multiple of `k` exactly when both leave the **same remainder** when divided by `k`. So store remainders and count how many earlier prefixes share the current one."
+          },
+          {
+            "figure": "a          1  -3   5        k = 3\nsum        1  -2   3\nsum % 3    1  -2   0   what C# gives\nfixed      1   1   0"
+          },
+          {
+            "text": "The two prefixes with remainder 1 surround `[-3]`, which is divisible by 3. C# `%` keeps the sign of the left side, so -2 and 1 would look different and that subarray would be missed. Always fix it with `((sum % k) + k) % k`.\n\nA related disguise: \"equal numbers of 0s and 1s\". Treat each 0 as -1 and the question becomes \"sum equals 0\"."
+          }
+        ]
+      },
+      {
+        "title": "Everything left and right of an index",
+        "blocks": [
+          {
+            "text": "Some answers combine all that lies **left** of an index with all that lies **right** of it. The left part needs no stored array: a running value carried through the loop is the prefix. The lesson's pivot-index problem does this with sums, getting the right side as `total - left - a[i]`.\n\nProducts cannot use that subtraction, because dividing fails when an element is 0. \"The product of every element except `a[i]`\" takes two sweeps instead: one from the left writes the product of everything before `i`, one from the right multiplies in everything after it."
+          },
+          {
+            "code": "int[] res = new int[a.Length];\nint run = 1;\nfor (int i = 0; i < a.Length; i++) {\n    res[i] = run;       // all left of i\n    run *= a[i];\n}\nrun = 1;\nfor (int i = a.Length - 1; i >= 0; i--) {\n    res[i] *= run;      // all right of i\n    run *= a[i];\n}"
+          },
+          {
+            "figure": "a            2   3   4   5\nleft of i    1   2   6  24\nright of i  60  20   5   1\nresult      60  40  30  24"
+          }
+        ]
+      },
+      {
+        "title": "Difference arrays: the idea in reverse",
+        "blocks": [
+          {
+            "text": "Now the updates are ranges and the read comes once at the end: \"add `v` to every index from `l` to `r`\", many times, then print the array. Applying each update directly is O(n).\n\nInstead record only where an update starts and stops mattering: `diff[l] += v` switches it on, `diff[r + 1] -= v` switches it off. One running total over `diff` then produces the final array."
+          },
+          {
+            "figure": "6 zeros.  add 5 to 1..3, add 2 to 2..5\n\nindex     0   1   2   3   4   5   6\ndiff      0   5   2   0  -5   0  -2\nrunning   0   5   7   7   2   2"
+          },
+          {
+            "text": "`diff` has n + 1 slots so that `r + 1` is always a valid index. Each update costs two writes, however long its range is."
+          }
+        ]
+      },
+      {
+        "title": "Grids: the same idea in 2D",
+        "blocks": [
+          {
+            "text": "For rectangle sums in a grid, `pre[r][c]` holds the total of everything above and to the left of that point, with a padding row and column of zeros. A query combines four of those totals:"
+          },
+          {
+            "figure": "+-------+-------+\n|   A   |   B   |\n+-------+-------+\n|   C   |   D   |\n+-------+-------+\n\nD = all - (A + B) - (A + C) + A"
+          },
+          {
+            "text": "\"All\" is the total up to the bottom-right corner of D. Removing the strip above and the strip to the left takes A away twice, so it is added back once. Building the table uses the same four-corner rule, cell by cell."
+          }
+        ]
+      },
+      {
+        "title": "When to reach for it, and what it costs",
+        "blocks": [
+          {
+            "bullets": [
+              "Many range sums on data that does not change.",
+              "Count or measure subarrays with sum exactly `k`, especially with negatives.",
+              "\"Divisible by `k`\" or \"equal numbers of two kinds\".",
+              "An answer at `i` built from everything left of it and everything right of it.",
+              "Many range updates followed by a single read: difference array."
+            ]
+          },
+          {
+            "text": "What it gets confused with: a threshold on non-negative values (sum at least `s`) is a sliding window, with no dictionary (see {{sliding-window-shortest}}). The **largest** subarray sum is Kadane's algorithm, one pass in which each index either extends the previous run or starts a new one ({{dp-1d}} derives it), since there is no target to look up. Updates mixed in between queries need a Fenwick tree or a segment tree, because one change invalidates every later prefix. Those are trees of block sums (the whole array, each half, each quarter, down to single elements), so an update or a range sum touches only about log n stored values."
+          },
+          {
+            "figure": "build the prefix array     O(n)\none range sum              O(1)\ncount or longest, sum k    O(n)\nleft and right sweeps      O(n)\nm range updates + 1 read   O(n + m)\ngrid: build / query        O(R*C) / O(1)\nextra space                O(n)"
+          },
+          {
+            "text": "The dictionary can hold up to n + 1 different prefix values, which is where the O(n) space comes from. If the totals can pass about 2.1 billion, make `sum` and `pre` a `long`."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Many range-sum queries on an array (or grid) that does not change.",
+      "Count or find subarrays with sum exactly `k`, especially when values can be negative or zero.",
+      "Subarray sums divisible by `k`, or equal numbers of two kinds of element (map one kind to +1 and the other to -1).",
+      "Longest or shortest subarray with a given sum when a sliding window is invalid because of negatives.",
+      "Many range updates ('add `v` to every index in `l..r`') followed by one read of the final array: use a difference array.",
+      "An answer at index `i` that combines everything to its left with everything to its right (pivot index, product except self)."
+    ],
+    "notWhen": [
+      "If all values are non-negative and the condition is a threshold (sum `>= s`, sum `<= k`), use a sliding window ({{sliding-window-shortest}} for sum `>= s`, {{sliding-window-longest}} for sum `<= k`) because the sum is monotonic in the window ends: O(n) time, O(1) space, no dictionary.",
+      "If you want the **maximum** subarray sum, use Kadane's algorithm (one pass in which each index either extends the previous run or starts a new one; {{dp-1d}} derives it) because there is no target value to look up, only the best sum ending at each index.",
+      "If point updates are interleaved with range queries, use a Fenwick tree or a segment tree. Both are trees of block sums: a segment tree stores the sum of the whole array, of each half, of each quarter, and so on down to single elements, and a Fenwick tree is a compact form of the same idea. One changed element touches only about log n stored sums and any range is assembled from about log n blocks, so both operations become O(log n), whereas a prefix array needs an O(n) repair after every update.",
+      "If there is only a single range query, use a plain loop over the range because building the prefix array costs O(n) and saves nothing."
+    ],
+    "template": "int[] BuildPrefix(int[] a) {\n    int[] pre = new int[a.Length + 1];\n    for (int i = 0; i < a.Length; i++) {\n        pre[i + 1] = pre[i] + a[i];\n    }\n    return pre;\n}\n\nint RangeSum(int[] pre, int i, int j) {\n    return pre[j + 1] - pre[i];\n}\n\nint SubarraySum(int[] a, int k) {\n    var cnt = new Dictionary<int, int>();\n    cnt[0] = 1;\n    int sum = 0, res = 0;\n    foreach (int x in a) {\n        sum += x;\n        if (cnt.TryGetValue(sum - k, out int c)) {\n            res += c;\n        }\n        cnt[sum] = cnt.GetValueOrDefault(sum) + 1;\n    }\n    return res;\n}",
+    "templateNotes": [
+      "`pre` has `a.Length + 1` slots and `pre[0] = 0`: `pre[i]` is the sum of the first `i` elements, not the sum up to index `i`.",
+      "`RangeSum` is inclusive on both ends: `pre[j + 1]` covers `a[0..j]`, and subtracting `pre[i]` removes `a[0..i-1]`.",
+      "`cnt[0] = 1` stands for the empty prefix. Without it, a subarray that starts at index 0 is never counted.",
+      "Look up `sum - k` (the earlier prefix you need), not `k - sum`.",
+      "Look up **before** recording the current prefix. Recording first would let a prefix pair with itself, which counts an empty subarray whenever `k == 0`.",
+      "To customise: store the first index instead of a count for 'longest', and store remainders for 'divisible by `k`'."
+    ],
+    "walkthrough": "`a = [2, -1, 3, 1]`. `BuildPrefix` gives `pre = [0, 2, 1, 4, 5]`.\n`RangeSum(pre, 1, 2)` is `pre[3] - pre[1] = 4 - 2 = 2`, which matches -1 + 3.\n\nNow `SubarraySum(a, 3)`, starting with `cnt = {0: 1}`.\n`x = 2`: sum 2, look up 2 - 3 = -1, absent; record 2.\n`x = -1`: sum 1, look up -2, absent; record 1.\n`x = 3`: sum 4, look up 1, found once, so `res = 1` (the subarray `[3]`); record 4.\n`x = 1`: sum 5, look up 2, found once, so `res = 2` (the subarray `[-1, 3, 1]`); record 5.\nIt returns 2.",
+    "time": "O(n) build, O(1) per query",
+    "space": "O(n)",
+    "complexityWhy": "Building `pre` is one pass and each range query is a single subtraction, so `q` queries cost O(n + q) in total. The dictionary sweep is also one pass with O(1) expected work per element. Both keep up to n + 1 prefix values, hence O(n) space; the dictionary reaches that size when every prefix sum is distinct. If the array is updated between queries, the prefix array needs an O(n) repair per update, which is when a Fenwick tree takes over.",
+    "pitfalls": [
+      "Off-by-one from forgetting the leading 0: with a padded array the range `i..j` is `pre[j + 1] - pre[i]`, never `pre[j] - pre[i]`.",
+      "Forgetting the seed (`cnt[0] = 1`, or index -1 when measuring lengths): subarrays starting at index 0 silently vanish.",
+      "Using a sliding window for 'sum equals `k`' when values can be negative: the window sum is no longer monotonic, so growing and shrinking skip valid subarrays.",
+      "Negative remainders: in C#, `-7 % 3` is `-1`, so normalise with `((sum % k) + k) % k` before using a remainder as a key or an index.",
+      "Overwriting the stored index in a 'longest subarray' search: keep the **first** index of each prefix sum (`TryAdd`), or the answer gets shorter.",
+      "Overflow: 100,000 values of 10^9 need a `long` running sum."
+    ],
+    "csharpTips": [
+      "`cnt.GetValueOrDefault(key)` returns 0 for a missing `int` value, so `cnt[key] = cnt.GetValueOrDefault(key) + 1` is a one-line increment. Reading `cnt[key]` directly throws `KeyNotFoundException` when the key is absent.",
+      "`first.TryAdd(sum, i)` inserts only if the key is new and returns `false` otherwise without throwing, which is exactly 'remember the first index'.",
+      "The `%` operator keeps the sign of the left operand: `-7 % 3 == -1`. Use `((x % k) + k) % k` for a remainder in `0..k-1`.",
+      "For a 2D prefix table, `new int[rows + 1, cols + 1]` is zero-filled in a single allocation; with a jagged `int[][]` you must allocate each row yourself."
+    ]
+  },
+  "problems": [
+    {
+      "id": "prefix-sum-p1",
+      "title": "Pivot index",
+      "difficulty": "Easy",
+      "prompt": "Return the leftmost index `i` such that the sum of the elements strictly left of `i` equals the sum of the elements strictly right of `i` (an empty side sums to 0), or -1 if there is none. Example: `a = [2, 1, -1, 4, 2]` gives 3, because the left side is 2 + 1 - 1 = 2 and the right side is 2.",
+      "insight": "**Key insight:** The right-hand sum never needs its own loop: once `total` is known, the sum right of `i` is `total - left - a[i]`. So one sweep keeps `left` as the sum before `i`, tests the equality, and only then adds `a[i]`; testing before adding is what keeps the pivot itself out of `left`.\n\nYou do not need a prefix array, only the idea behind it: if `left` is the sum before `i` and `total` is the sum of everything, the right side is `total - left - a[i]`. Sweep once, test, then add `a[i]` to `left`. Testing **before** adding is the whole trick; after adding, `left` would include the pivot itself.",
+      "code": "int PivotIndex(int[] a) {\n    int total = 0;\n    foreach (int x in a) {\n        total += x;\n    }\n    int left = 0;\n    for (int i = 0; i < a.Length; i++) {\n        if (left == total - left - a[i]) {\n            return i;\n        }\n        left += a[i];\n    }\n    return -1;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. One pass computes `total` and a second pass does O(1) work per index, so O(n) time. Only two running totals are stored; the prefix array is implicit in `left`, so the extra space is O(1)."
+    },
+    {
+      "id": "prefix-sum-p2",
+      "title": "Subarray sums divisible by k",
+      "difficulty": "Medium",
+      "prompt": "Given `int[] a` (values may be negative) and `k > 0`, count the non-empty contiguous subarrays whose sum is divisible by `k`. Example: `a = [-1, 2, 5, -3]`, `k = 3` gives 3: the subarrays `[-1, 2, 5]`, `[-1, 2, 5, -3]` and `[-3]`.",
+      "insight": "**Key insight:** A subarray sum is divisible by `k` exactly when the prefix sums at its two ends leave the same remainder, because their difference is then a multiple of `k`. So count each remainder as it appears and add the earlier count at every step, with `cnt[0] = 1` for the empty prefix. In C# `%` can go negative, so `((sum % k) + k) % k` folds it into `0..k-1` first.\n\n`a[i..j]` is divisible by `k` exactly when the prefix before `i` and the prefix through `j` leave the **same remainder**, because their difference is then a multiple of `k`. So for each prefix, count how many earlier prefixes share its remainder. Remainder 0 is seeded with 1 for the empty prefix. C# gives negative remainders for negative sums, so normalise into `0..k-1` first; otherwise -1 and `k - 1` are treated as different remainders, and here -1 would be an invalid array index.\n\nIn the trace, `rem` is the remainder after the fix and `cnt[rem]` is the count read **before** the increment: how many earlier prefixes share that remainder. Reading before incrementing keeps a prefix from pairing with itself.",
+      "code": "int SubarraysDivByK(int[] a, int k) {\n    int[] cnt = new int[k];\n    cnt[0] = 1;\n    int sum = 0, res = 0;\n    foreach (int x in a) {\n        sum += x;\n        int rem = ((sum % k) + k) % k;\n        res += cnt[rem];\n        cnt[rem]++;\n    }\n    return res;\n}",
+      "time": "O(n + k)",
+      "space": "O(k)",
+      "complexityWhy": "n is `a.Length`. The sweep does O(1) work per element and allocating the zeroed `cnt` array costs O(k), so O(n + k) time and O(k) space. If `k` can be far larger than n, swap the array for a `Dictionary<int, int>`: at most n + 1 distinct remainders ever occur, giving O(n) time and O(min(n, k)) space.",
+      "trace": "a = [-1, 2, 5, -3], k = 3\ncnt[0] starts at 1 (empty prefix)\n\nx    sum  rem  cnt[rem]  res\n-1   -1   2    0         0\n 2    1   1    0         0\n 5    6   0    1         1\n-3    3   0    2         3"
+    },
+    {
+      "id": "prefix-sum-p3",
+      "title": "Seats reserved per flight",
+      "difficulty": "Medium",
+      "prompt": "There are `n` flights numbered 1 to `n`. Each booking `[first, last, seats]` reserves `seats` on every flight from `first` to `last` inclusive. Return an array with the total seats reserved on each flight. Example: `n = 4` with bookings `[1, 2, 10]`, `[2, 4, 5]` and `[3, 3, 20]` gives `[10, 15, 25, 5]`.",
+      "insight": "**Key insight:** Record only where each booking starts and stops mattering: add `seats` at the first flight and subtract it at the slot just past the last. One running sum over `diff` then rebuilds every total, because each booking is switched on at its start and off after its end. Each booking costs two writes instead of a loop over its range.\n\nUpdating every flight in every range is O(n) per booking. Instead record only where each booking **starts and stops** mattering: add `seats` at the first flight and subtract it just past the last. A running sum over that difference array then rebuilds the real totals, because each booking's contribution switches on at its start and off after its end. The array has `n + 1` slots so that 'just past the last flight' is always a valid index.\n\nFlights are numbered from 1 and the array from 0, so flight `first` is index `b[0] - 1`, and the slot just past flight `last` is index `b[1]` with no `+ 1`.\n\nThe trace shows the two writes made by each booking of the example, the finished `diff`, and its running sum over the first 4 slots, which is the answer.",
+      "code": "int[] SeatsPerFlight(int[][] bookings, int n) {\n    int[] diff = new int[n + 1];\n    foreach (int[] b in bookings) {\n        diff[b[0] - 1] += b[2];\n        diff[b[1]] -= b[2];\n    }\n    int[] res = new int[n];\n    int run = 0;\n    for (int i = 0; i < n; i++) {\n        run += diff[i];\n        res[i] = run;\n    }\n    return res;\n}",
+      "time": "O(n + m)",
+      "space": "O(n)",
+      "complexityWhy": "m is the number of bookings and n the number of flights. Each booking does two O(1) writes whatever the length of its range, and one final pass of n steps builds the result: O(n + m). The naive approach is O(n * m) when ranges are long. The difference array takes n + 1 ints.",
+      "trace": "n = 4, so diff has 5 slots\n\nindex       0    1    2    3    4\n[1,2,10]  +10       -10\n[2,4,5]         +5             -5\n[3,3,20]            +20  -20\ndiff       10    5   10  -20   -5\nrunning    10   15   25    5"
+    },
+    {
+      "id": "prefix-sum-p4",
+      "title": "Rectangle sums in a grid",
+      "difficulty": "Medium",
+      "prompt": "Design a type that is built once from an `int[][] g` and then answers many queries: the sum of all cells in the rectangle with top-left `(r1, c1)` and bottom-right `(r2, c2)`, inclusive. Each query must be O(1). Example: for `g = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]`, the rectangle `(1, 1)` to `(2, 2)` sums to 5 + 6 + 8 + 9 = 28.",
+      "insight": "**Key insight:** Store in `pre[r][c]` the sum of the whole rectangle from the origin, with a padding row and column of zeros. Any rectangle is then four lookups: the big corner rectangle minus the strip above and the strip to the left, plus the overlap that was subtracted twice. Building `pre` uses the same add, subtract, add-back shape in reverse.\n\nLet `pre[r][c]` be the sum of the rectangle from the origin up to but not including row `r` and column `c`, with a padding row and column of zeros. To build a cell, add the rectangle above and the rectangle to the left, subtract their overlap (it was counted twice) and add the cell itself. A query is the same add-and-subtract bookkeeping in reverse: take the big rectangle, remove the strip above and the strip to the left, and add back the corner that was removed twice.\n\nThe trace shows `pre` for the example grid and the four cells that the query `(1, 1)` to `(2, 2)` combines.",
+      "code": "class RegionSum {\n    private readonly int[][] pre;\n\n    public RegionSum(int[][] g) {\n        int rows = g.Length, cols = g[0].Length;\n        pre = new int[rows + 1][];\n        pre[0] = new int[cols + 1];\n        for (int r = 0; r < rows; r++) {\n            pre[r + 1] = new int[cols + 1];\n            for (int c = 0; c < cols; c++) {\n                pre[r + 1][c + 1] = g[r][c]\n                    + pre[r][c + 1]\n                    + pre[r + 1][c]\n                    - pre[r][c];\n            }\n        }\n    }\n\n    public int Sum(int r1, int c1,\n                   int r2, int c2) {\n        return pre[r2 + 1][c2 + 1]\n             - pre[r1][c2 + 1]\n             - pre[r2 + 1][c1]\n             + pre[r1][c1];\n    }\n}",
+      "time": "O(R * C) build, O(1) per query",
+      "space": "O(R * C)",
+      "complexityWhy": "R and C are the grid dimensions. The constructor fills each of the (R + 1) * (C + 1) cells once with O(1) work, and a query reads four cells. So q queries cost O(R * C + q) overall, against O(R * C) per query for a direct loop. The table itself is the O(R * C) extra space.",
+      "trace": "g = [[1,2,3],[4,5,6],[7,8,9]]\n\npre    c=0  c=1  c=2  c=3\nr=0      0    0    0    0\nr=1      0    1    3    6\nr=2      0    5   12   21\nr=3      0   12   27   45\n\nSum(1, 1, 2, 2):\npre[3][3]    45   whole block\npre[1][3]   - 6   strip above, row 0\npre[3][1]   -12   strip left, column 0\npre[1][1]   + 1   shared corner\n            = 28"
+    }
+  ],
+  "questions": [
+    {
+      "id": "prefix-sum-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An `int[] a` of 100,000 values never changes. You must answer 100,000 queries, each asking for the sum of `a[i..j]`, in O(1) per query. Which approach?",
+      "options": [
+        "Sliding window re-run from `i` to `j` for each query",
+        "Fenwick tree: prefix query at `j` minus one at `i - 1`",
+        "Prefix sum array built once, one subtraction per query",
+        "Kadane's algorithm restricted to `a[i..j]`"
+      ],
+      "answer": 2,
+      "explanation": "With no updates, `pre[j + 1] - pre[i]` answers every query in O(1) after an O(n) build. A Fenwick tree (a tree of block sums, built so that the array can also be updated cheaply) also gives correct sums, but at O(log n) per query; its extra machinery only pays off when the array changes between queries. Re-summing each range is O(n) per query, and Kadane's algorithm (a one-pass scan covered in {{dp-1d}}) finds a maximum subarray, which is a different question.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given `int[] a` with positive, negative and zero values, count the contiguous subarrays whose sum is exactly `k`, in O(n). Which approach?",
+      "options": [
+        "Prefix sums with a dictionary counting earlier prefixes",
+        "Variable-size sliding window that shrinks when sum > k",
+        "Kadane's algorithm, resetting when the sum passes k",
+        "Sort the array, then two pointers from both ends"
+      ],
+      "answer": 0,
+      "explanation": "A subarray ending here sums to `k` exactly when an earlier prefix equals `sum - k`, so a dictionary of prefix counts gives the answer in one pass and is indifferent to the sign of the values. The sliding window ({{sliding-window-longest}}) is the classic trap: with negatives, growing the window can lower the sum and shrinking can raise it, so 'shrink when too big' skips valid subarrays. Kadane's algorithm (the largest-subarray-sum scan in {{dp-1d}}) maximises a sum rather than matching one, and sorting destroys contiguity.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "All values in `int[] a` are **positive**. Find the length of the longest contiguous subarray whose sum is at most `k`, in O(n) time and O(1) extra space. Which approach?",
+      "options": [
+        "Prefix sums with a dictionary of first indices",
+        "Sliding window: grow right, shrink while sum > k",
+        "Prefix sums, then a binary search per start index",
+        "Kadane's algorithm with the sum capped at k"
+      ],
+      "answer": 1,
+      "explanation": "Positive values make the window sum monotonic: extending right only increases it and dropping from the left only decreases it, so a sliding window (the {{sliding-window-longest}} template) visits each element at most twice and needs no extra memory. The dictionary technique finds sums **equal** to a target, not 'at most', and costs O(n) space. Prefix sums plus {{binary-search|binary search}} does work for positive values, but it is O(n log n) time and O(n) space. Reach for prefix sums with a dictionary when negatives break the window, not before.",
+      "after": 12,
+      "uses": "sliding-window-longest"
+    },
+    {
+      "id": "prefix-sum-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given `int[] a` with positive and negative values, return the largest sum of any non-empty contiguous subarray. Which approach is the standard O(n) time, O(1) space fit?",
+      "options": [
+        "Prefix sums with a dictionary of prefix counts",
+        "Fixed-size sliding window, keeping the best window",
+        "Prefix sum array, then compare every pair of prefixes",
+        "Kadane's algorithm: best sum ending at each index"
+      ],
+      "answer": 3,
+      "explanation": "There is no target value to look up, so a dictionary of prefix counts has nothing to match; this is an optimisation question. Kadane's algorithm keeps the best sum of a subarray ending at the current index (extend the previous one or start fresh) and the best seen overall: O(n) time, O(1) space. The {{dp-1d}} lesson derives it. Comparing every pair of prefixes is correct but O(n^2), and a fixed-size window ({{sliding-window-fixed}}) cannot work because the best length is unknown. Kadane is the same idea as 'current prefix minus the smallest earlier prefix', done without storing the prefixes.",
+      "after": 11,
+      "uses": "dp-1d"
+    },
+    {
+      "id": "prefix-sum-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An array receives 100,000 operations in mixed order: either 'set `a[i] = v`' or 'return the sum of `a[i..j]`'. Which structure keeps **both** operations fast?",
+      "options": [
+        "Fenwick tree (or segment tree): O(log n) for each",
+        "Prefix sum array, repaired after every update",
+        "Difference array with one final prefix pass",
+        "Prefix sums with a dictionary of prefix counts"
+      ],
+      "answer": 0,
+      "explanation": "A prefix array gives O(1) queries, but one changed element invalidates every later prefix, so each update costs O(n) to repair: 100,000 updates on a large array is far too slow. A Fenwick or segment tree balances the two at O(log n) each: it is a tree of block sums (the whole array, each half, each quarter, and so on), so one update or one range sum touches only about log n stored values. A difference array is the mirror image: cheap range updates, but the values are only available after a full pass, so it cannot serve queries that are interleaved with updates. The signal for leaving plain prefix sums is 'updates between queries'.",
+      "after": 12
+    },
+    {
+      "id": "prefix-sum-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given non-negative `int[] a` and `k > 0`, decide whether some contiguous subarray of length at least 2 has a sum that is a multiple of `k`. Which approach gives O(n)?",
+      "options": [
+        "Variable-size sliding window, shrinking past a multiple",
+        "Kadane's algorithm on the values reduced mod `k`",
+        "Prefix sums mod `k`, with a dictionary of first indices",
+        "Prefix sum array, then check every pair of prefixes"
+      ],
+      "answer": 2,
+      "explanation": "A subarray sum is a multiple of `k` exactly when the prefixes on either side of it have the same remainder, so store the first index at which each remainder appears and look for a repeat at least two positions later. Non-negative values make a sliding window ({{sliding-window-longest}}) tempting, but a window needs a threshold condition that flips once as it grows; 'is a multiple of `k`' flips on and off repeatedly, so there is no rule for when to shrink. Checking all pairs of prefixes is correct but O(n^2). Kadane's algorithm (the largest-subarray-sum scan, see {{dp-1d}}) optimises a sum and has no notion of divisibility.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You build a prefix sum array over `n` elements and then answer `q` range-sum queries. What is the total time?",
+      "options": [
+        "O(n * q)",
+        "O(n + q)",
+        "O(q log n)",
+        "O(n log n + q)"
+      ],
+      "answer": 1,
+      "explanation": "The build is one pass, O(n), and each query is one subtraction, O(1), so the total is O(n + q). O(n * q) is the cost of re-summing each range without the prefix array. Logarithmic factors belong to tree structures and sorting, neither of which is involved here.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "'Count subarrays with sum `k`' is solved with a running sum and a `Dictionary<int, int>` of prefix counts. What is the worst-case extra space for an array of `n` elements, and when does it occur?",
+      "options": [
+        "O(1), since only the running sum is kept",
+        "O(k), one entry per value from 0 to k",
+        "O(n^2), one entry per subarray examined",
+        "O(n), when every prefix sum is distinct"
+      ],
+      "answer": 3,
+      "explanation": "The dictionary holds one entry per **distinct prefix sum**, and an input such as all positive values makes all n + 1 prefixes distinct, so O(n). The running sum alone is not enough, because the lookup needs every earlier prefix. The size has nothing to do with the magnitude of `k`, and the method never materialises the O(n^2) subarrays; avoiding that is the whole point.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "An array of `n` zeros receives `m` updates, each adding `v` to every index in `l..r`, and is read once at the end. Using a difference array, what is the total time?",
+      "options": [
+        "O(n * m)",
+        "O(m log n)",
+        "O(n + m)",
+        "O(n log m)"
+      ],
+      "answer": 2,
+      "explanation": "Each update writes two cells (`+v` at `l`, `-v` at `r + 1`) however long the range is, so `m` updates cost O(m); a single prefix pass of O(n) then produces the final values. O(n * m) is the naive loop over each range, which long ranges punish. O(m log n) is what a Fenwick or segment tree (trees of block sums in which an update and a range sum each cost O(log n)) would cost, and that is only needed when reads are interleaved with the updates.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This counts the subarrays whose sum is divisible by `k`. With `n = a.Length`, what are its time and extra space?",
+      "code": "int[] cnt = new int[k];\nint sum = 0;\ncnt[0] = 1;\nforeach (int x in a) {\n    sum = ((sum + x) % k + k) % k;\n    cnt[sum]++;\n}\nlong res = 0;\nforeach (int c in cnt) {\n    res += (long)c * (c - 1) / 2;\n}\nreturn res;",
+      "options": [
+        "O(n + k) time, O(k) space",
+        "O(n) time, O(n) space",
+        "O(n) time, O(k) space",
+        "O(n * k) time, O(k) space"
+      ],
+      "answer": 0,
+      "explanation": "The sweep over `a` is O(n), but the code also allocates and zero-fills `k` counters and then loops over all of them, which is O(k) whatever n is. So the time is O(n + k) and the space O(k). 'O(n) time' is the trap: with `k = 10^9` and ten elements, the final loop and the roughly 4 GB allocation dominate everything. A dictionary keyed by remainder holds at most n + 1 entries and restores O(n) time and space when `k` is large.",
+      "after": 16
+    },
+    {
+      "id": "prefix-sum-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "To count the sub-matrices of an `R x C` grid that sum to `target`, you fix every pair of rows (top, bottom), collapse the rows between them into a 1D array of `C` column sums in O(C) using per-column prefix sums, and run the dictionary-based 'subarray sum equals k' on that array. What is the total time?",
+      "options": [
+        "O(R * C)",
+        "O(R^2 * C)",
+        "O(R^2 * C^2)",
+        "O(R * C * log(R * C))"
+      ],
+      "answer": 1,
+      "explanation": "There are O(R^2) pairs of rows. For each pair the column sums come from prefix sums in O(C) and the 1D dictionary pass is another O(C), so the total is O(R^2 * C). O(R^2 * C^2) is the cost of enumerating every rectangle with a 2D prefix table and no dictionary; the 1D trick removes one factor of C. O(R * C) is only the cost of building the prefix sums, not of examining the row pairs. If R is larger than C, transpose first so that the squared dimension is the smaller one.",
+      "after": 18
+    },
+    {
+      "id": "prefix-sum-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A prefix array over `n` elements serves range-sum queries. Whenever `a[i]` changes, the code recomputes `pre[i + 1]` through `pre[n]`. For `u` updates and `q` queries arriving in mixed order, what is the worst-case total time?",
+      "options": [
+        "O(u + q)",
+        "O((u + q) log n)",
+        "O(u + q * n)",
+        "O(u * n + q)"
+      ],
+      "answer": 3,
+      "explanation": "Queries stay O(1), but an update near the front of the array forces a repair of almost all n prefixes, so `u` updates cost O(u * n) in the worst case: O(u * n + q) in total. O(u + q) pretends updates are free, and O(u + q * n) has the costs the wrong way round (that is 'no prefix array, loop per query'). O((u + q) log n) is what a Fenwick tree (a tree of block sums in which an update and a query each touch about log n values) achieves, and is the reason to switch structures when updates are frequent.",
+      "after": 12
+    },
+    {
+      "id": "prefix-sum-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the prefix build and the inclusive range-sum query for `a[lo..hi]`.",
+      "code": "int[] pre = [[1]];\nfor (int i = 0; i < a.Length; i++) {\n    pre[i + 1] = [[2]];\n}\n// sum of a[lo..hi], both inclusive\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "new int[a.Length]",
+            "new int[a.Length + 1]",
+            "new int[a.Length - 1]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pre[i] + a[i]",
+            "pre[i + 1] + a[i]",
+            "pre[i] + a[i + 1]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "pre[hi] - pre[lo]",
+            "pre[hi + 1] - pre[lo + 1]",
+            "pre[hi + 1] - pre[lo]",
+            "pre[hi] - pre[lo - 1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`pre[i]` holds the sum of the first `i` elements, so it needs `a.Length + 1` slots with `pre[0] = 0`, and each new entry is the previous prefix plus the current element. The sum of `a[lo..hi]` is 'everything through `hi`' minus 'everything before `lo`': `pre[hi + 1] - pre[lo]`. `pre[hi] - pre[lo]` drops `a[hi]`, and `pre[hi] - pre[lo - 1]` is the formula for an unpadded prefix array; here it is shifted by one and reads index -1 when `lo` is 0.",
+      "after": 3
+    },
+    {
+      "id": "prefix-sum-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the search for the length of the **longest** subarray with sum exactly `k` (values may be negative; return 0 if there is none).",
+      "code": "var first = new Dictionary<int, int>();\n[[1]];\nint sum = 0, best = 0;\nfor (int i = 0; i < a.Length; i++) {\n    sum += a[i];\n    if (first.TryGetValue(sum - k, out int j)) {\n        best = Math.Max(best, [[2]]);\n    }\n    [[3]];\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "first[0] = 0",
+            "first[0] = 1",
+            "first[0] = -1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "i - j + 1",
+            "i - j",
+            "i - j - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "first[sum] = i",
+            "first.TryAdd(sum, i)",
+            "first.TryAdd(sum - k, i)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A subarray `a[j + 1..i]` has sum `k` when the prefix through `j` equals `sum - k`, and its length is `i - j`. The empty prefix must behave like 'index -1' so that a subarray starting at 0 gets length `i + 1`; seeding 0 or 1 makes those answers too short. To maximise the length you want the **earliest** index for each prefix sum, so `TryAdd` (which keeps an existing entry) is right, while `first[sum] = i` overwrites it with a later, worse index: for `a = [0, 5]`, `k = 5` it reports 1 instead of 2.",
+      "after": 6
+    },
+    {
+      "id": "prefix-sum-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete 'product of array except self': `res[i]` must be the product of every element other than `a[i]`, without using division.",
+      "code": "int n = a.Length;\nint[] res = new int[n];\nres[0] = 1;\nfor (int i = 1; i < n; i++) {\n    res[i] = [[1]];\n}\nint suf = 1;\nfor (int i = n - 1; i >= 0; i--) {\n    [[2]];\n    [[3]];\n}\nreturn res;",
+      "blanks": [
+        {
+          "options": [
+            "res[i - 1] * a[i]",
+            "res[i - 1] * a[i - 1]",
+            "res[i] * a[i - 1]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "suf *= a[i]",
+            "res[i] *= suf",
+            "res[i] = suf"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "res[i] *= suf",
+            "suf *= a[i]",
+            "suf *= a[i - 1]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The first loop fills `res[i]` with the product of everything **left** of `i`: the previous prefix product times `a[i - 1]`, never `a[i]` itself. The second loop sweeps right to left with `suf`, the product of everything right of `i`. Order matters: multiply `res[i]` by `suf` first, and only then fold `a[i]` into `suf` for the next index; the other way round includes `a[i]` in its own answer. For `a = [2, 3, 4]` the prefix pass gives `[1, 2, 6]` and the suffix pass turns it into `[12, 8, 6]`.",
+      "after": 8
+    },
+    {
+      "id": "prefix-sum-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Each update `u = [l, r, v]` adds `v` to every index in `l..r` inclusive (0-based) of an array of `n` zeros. Complete the difference-array solution.",
+      "code": "int[] diff = new int[n + 1];\nforeach (int[] u in updates) {\n    diff[u[0]] += u[2];\n    [[1]];\n}\nint[] res = new int[n];\nint run = 0;\nfor (int i = 0; i < n; i++) {\n    [[2]];\n    res[i] = run;\n}\nreturn res;",
+      "blanks": [
+        {
+          "options": [
+            "diff[u[1]] -= u[2]",
+            "diff[u[1] + 1] -= u[2]",
+            "diff[u[1] + 1] += u[2]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "run = diff[i]",
+            "run += diff[i + 1]",
+            "run += diff[i]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A range update is recorded as two point changes: `+v` where the range starts and `-v` one position **after** it ends, at `r + 1`, so that index `r` itself still receives `v`. Subtracting at `u[1]` cuts the range one short. The final values are the running sum of `diff`, so `run` must accumulate with `+=`; assigning `run = diff[i]` just copies the markers. The extra slot (`n + 1`) makes `r + 1` a valid index even when `r` is the last position.",
+      "after": 9
+    },
+    {
+      "id": "prefix-sum-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the 2D prefix table, where `pre[r][c]` is the sum of all cells of `g` in rows `0..r-1` and columns `0..c-1`.",
+      "code": "var pre = new int[rows + 1][];\nfor (int r = 0; r <= rows; r++) {\n    pre[r] = new int[cols + 1];\n}\nfor (int r = 0; r < rows; r++) {\n    for (int c = 0; c < cols; c++) {\n        pre[r + 1][c + 1] = g[r][c]\n            + [[1]]\n            + pre[r + 1][c]\n            - [[2]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "pre[r][c]",
+            "pre[r][c + 1]",
+            "pre[r + 1][c + 1]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pre[r + 1][c + 1]",
+            "g[r][c]",
+            "pre[r][c]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The rectangle ending at cell `(r, c)` is the cell itself, plus the rectangle above it (`pre[r][c + 1]`), plus the rectangle to its left (`pre[r + 1][c]`). Those two overlap in the block above-left, `pre[r][c]`, which has now been added twice, so it is subtracted once. Using `pre[r][c]` for the 'above' term and then subtracting it again leaves only a per-row running sum. The padding row and column of zeros mean the formula needs no special case at the top and left edges.",
+      "after": 18
+    },
+    {
+      "id": "prefix-sum-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the pivot-index search: return the leftmost `i` where the sum strictly left of `i` equals the sum strictly right of `i`, or -1.",
+      "lines": [
+        "int total = a.Sum(), left = 0;",
+        "for (int i = 0; i < a.Length; i++) {",
+        "    if (left == total - left - a[i]) return i;",
+        "    left += a[i];",
+        "}",
+        "return -1;"
+      ],
+      "explanation": "`left` is the sum strictly before `i`, so the right side is `total - left - a[i]`. The comparison must come **before** `left += a[i]`; after the addition `left` would already contain the pivot element and the test would be wrong. `return -1` sits after the loop, because only then has every index been tried. The running `left` is a prefix sum kept in a single variable.",
+      "after": 15
+    },
+    {
+      "id": "prefix-sum-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` contains only 0s and 1s. Arrange the body of the loop `for (int i = 0; i < a.Length; i++)` that finds the longest subarray with equally many 0s and 1s. `first` maps a running sum to the earliest index where it occurred and starts as `{0: -1}`; `sum` and `best` start at 0.",
+      "lines": [
+        "sum += a[i] == 1 ? 1 : -1;",
+        "if (first.TryGetValue(sum, out int j)) {",
+        "    best = Math.Max(best, i - j);",
+        "} else {",
+        "    first[sum] = i;",
+        "}"
+      ],
+      "explanation": "Counting each 0 as -1 turns 'equally many 0s and 1s' into 'subarray sum is 0', which happens exactly when the same running sum is seen twice. So the sum is updated first and then looked up. If it was seen before at index `j`, the subarray `j + 1..i` is balanced and has length `i - j`; the stored index is left alone, because the earliest occurrence gives the longest span. Only a sum seen for the first time is recorded. Swapping the two branch bodies would overwrite the earliest index and measure lengths from a meaningless `j` for unseen sums.",
+      "after": 7
+    },
+    {
+      "id": "prefix-sum-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange 'count subarrays with sum `k`', where `k` may be any int including 0. Already declared: `var cnt = new Dictionary<int, int>();` and `int sum = 0, res = 0;`.",
+      "lines": [
+        "cnt[0] = 1;",
+        "foreach (int x in a) {",
+        "    sum += x;",
+        "    res += cnt.GetValueOrDefault(sum - k);",
+        "    cnt[sum] = cnt.GetValueOrDefault(sum) + 1;",
+        "}",
+        "return res;"
+      ],
+      "explanation": "The seed `cnt[0] = 1` goes in before the loop: it is the empty prefix that lets subarrays starting at index 0 be counted. Inside the loop the running sum is extended first, then the dictionary is asked how many **earlier** prefixes equal `sum - k`, and only afterwards is the current prefix recorded. If the record came before the lookup, then for `k == 0` the current prefix would match itself and every position would count an empty subarray.",
+      "after": 5
+    },
+    {
+      "id": "prefix-sum-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`a` has up to 100,000 values, each up to 1,000,000,000. This should return the exact sum of `a[lo..hi]` inclusive. Tap the buggy line.",
+      "code": "long RangeSum(int[] a, int lo, int hi) {\n    long[] pre = new long[a.Length + 1];\n    int sum = 0;\n    for (int i = 0; i < a.Length; i++) {\n        sum += a[i];\n        pre[i + 1] = sum;\n    }\n    return pre[hi + 1] - pre[lo];\n}",
+      "bugLine": 3,
+      "fix": "    long sum = 0;",
+      "explanation": "The prefix array is `long`, but the running total is accumulated in an `int`, which wraps silently once it passes about 2.1 billion (three values of 10^9 are enough). Every later entry of `pre` then stores a wrapped value, and widening it to `long` afterwards cannot recover it. Declaring `sum` as `long` fixes it. The indexing is fine: `pre` has the extra leading slot and `pre[hi + 1] - pre[lo]` is the correct inclusive formula.",
+      "after": 11
+    },
+    {
+      "id": "prefix-sum-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`w` is non-empty with positive weights, and `target` is uniform in `0 .. total - 1`, where `total` is the sum of `w`. This should return index `i` for exactly `w[i]` of the possible targets. Tap the buggy line.",
+      "code": "int PickIndex(int[] w, int target) {\n    int[] pre = new int[w.Length];\n    pre[0] = w[0];\n    for (int i = 1; i < w.Length; i++) {\n        pre[i] = pre[i - 1] + w[i];\n    }\n    int l = 0, r = w.Length - 1;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (pre[m] >= target) r = m;\n        else l = m + 1;\n    }\n    return l;\n}",
+      "bugLine": 10,
+      "fix": "        if (pre[m] > target) r = m;",
+      "explanation": "Here `pre[i]` is the sum of `w[0..i]`, so index `i` should own the targets from `pre[i - 1]` up to `pre[i] - 1`: exactly `w[i]` values. That is 'the first index whose prefix is **strictly greater** than `target`'. With `>=`, a target equal to `pre[i]` is given to index `i` instead of `i + 1`, shifting every bucket by one: for `w = [1, 3]`, targets 0 and 1 both return 0, so the weights behave like 2 and 2. `r = w.Length - 1` is fine, because `target < total` guarantees that the last prefix qualifies.",
+      "after": 18
+    },
+    {
+      "id": "prefix-sum-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "Values in `a` may be negative and `k > 0`. This should count the non-empty subarrays whose sum is divisible by `k`. Tap the buggy line.",
+      "code": "int CountDivisible(int[] a, int k) {\n    var cnt = new Dictionary<int, int>();\n    cnt[0] = 1;\n    int sum = 0, res = 0;\n    foreach (int x in a) {\n        sum += x;\n        int rem = sum % k;\n        int c = cnt.GetValueOrDefault(rem);\n        res += c;\n        cnt[rem] = c + 1;\n    }\n    return res;\n}",
+      "bugLine": 7,
+      "fix": "        int rem = ((sum % k) + k) % k;",
+      "explanation": "In C# the sign of `%` follows the left operand, so a negative running sum gives a negative remainder: with `k = 5`, a sum of -1 yields -1 while a sum of 4 yields 4, although the two are congruent. They land in different dictionary buckets, and the subarray between them (which sums to 5) is never counted: `a = [-1, 5]` returns 0 instead of 1. Nothing crashes, because a dictionary accepts negative keys, which is what makes this bug easy to miss. Normalising with `((sum % k) + k) % k` puts every remainder in `0..k-1`. The seed and the lookup-then-increment order are correct.",
+      "after": 7
+    },
+    {
+      "id": "prefix-sum-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Here `pre` has the **same length** as `a`, and `pre[i]` is the sum of `a[0..i]` inclusive (no leading zero). Select the code that returns the sum of `a[i..j]` for every valid `0 <= i <= j`.",
+      "optionsAreCode": true,
+      "options": [
+        "return pre[j] - pre[i];",
+        "return pre[j] - pre[i - 1];",
+        "return pre[j + 1] - pre[i];",
+        "return i == 0 ? pre[j]\n    : pre[j] - pre[i - 1];"
+      ],
+      "answer": 3,
+      "explanation": "Without the leading zero, 'everything before `i`' is `pre[i - 1]`, which does not exist when `i` is 0, so that case needs its own branch. `pre[j] - pre[i - 1]` on its own reads index -1 and throws for ranges starting at 0. `pre[j] - pre[i]` drops `a[i]`, and `pre[j + 1] - pre[i]` is the padded formula applied to the wrong array: it is shifted by one and can run past the end. This special case is exactly what the extra `pre[0] = 0` slot removes.",
+      "after": 3
+    },
+    {
+      "id": "prefix-sum-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`pre` is the padded prefix array of `a` (`pre[0] = 0`, length `n + 1`). Select the loop that counts the **non-empty** subarrays with sum `k`, for any `k` including 0.",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = 0; i < n; i++)\n    for (int j = i; j <= n; j++)\n        if (pre[j] - pre[i] == k) res++;",
+        "for (int i = 0; i < n; i++)\n    for (int j = i + 1; j <= n; j++)\n        if (pre[j] - pre[i] == k) res++;",
+        "for (int i = 0; i < n; i++)\n    for (int j = i + 1; j < n; j++)\n        if (pre[j] - pre[i] == k) res++;",
+        "for (int i = 1; i <= n; i++)\n    for (int j = i + 1; j <= n; j++)\n        if (pre[j] - pre[i] == k) res++;"
+      ],
+      "answer": 1,
+      "explanation": "`pre[j] - pre[i]` is the sum of `a[i..j-1]`, so a non-empty subarray needs `i < j`, with `i` from 0 (subarrays starting at the first element) and `j` up to `n` (subarrays ending at the last). Starting `j` at `i` adds the empty subarray, whose sum is 0, so it over-counts by `n` when `k == 0` and is silently right otherwise. Stopping at `j < n` never uses `pre[n]` and loses every subarray that ends at the last element; starting `i` at 1 never uses `pre[0]` and loses every subarray that starts at the first. The dictionary solution counts these same `(i, j)` pairs in O(n) instead of O(n^2).",
+      "after": 5
+    },
+    {
+      "id": "prefix-sum-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`pre[r][c]` is the sum of `g` over rows `0..r-1` and columns `0..c-1` (padded with a zero row and column). Select the code that returns the sum of the rectangle with corners `(r1, c1)` and `(r2, c2)`, both inclusive.",
+      "optionsAreCode": true,
+      "options": [
+        "return pre[r2 + 1][c2 + 1]\n     - pre[r1][c2 + 1]\n     - pre[r2 + 1][c1]\n     + pre[r1][c1];",
+        "return pre[r2 + 1][c2 + 1]\n     - pre[r1][c2 + 1]\n     - pre[r2 + 1][c1]\n     - pre[r1][c1];",
+        "return pre[r2][c2]\n     - pre[r1][c2]\n     - pre[r2][c1]\n     + pre[r1][c1];",
+        "return pre[r2 + 1][c2 + 1]\n     - pre[r1 - 1][c2 + 1]\n     - pre[r2 + 1][c1 - 1]\n     + pre[r1 - 1][c1 - 1];"
+      ],
+      "answer": 0,
+      "explanation": "Start with the rectangle from the origin through `(r2, c2)`, which is `pre[r2 + 1][c2 + 1]` in a padded table. Remove the rows above `r1` (`pre[r1][c2 + 1]`) and the columns left of `c1` (`pre[r2 + 1][c1]`); the top-left block was removed twice, so add `pre[r1][c1]` back. Subtracting that corner instead is the classic sign slip. Using `pre[r2][c2]` leaves out row `r2` and column `c2`, and the `r1 - 1` / `c1 - 1` version is the formula for an unpadded table, which here includes one extra row and column and reads index -1 at the edges.",
+      "after": 18
+    },
+    {
+      "id": "prefix-sum-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "After this runs on `a = [3, -1, 4, 2]`, what is `pre[3] - pre[1]`, and which elements does it cover?",
+      "code": "int[] pre = new int[a.Length + 1];\nfor (int i = 0; i < a.Length; i++) {\n    pre[i + 1] = pre[i] + a[i];\n}",
+      "options": [
+        "5, the sum of `a[1..3]`",
+        "6, the sum of `a[0..2]`",
+        "3, the sum of `a[1..2]`",
+        "4, the value of `a[2]` alone"
+      ],
+      "answer": 2,
+      "explanation": "The array is `pre = [0, 3, 2, 6, 8]`, so `pre[3] - pre[1] = 6 - 3 = 3`. `pre[3]` covers the first three elements and `pre[1]` the first one, leaving `a[1]` and `a[2]`: -1 + 4 = 3. The upper index is exclusive in this padded form, which is why `a[3]` is not included (that would give 5), and the lower prefix removes `a[0]` (keeping it would give 6).",
+      "after": 3
+    },
+    {
+      "id": "prefix-sum-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this return for `a = [1, -1, 1, 1]` and `k = 1`?",
+      "code": "var cnt = new Dictionary<int, int>();\ncnt[0] = 1;\nint sum = 0, res = 0;\nforeach (int x in a) {\n    sum += x;\n    res += cnt.GetValueOrDefault(sum - k);\n    cnt[sum] = cnt.GetValueOrDefault(sum) + 1;\n}\nreturn res;",
+      "options": [
+        "4",
+        "5",
+        "3",
+        "6"
+      ],
+      "answer": 1,
+      "explanation": "The running sums are 1, 0, 1, 2: at the first sum 1 the lookup of 0 finds the seed, so `res = 1`. At sum 0 the lookup of -1 finds nothing, and 0 is now recorded twice. At sum 1 the lookup of 0 finds 2: `res = 3`, and prefix 1 is now recorded twice. At sum 2 the lookup of 1 finds 2: `res = 5`. The five subarrays are `[1]` three times (indices 0, 2 and 3), `[1, -1, 1]` and `[-1, 1, 1]`. Answering 3 or 4 usually means forgetting that repeated prefix sums carry counts greater than 1, which is why the dictionary stores counts rather than a set.",
+      "after": 4
+    },
+    {
+      "id": "prefix-sum-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Select all that apply. Which statements about the running-sum plus dictionary solution for 'count subarrays with sum `k`' are true?",
+      "options": [
+        "A set of seen prefix sums would work as well as counts",
+        "It stays correct when the array has negatives and zeros",
+        "Seeding `{0: 1}` is what counts subarrays starting at index 0",
+        "A sliding window gives the same result for any input",
+        "Recording a prefix before its lookup over-counts when `k == 0`"
+      ],
+      "answers": [
+        1,
+        2,
+        4
+      ],
+      "explanation": "The method depends only on the identity 'sum of `a[i..j]` equals the prefix through `j` minus the prefix before `i`', which holds for any integers, so negatives and zeros are fine. The seed represents the empty prefix; without it no subarray starting at index 0 is ever matched. The lookup must precede the insert, or with `k == 0` each prefix matches itself and counts an empty subarray. A set is not enough, because the same prefix sum can occur several times and each occurrence is a different start point. A sliding window ({{sliding-window-longest}}) only works when all values are non-negative.",
+      "after": 5
+    },
+    {
+      "id": "prefix-sum-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "With negatives allowed, 'longest subarray with sum `k`' stores the **first** index of each prefix sum, and 'count subarrays with sum `k`' stores a **count**. For the **shortest** non-empty subarray with sum exactly `k`, what should the dictionary hold for each prefix sum?",
+      "options": [
+        "The most recent index at which it occurred",
+        "The first index at which it occurred",
+        "How many times it has occurred so far",
+        "The smallest prefix sum seen before it"
+      ],
+      "answer": 0,
+      "explanation": "A subarray ending at `i` starts right after an earlier prefix equal to `sum - k`, and its length is `i` minus that prefix's index. To make the length as small as possible you want the **latest** such index, so each prefix sum should map to its most recent position (overwrite on every visit, after the lookup). Keeping the first index maximises the length instead, which is the 'longest' variant. A count tells you how many such subarrays exist but not where they start.",
+      "after": 6
+    },
+    {
+      "id": "prefix-sum-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The sum of `a[i..j]` is `pre[j + 1] - pre[i]`, where `pre[i]` is the sum of the first `i` elements. Which expression gives the sum of the first three elements, `a[0..2]`?",
+      "options": [
+        "`pre[2] - pre[0]`, which is just `pre[2]`",
+        "`pre[3] - pre[1]`, since indices start at 0",
+        "`pre[3] - pre[0]`, which is just `pre[3]`",
+        "`pre[2] - pre[-1]`, which needs a special case"
+      ],
+      "answer": 2,
+      "explanation": "With i = 0 and j = 2 the formula gives `pre[3] - pre[0]`, and `pre[0]` is 0, the total of no elements, so a range starting at index 0 needs no special case. `pre[2]` covers only the first two elements, so `pre[2] - pre[0]` drops `a[2]`. `pre[3] - pre[1]` removes `a[0]`, which belongs to the range."
+    },
+    {
+      "id": "prefix-sum-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "An array of 1,000 values never changes and is asked 200 range-sum questions. In the worst case, about how many additions do plain loops make in total, and about how many steps does the prefix-sum approach need?",
+      "options": [
+        "Loops 1,200; prefix sums 200,000",
+        "Loops 200,000; prefix sums 200,000",
+        "Loops 200,000; prefix sums 1,200",
+        "Loops 1,000; prefix sums 200"
+      ],
+      "answer": 2,
+      "explanation": "A loop over a range can touch up to all 1,000 values, and it runs once per question: 200 * 1,000 = 200,000 additions. The prefix approach pays about 1,000 additions once to build the totals and then one subtraction per question, about 1,200 steps in all. The saving exists because the data does not change between questions, so the build is never repeated."
+    },
+    {
+      "id": "prefix-sum-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [2, 5, 1]`. What does this loop leave in `pre`?",
+      "code": "int[] pre = new int[a.Length + 1];\nfor (int i = 0; i < a.Length; i++) {\n    pre[i + 1] = pre[i] + a[i];\n}",
+      "options": [
+        "[2, 7, 8]",
+        "[0, 2, 7, 8]",
+        "[0, 2, 5, 1]",
+        "[2, 7, 8, 8]"
+      ],
+      "answer": 1,
+      "explanation": "`pre` has `a.Length + 1` = 4 slots and `pre[0]` stays 0, the total of no elements; each later entry adds one more element: 2, then 2 + 5 = 7, then 7 + 1 = 8. `[2, 7, 8]` is the running total without the leading 0, one slot shorter than the array this code fills. `[0, 2, 5, 1]` copies the values and never accumulates them."
+    },
+    {
+      "id": "prefix-sum-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`pre[i]` is the total of the first `i` elements of `a = [4, 0, 6, 2]`. What is `pre[2]`?",
+      "options": [
+        "10",
+        "6",
+        "0",
+        "4"
+      ],
+      "answer": 3,
+      "explanation": "`pre[2]` is the total of the **first two** elements: 4 + 0 = 4. 10 is the total up to index 2 inclusive, which is three elements and is stored in `pre[3]`. 6 is the element `a[2]` itself, not a running total."
+    },
+    {
+      "id": "prefix-sum-c05",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "You are counting subarrays with sum `k = 4`. After the current element the running `sum` is 10, and `seen` (prefix value to times seen) is `{0:1, 3:1, 6:2, 7:1}`. How many subarrays ending at this element total 4?",
+      "options": [
+        "1",
+        "0",
+        "2",
+        "5"
+      ],
+      "answer": 2,
+      "explanation": "A subarray ending here totals 4 when an earlier prefix equals `sum - k` = 10 - 4 = 6, and 6 has been seen twice, so two different starts work. Answering 1 treats the dictionary as a yes-or-no set and loses the second start. Answering 0 comes from looking up 4 or 14 (neither is in `seen`) instead of 6."
+    },
+    {
+      "id": "prefix-sum-c06",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The running `sum` is -5 and `k = 4`. What does C# give for `sum % k`, and what does `((sum % k) + k) % k` turn it into?",
+      "options": [
+        "-1, and the fix turns it into 3",
+        "3 straight away, so the fix changes nothing",
+        "-1, and the fix turns it into 1",
+        "1, and the fix leaves it at 1"
+      ],
+      "answer": 0,
+      "explanation": "C# `%` keeps the sign of the left side, so -5 % 4 is -1. Adding `k` and taking the remainder again gives (-1 + 4) % 4 = 3, the remainder in 0..3 that -5 shares with 3, 7 and 11. Without the fix, a prefix of -5 and a prefix of 3 would be stored under different keys, and the subarray between them, which sums to 8, would be missed."
+    },
+    {
+      "id": "prefix-sum-c07",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The two-sweep 'product of every element except `a[i]`' runs on `a = [3, 0, 2]`. What is the result?",
+      "options": [
+        "[0, 0, 0]",
+        "[0, 6, 0]",
+        "[6, 6, 6]",
+        "It throws on a division by zero"
+      ],
+      "answer": 1,
+      "explanation": "Left products are 1, 3, 0 and right products are 0, 2, 1, so the result is 0, 6, 0: only the slot that leaves out the 0 is non-zero. Nothing is divided, which is the reason for using two sweeps: dividing the total product by `a[i]` would fail at the 0. `[0, 0, 0]` assumes one zero wipes out every answer, but index 1 never multiplies by its own element."
+    },
+    {
+      "id": "prefix-sum-c08",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An array of 5 zeros gets two updates: add 4 to indices 0..2, then add 1 to indices 2..4. What does `diff` (6 slots) hold before the running-total pass?",
+      "options": [
+        "[4, 0, -3, 0, -1, 0]",
+        "[4, 4, 5, 1, 1, 0]",
+        "[4, 0, 1, 4, 0, 1]",
+        "[4, 0, 1, -4, 0, -1]"
+      ],
+      "answer": 3,
+      "explanation": "Each update writes twice: `+v` at `l` and `-v` at `r + 1`. So 4 goes on at index 0 and off at 3, and 1 goes on at index 2 and off at 5. `[4, 0, -3, 0, -1, 0]` switches each update off at `r` itself, which cuts every range one short. `[4, 4, 5, 1, 1, 0]` is the finished array, which only appears after the running total over `diff`."
+    },
+    {
+      "id": "prefix-sum-c09",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "In the four-block picture, block A (above-left) totals 5, the strip above (A + B) totals 12, the strip on the left (A + C) totals 9, and everything up to D's bottom-right corner totals 30. What is the total of D?",
+      "options": [
+        "9",
+        "4",
+        "14",
+        "13"
+      ],
+      "answer": 2,
+      "explanation": "D = all - (A + B) - (A + C) + A = 30 - 12 - 9 + 5 = 14. Stopping at 30 - 12 - 9 = 9 removes A twice, because both strips contain it; that is why A is added back once. Subtracting A again instead gives 4."
+    },
+    {
+      "id": "prefix-sum-c10",
+      "after": 10,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A grid has rows `[1, 2]` and `[3, 4]`, and D is the single bottom-right cell. Which totals does the four-block rule combine?",
+      "options": [
+        "All 10, strip above 2, strip left 3, block A 1",
+        "All 10, strip above 3, strip left 4, block A 0",
+        "All 4, strip above 2, strip left 3, block A 1",
+        "All 10, strip above 3, strip left 4, block A 1"
+      ],
+      "answer": 3,
+      "explanation": "'All' is everything up to D's corner, 1 + 2 + 3 + 4 = 10. The strip above is the whole first row, 3, and the strip on the left is the whole first column, 4; both include block A, the cell 1, so it is added back: 10 - 3 - 4 + 1 = 4. Strips of 2 and 3 leave A out of both, and adding it back would then give 6 instead of 4."
+    },
+    {
+      "id": "prefix-sum-c11",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`BuildPrefix` returned `pre = [0, 6, 4, 9, 10]` for some array `a`. What is `a[1]`?",
+      "options": [
+        "4",
+        "-2",
+        "6",
+        "2"
+      ],
+      "answer": 1,
+      "explanation": "A single element is a range with `i == j`: `RangeSum(pre, 1, 1)` is `pre[2] - pre[1]` = 4 - 6 = -2. 4 is `pre[2]`, the total of the first two elements, not the second element alone. 6 is `pre[1]`, which is `a[0]`."
+    },
+    {
+      "id": "prefix-sum-c12",
+      "after": 13,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the template's count of subarrays with sum `k` (values may be negative).",
+      "code": "var cnt = new Dictionary<int, int>();\n[[1]];\nint sum = 0, res = 0;\nforeach (int x in a) {\n    sum += x;\n    if (cnt.TryGetValue([[2]], out int c)) {\n        res += c;\n    }\n    cnt[sum] = cnt.GetValueOrDefault(sum) + 1;\n}\nreturn res;",
+      "blanks": [
+        {
+          "options": [
+            "cnt[0] = 0",
+            "cnt[k] = 1",
+            "cnt[0] = 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "k - sum",
+            "sum - k",
+            "sum + k"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`cnt[0] = 1` records the empty prefix, the only earlier prefix that a subarray starting at index 0 can pair with; a count of 0, or a seed under key `k`, leaves those subarrays out. A subarray ending here sums to `k` when an earlier prefix equals `sum - k`, because the current total minus that prefix is then `k`. `k - sum` has the subtraction the wrong way round, so it matches prefixes that do not leave a total of `k`."
+    },
+    {
+      "id": "prefix-sum-c13",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "After these lines run, what are `first[5]` and `first[7]`?",
+      "code": "var first = new Dictionary<int, int>();\nfirst.TryAdd(5, 0);\nfirst.TryAdd(5, 3);\nfirst[7] = 1;\nfirst[7] = 4;",
+      "options": [
+        "3 and 4",
+        "0 and 1",
+        "0 and 4",
+        "Neither: the second `TryAdd` throws"
+      ],
+      "answer": 2,
+      "explanation": "`TryAdd` inserts only when the key is new and otherwise returns `false` without changing anything, so `first[5]` keeps 0. The indexer overwrites, so `first[7]` ends as 4. That is the whole difference between the 'longest' search, which must keep the first index of each prefix sum, and the 'shortest' one, which wants the latest."
+    },
+    {
+      "id": "prefix-sum-c14",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `SubarraysDivByK` return for `a = [2, 4, 3]` and `k = 3`?",
+      "options": [
+        "1",
+        "2",
+        "4",
+        "3"
+      ],
+      "answer": 3,
+      "explanation": "The prefix sums are 2, 6 and 9, with remainders 2, 0 and 0. The first remainder 0 matches the seed (the subarray `[2, 4]`), and the second matches the seed and the earlier 0 (`[2, 4, 3]` and `[3]`): 1 + 2 = 3. Answering 1 forgets the seed `cnt[0] = 1`, and 2 treats a remainder as seen or not seen instead of counting how often."
+    },
+    {
+      "id": "prefix-sum-c15",
+      "after": 17,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`SeatsPerFlight` has `n = 5` and processes the booking `[2, 4, 7]` (flights 2 to 4, 7 seats each). Which two writes does it make?",
+      "options": [
+        "`diff[2] += 7` and `diff[5] -= 7`",
+        "`diff[1] += 7` and `diff[5] -= 7`",
+        "`diff[1] += 7` and `diff[3] -= 7`",
+        "`diff[1] += 7` and `diff[4] -= 7`"
+      ],
+      "answer": 3,
+      "explanation": "Flights are numbered from 1 and the array from 0, so flight 2 is index 1, and the slot just past flight 4 (index 3) is index 4: `diff[b[0] - 1] += 7` and `diff[b[1]] -= 7`. Writing at 2 and 5 uses the 0-based formula on 1-based numbers and shifts the whole range one flight to the right. Switching off at index 3 would leave flight 4 without its seats."
+    }
+  ]
+}

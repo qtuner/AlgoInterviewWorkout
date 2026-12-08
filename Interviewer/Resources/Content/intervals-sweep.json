@@ -1,0 +1,1002 @@
+{
+  "id": "intervals-sweep",
+  "title": "Intervals (Sort by Start, Sweep)",
+  "tagline": "Sort by start so each interval can only interact with the last block you kept, then resolve every overlap in one sweep: O(n log n).",
+  "lesson": {
+    "idea": "An interval is a range with a start and an end, such as a meeting. The usual tasks: merge the ones that overlap, find the gaps, or count how many are open at once. In arbitrary order intervals can overlap in any pattern, and comparing every pair is O(n^2).\n\nSort them by **start** and the picture collapses: as you sweep left to right, the current interval can only overlap the most recent **block** (the merged run you are building), never an earlier one. So each interval is compared with the last block and nothing else: O(n log n) for the sort, O(n) for the sweep.\n\nSorted by start, the current interval overlaps the last block exactly when `cur.start <= last.end` (closed intervals). If it does, the merged block ends at `Math.Max(last.end, cur.end)`: the `Max` matters because a later-starting interval can be completely contained in the block. If it does not, the last block is finished for good, because every later interval starts even further right.\n\nDecide up front whether intervals are **closed** `[s, e]` or **half-open** `[s, e)`. Closed intervals that touch share a point, so the overlap test is `<=`. Half-open meetings that touch do not conflict, so the test is `<`: a meeting may start at the moment another ends.\n\nThe same sorted sweep drives the variations covered below: detecting any conflict, inserting one interval into a sorted list, intersecting two sorted lists, finding gaps, and counting how many intervals are open at once.",
+    "deepDive": [
+      {
+        "title": "What an interval problem is",
+        "blocks": [
+          {
+            "text": "An **interval** is a stretch of a line with a start and an end: a meeting from 9 to 10, a booked range of seats, a busy period on a server. In code it is usually `int[] { start, end }`, and a problem hands you an `int[][]` of them in no particular order.\n\nThe questions are always about how intervals relate. Which ones overlap? Merge those that do. Where are the gaps? How many are running at the busiest moment?\n\nThe obvious approach compares every pair, which is O(n^2). Merging is worse than that sounds, because joining two intervals can create a new overlap with a third. The technique on this page sorts once and then answers with a single left-to-right pass, called a **sweep**.\n\nFirst settle the endpoints. A **closed** interval `[1, 4]` includes both ends. A **half-open** interval `[1, 4)` includes 1 and stops just short of 4. Meetings are half-open: one that ends at 4 and one that starts at 4 do not clash. The problem statement decides which kind you have."
+          }
+        ]
+      },
+      {
+        "title": "What overlap means, exactly",
+        "blocks": [
+          {
+            "text": "Two intervals **overlap** when they share at least one point. There are only four ways two intervals can sit:"
+          },
+          {
+            "figure": "          0 1 2 3 4 5 6 7 8 9\napart       |-----|\n                      |-----|\ntouching    |-----|\n                  |---------|\npartial     |---------|\n                  |---------|\ninside      |---------------|\n                  |---|"
+          },
+          {
+            "text": "For closed intervals the test is `a.start <= b.end && b.start <= a.end`: each one starts no later than the other ends. It is easier to remember from its opposite. Two intervals are **apart** only when one of them ends before the other starts. For half-open intervals both `<=` become `<`, so touching no longer counts."
+          },
+          {
+            "figure": "a      b      closed  half-open\n[1,4]  [6,9]  no      no\n[1,4]  [4,9]  yes     no\n[1,6]  [4,9]  yes     yes\n[1,9]  [4,6]  yes     yes"
+          },
+          {
+            "text": "When they do overlap, the shared part runs from the **larger start** to the **smaller end**, and the two together span from the smaller start to the **larger end**. Every interval formula on this page is one of those two facts."
+          }
+        ]
+      },
+      {
+        "title": "Why sorting by start is enough",
+        "blocks": [
+          {
+            "text": "Sort the intervals by start and walk through them left to right. Keep a **block**: the merged span of the intervals handled so far that hang together. For the next interval, `cur`, there is one question: does it join the block or begin a new one?\n\nSorting has already answered half of the overlap test. `cur` starts at or after everything before it, so it cannot lie to the left of the block. Only one comparison is left: `cur.start <= block.end`."
+          },
+          {
+            "figure": "block  |---------|\ncur         |--------|     joins\nnext                   |---|  gap"
+          },
+          {
+            "text": "If `cur` starts after the block ends there is a gap, and that block is **finished for good**: every later interval starts even further right, so none can reach back to it. That is why the sweep compares with the last block only and never looks further back.\n\nSort by end instead and the guarantee is gone. `[2,3]`, `[4,5]`, `[1,10]` is in end order, yet the last interval swallows two blocks that the sweep already closed."
+          }
+        ]
+      },
+      {
+        "title": "Merge, traced step by step",
+        "blocks": [
+          {
+            "text": "Closed intervals; merge everything that overlaps or touches."
+          },
+          {
+            "figure": "input:  [5,8] [1,3] [9,12]\n        [2,4] [6,7] [12,14]\nsorted: [1,3] [2,4] [5,8]\n        [6,7] [9,12] [12,14]\n\ncur      test       blocks after\n[1,3]    first      [1,3]\n[2,4]    2 <= 3     [1,4]\n[5,8]    5 > 4      [1,4] [5,8]\n[6,7]    6 <= 8     [1,4] [5,8]\n[9,12]   9 > 8      [1,4] [5,8] [9,12]\n[12,14]  12 <= 12   [1,4] [5,8] [9,14]"
+          },
+          {
+            "text": "Three rows deserve a second look. `[2,4]` overlaps partly, so the block's end grows to max(3, 4) = 4. `[6,7]` lies inside `[5,8]`: the new end is max(8, 7) = 8. Writing `cur`'s end without the max would shrink the block to `[5,7]`. `[12,14]` only touches `[9,12]`, and closed intervals share that point, so they merge. For half-open intervals that row would start a new block.\n\nThe lesson's template is this loop. Its test is the same comparison turned around: `res[^1][1] < cur[0]` means \"gap, start a new block\"."
+          }
+        ]
+      },
+      {
+        "title": "The C# you need",
+        "blocks": [
+          {
+            "code": "int[][] iv = {\n    new[] { 5, 8 },\n    new[] { 1, 3 },\n    new[] { 2, 4 },\n};\nArray.Sort(iv,\n    (a, b) => a[0].CompareTo(b[0]));\n// order: {1,3} {2,4} {5,8}\n\nvar res = new List<int[]>();\nres.Add(new[] { 1, 3 });\nint[] last = res[^1];      // {1, 3}\nlast[1] = Math.Max(last[1], 4);\n// res[0] is now {1, 4}\nint[][] done = res.ToArray();"
+          },
+          {
+            "bullets": [
+              "`Array.Sort` with a comparer sorts in place. `a[0].CompareTo(b[0])` orders by start, smallest first.",
+              "`res[^1]` is the last element, the same as `res[res.Count - 1]`.",
+              "An `int[]` is a reference. `last` is the very array stored in the list, so writing `last[1]` extends the block in place.",
+              "`res.Add(new[] { s, e })` stores a fresh array, so growing a block never edits the caller's input."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Counting overlaps: how many rooms",
+        "blocks": [
+          {
+            "text": "A different question: not the merged shape, but the **largest number of intervals open at the same moment**. The classic form: meetings are half-open, how many rooms are needed?\n\nTake the meetings in start order. Each one needs a room at its start time. The best candidate is the room that frees up **earliest**: if even that one is still busy, every room is. So keep the end time of each room in a **min-heap**, a structure that always shows its smallest value on top (the {{heap}} lesson explains how it works)."
+          },
+          {
+            "figure": "meetings, sorted by start:\n[1,4) [2,6) [4,7) [5,8) [9,10)\n\ncur     top  decision       heap after\n[1,4)   -    new room       {4}\n[2,6)   4    4 > 2, new     {4, 6}\n[4,7)   4    4 <= 4, reuse  {6, 7}\n[5,8)   6    6 > 5, new     {6, 7, 8}\n[9,10)  6    6 <= 9, reuse  {7, 8, 10}\n\nrooms = heap size = 3"
+          },
+          {
+            "text": "Each heap entry is one room, labelled with the time it becomes free. Reusing a room removes its old end and adds the new one, so the size stays the same. A new room only adds. The size never shrinks, so at the end it is the number of rooms ever needed.\n\nAt `[9,10)` three rooms are free but only one end is removed. That is correct: a meeting occupies one room, so one `if` is right and a `while` would undercount."
+          }
+        ]
+      },
+      {
+        "title": "The same count with +1 and -1 events",
+        "blocks": [
+          {
+            "text": "Forget which meeting is which. Every start is an event worth +1 (one more open) and every end an event worth -1. Sort all events by time and keep a running total. The highest total is the answer."
+          },
+          {
+            "figure": "time   1  2  4  4  5  6  7  8  9 10\nevent +1 +1 -1 +1 +1 -1 -1 -1 +1 -1\nopen   1  2  1  2  3  2  1  0  1  0\n\nmost open at once: 3"
+          },
+          {
+            "code": "int MaxOpen(int[][] iv) {\n    var ev = new List<(int t, int d)>();\n    foreach (var m in iv) {\n        ev.Add((m[0], 1));\n        ev.Add((m[1], -1));\n    }\n    ev.Sort();\n    int open = 0, best = 0;\n    foreach (var e in ev) {\n        open += e.d;\n        best = Math.Max(best, open);\n    }\n    return best;\n}"
+          },
+          {
+            "text": "Tuples sort by their first item and break ties with the second. So at time 4 the -1 comes before the +1: the room is released before it is claimed. That order is what half-open means. For `[1,5)` and `[5,8)` it gives 1 room. Handling the start first would report 2.\n\nIf touching must count as overlap (closed intervals with integer ends), file the end event one step later, at `m[1] + 1`. Both intervals are then still open at the shared point.\n\nWhen the times are small integers the sort can go as well. Use an array indexed by time: `diff[start]++`, `diff[end]--`, then one running total across it. That is a **difference array** (the {{prefix-sum}} lesson covers it in full). It is this same event sweep with the events dropped into buckets."
+          }
+        ]
+      },
+      {
+        "title": "Two sorted lists: drop what ends first",
+        "blocks": [
+          {
+            "text": "Some problems give two lists that are each already sorted and free of overlaps, and ask for the parts they share. No sort is needed. Hold one index in each list. The shared part of the two current intervals is `[max of starts, min of ends]`, and it is real when that start is not past that end."
+          },
+          {
+            "figure": "a = [1,4] [6,9]    b = [3,7] [8,10]\n\na      b       shared  move on\n[1,4]  [3,7]   [3,4]   a, ends at 4\n[6,9]  [3,7]   [6,7]   b, ends at 7\n[6,9]  [8,10]  [8,9]   a, ends at 9"
+          },
+          {
+            "text": "Then advance the list whose interval **ends first**. That interval is used up, because everything still to come in the other list starts later. The one that ends later may still reach the next interval, so it stays."
+          }
+        ]
+      },
+      {
+        "title": "Which sort, which test",
+        "blocks": [
+          {
+            "bullets": [
+              "Merge, find gaps, detect any clash, count how many are open: sort by **start**.",
+              "Keep the most intervals that do not overlap, or remove the fewest: sort by **end**. That is the {{greedy-sort}} lesson, and a sweep by start keeps the wrong survivor.",
+              "Input already sorted (insert one interval, intersect two lists): skip the sort, one O(n) pass.",
+              "Closed intervals: touching counts as overlap, test with `<=`. Half-open: touching is fine, test with `<`."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "compare every pair       O(n^2)\nsort n intervals         O(n log n)\nmerge sweep after sort   O(n)\nrooms, heap of ends      O(n log n)\nrooms, sorted events     O(n log n)\nrooms, difference array  O(n + range)\ninsert into sorted list  O(n)\nintersect two lists      O(m + n)"
+          },
+          {
+            "text": "The sort dominates everything that needs one. Memory is O(n) for the merged output, the heap, or the event list."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Merge, union or flatten overlapping ranges, or report the gaps between them.",
+      "Detect whether any two intervals conflict (can one person attend every meeting?).",
+      "Count the maximum number of intervals open at once: meeting rooms, platforms, peak load.",
+      "Insert into, or intersect, lists that are already sorted and disjoint: one linear pass with no re-sort.",
+      "Many range updates over a small coordinate range, read once at the end: a difference array is the bucketed form of the same sweep."
+    ],
+    "notWhen": [
+      "If you must pick the **maximum number of non-overlapping** intervals (or the fewest removals), use greedy sorted by **end** ({{greedy-sort}}) because the earliest finisher leaves the most room; a compare-to-last sweep by start keeps the wrong survivor.",
+      "If you only need to locate one point or one insertion position in an already sorted, disjoint list, use **binary search** ({{binary-search}}) because a sweep costs O(n) per query.",
+      "If you need how many intervals cover each point rather than the merged shape, the merge template is the wrong form of the sweep: use the **+1/-1 event sweep** (or a min-heap of end times) shown in Step by step, because merging throws the counts away.",
+      "If intervals arrive one at a time and you must answer between arrivals, use a **heap** ({{heap}}) or a collection that stays sorted as items are added, such as `SortedDictionary` ({{csharp-collections}}), because re-sorting and re-sweeping on every arrival is quadratic."
+    ],
+    "template": "int[][] Merge(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    var res = new List<int[]>();\n    foreach (var cur in iv) {\n        if (res.Count == 0 ||\n            res[^1][1] < cur[0]) {\n            res.Add(new[] { cur[0], cur[1] });\n        } else {\n            res[^1][1] =\n                Math.Max(res[^1][1], cur[1]);\n        }\n    }\n    return res.ToArray();\n}",
+    "templateNotes": [
+      "Sort by **start** with `CompareTo`. The compare-with-last sweep is only correct in this order.",
+      "`res[^1]` is the last merged block, the only one `cur` can overlap. `res[^1][1] < cur[0]` means a real gap; if half-open intervals that merely touch must stay separate, use `<=` there.",
+      "`Math.Max` keeps the block's end when `cur` is contained in it, as with `[1,10]` followed by `[2,3]`.",
+      "`new[] { cur[0], cur[1] }` copies the interval, so extending a block never mutates the caller's arrays.",
+      "Variations keep the skeleton: return false on the first overlap (can attend), emit the gap between the last end and `cur[0]` (free time), or count instead of merge."
+    ],
+    "walkthrough": "Take `[[1,4],[6,8],[2,3],[4,5]]`.\nSorted by start: `[1,4]`, `[2,3]`, `[4,5]`, `[6,8]`.\nEach test is `res[^1][1] < cur[0]`: the last block's end against the current start.\n\n`[1,4]`: `res` is empty, add it. `res = [[1,4]]`.\n`[2,3]`: 4 < 2 is false, so merge: end = max(4, 3) = 4. Without `Max` the block would shrink to `[1,3]`.\n`[4,5]`: 4 < 4 is false (touching merges), so merge: end = max(4, 5) = 5. `res = [[1,5]]`.\n`[6,8]`: 5 < 6 is true, a gap, so add a new block.\n\nResult: `[[1,5],[6,8]]`.",
+    "time": "O(n log n)",
+    "space": "O(n) for the output",
+    "complexityWhy": "Sorting dominates at O(n log n); the sweep touches each interval once and only looks at the last block, so it is O(n). The output can hold up to `n` intervals when nothing overlaps, hence O(n) space on top of the sort's O(log n) stack. If the input is already sorted (insert interval, intersecting two sorted lists) the sort disappears and the whole job is O(n). A min-heap of end times adds O(log n) per interval and up to O(n) memory.",
+    "pitfalls": [
+      "Setting the end to `cur[1]` instead of the `Math.Max` of both ends: a contained interval shrinks the block.",
+      "Comparing `cur` with the previous **input** interval instead of the last **merged** block: `[1,10]`, `[2,3]`, `[4,5]` then splits wrongly.",
+      "Mixing up `<` and `<=`: closed intervals that touch merge; half-open meetings that touch do not conflict.",
+      "Sorting by end and then sweeping as if sorted by start. That order is for the pick-the-most greedy ({{greedy-sort}}), not for merging.",
+      "In an event sweep, processing a start before an end at the same time and counting one room too many.",
+      "Off-by-one in a difference array: an inclusive range `l..r` subtracts at `r + 1`, a half-open one subtracts at `r`."
+    ],
+    "csharpTips": [
+      "`Array.Sort(iv, (a, b) => a[0].CompareTo(b[0]))` sorts a jagged array by start. Avoid `a[0] - b[0]`, which can overflow.",
+      "`res[^1]` is the last element of a `List<T>` or an array, the same as `res[res.Count - 1]`.",
+      "`PriorityQueue<int, int>` is a min-heap: `Enqueue(end, end)`, `Peek()` returns the smallest end, `Dequeue()` removes it.",
+      "A `List<(int t, int d)>` sorts with plain `Sort()`: tuples compare by first item, then second, so a `-1` end event lands before a `+1` start event at the same time."
+    ]
+  },
+  "problems": [
+    {
+      "id": "intervals-sweep-p1",
+      "title": "Can attend all meetings",
+      "difficulty": "Easy",
+      "prompt": "Each meeting is a half-open interval `[start, end)`. Return true if one person can attend all of them, that is, no two meetings overlap. A meeting may start exactly when another ends.\n\nExample: `[[0,30],[5,10],[15,20]]` gives false. `[[7,10],[2,4],[10,12]]` gives true.",
+      "insight": "**Key insight:** After sorting by start, any overlap shows up between neighbours: if a meeting overlaps some later one, the meeting right after it starts no later than that one, so it overlaps too. Comparing each `iv[i][0]` with `iv[i - 1][1]` is therefore enough; the test is strict because touching is allowed.\n\nSort by start. If any two meetings overlap, then some pair that is adjacent in sorted order overlaps, so it is enough to compare each meeting with the one just before it.\n\nWhy adjacent pairs are enough: say meeting X overlaps some later meeting Y, so Y starts before X ends. The meeting right after X in sorted order starts no later than Y, so it also starts before X ends, and the loop catches that pair.\n\nThe test is strict, `start < previous end`, because a meeting that begins exactly when the previous one ends is fine.",
+      "code": "bool CanAttend(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    for (int i = 1; i < iv.Length; i++) {\n        if (iv[i][0] < iv[i - 1][1]) {\n            return false;\n        }\n    }\n    return true;\n}",
+      "time": "O(n log n)",
+      "space": "O(1) extra, plus the sort's stack",
+      "complexityWhy": "Sorting `n` meetings costs O(n log n) and the scan is O(n) with an early exit. The sort is in place, so nothing is allocated beyond its O(log n) stack."
+    },
+    {
+      "id": "intervals-sweep-p2",
+      "title": "Insert interval",
+      "difficulty": "Medium",
+      "prompt": "`iv` is a list of disjoint closed intervals sorted by start. Insert `nw` and return the list still sorted and disjoint, merging whatever `nw` overlaps or touches.\n\nExample: `iv = [[1,2],[3,5],[6,7],[8,10],[12,16]]`, `nw = [4,8]` gives `[[1,2],[3,10],[12,16]]`.",
+      "insight": "**Key insight:** The list is already sorted, so one pass in three phases does it: copy intervals that end before `s`, absorb every interval that starts at or before `e` by widening `s` and `e`, then add the merged interval and copy the rest. The first loop removed everything to the left, so the second only tests the start, and edge placements fall out as loops that run zero times.\n\nThe list is already sorted, so no sort is needed: one pass in three phases. First copy every interval that ends before the new one starts (`end < s`). Then absorb every interval that starts at or before the new one's end (`start <= e`), widening `s` and `e` as you go. Finally add the merged interval and copy the rest. Because the first loop already removed everything entirely to the left, the second loop only has to test the start.\n\nOn the example, with `nw = [4,8]`:\n`[1,2]` ends before 4: copied.\n`[3,5]` starts at or before 8: absorbed, the new interval becomes `[3,8]`.\n`[6,7]`: absorbed, still `[3,8]`.\n`[8,10]` touches at 8: absorbed, now `[3,10]`.\n`[12,16]` starts after 10: `[3,10]` is added, then `[12,16]` is copied.\n\nNo special cases are needed. If `nw` belongs at the front or the end, or the list is empty, the loops that do not apply run zero times.",
+      "code": "int[][] Insert(int[][] iv, int[] nw) {\n    var res = new List<int[]>();\n    int i = 0, n = iv.Length;\n    int s = nw[0], e = nw[1];\n    while (i < n && iv[i][1] < s) {\n        res.Add(iv[i++]);\n    }\n    while (i < n && iv[i][0] <= e) {\n        s = Math.Min(s, iv[i][0]);\n        e = Math.Max(e, iv[i][1]);\n        i++;\n    }\n    res.Add(new[] { s, e });\n    while (i < n) res.Add(iv[i++]);\n    return res.ToArray();\n}",
+      "time": "O(n)",
+      "space": "O(n) for the output",
+      "complexityWhy": "Each of the `n` intervals is visited exactly once across the three loops, so the time is O(n); there is no sort because the input is already ordered. The output holds up to `n + 1` intervals. A binary search ({{binary-search}}) could find the insertion point in O(log n), but copying the result is still linear."
+    },
+    {
+      "id": "intervals-sweep-p3",
+      "title": "Interval list intersections",
+      "difficulty": "Medium",
+      "prompt": "`a` and `b` are each a list of disjoint closed intervals sorted by start. Return every intersection of an interval from `a` with one from `b`, in order. A single shared point counts.\n\nExample: `a = [[0,2],[5,10]]`, `b = [[1,5],[8,12]]` gives `[[1,2],[5,5],[8,10]]`.",
+      "insight": "**Key insight:** The overlap of the two current intervals is `[max(starts), min(ends)]` and is real when `lo <= hi`. Then advance the pointer of the interval that **ends first**: everything left in the other list starts after it ends, so it can intersect nothing more, while the longer one may still reach the next interval.\n\nTwo pointers, one per list (the one-index-per-sequence pattern from {{two-pointers-same}}). The overlap of the two current intervals is `[max(starts), min(ends)]`, and it is real when `lo <= hi`. Then discard the interval that **ends first**: every remaining interval in the other list starts after it ends, so it cannot intersect anything else, while the one that ends later may still reach the next interval.\n\nIf both end at the same point the code advances `j`. That is safe: the next interval in `b` starts after that point, so the leftover interval from `a` produces no overlap and is dropped on the following step.",
+      "code": "int[][] Intersect(int[][] a, int[][] b) {\n    var res = new List<int[]>();\n    int i = 0, j = 0;\n    while (i < a.Length && j < b.Length) {\n        int lo = Math.Max(a[i][0], b[j][0]);\n        int hi = Math.Min(a[i][1], b[j][1]);\n        if (lo <= hi) {\n            res.Add(new[] { lo, hi });\n        }\n        if (a[i][1] < b[j][1]) i++;\n        else j++;\n    }\n    return res.ToArray();\n}",
+      "time": "O(m + n)",
+      "space": "O(m + n) for the output",
+      "complexityWhy": "Each iteration advances exactly one pointer, so for lists of `m` and `n` intervals there are at most `m + n - 1` iterations, each doing O(1) work and emitting at most one interval. Nothing is sorted because both inputs already are."
+    },
+    {
+      "id": "intervals-sweep-p4",
+      "title": "Minimum meeting rooms",
+      "difficulty": "Medium",
+      "prompt": "Meetings are half-open intervals `[start, end)`. Return the minimum number of rooms needed so that no two meetings in the same room overlap.\n\nExample: `[[0,30],[5,10],[15,20]]` gives 2. `[[1,5],[5,8]]` gives 1.",
+      "insight": "**Key insight:** Sort by start and keep a {{heap|min-heap}} of the end times of rooms in use: the top is the room that frees up earliest. If that end is at or before the current start, reuse the room by popping; either way push this meeting's end. The heap grows only when no room is free, so its final size is the number of rooms.\n\nSort by start and keep a min-heap of the end times of the rooms in use (a min-heap always has its smallest value on top; see {{heap}}). For each meeting, the room that frees up earliest is on top of the heap: if its end is at or before this start, reuse it (pop); either way push this meeting's end. Each step pops at most one end and pushes one, so the heap grows only when no room is free, and its final size is the number of rooms. One `if` is enough because each meeting needs only one room.",
+      "code": "int MinRooms(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    var ends = new PriorityQueue<int, int>();\n    foreach (var cur in iv) {\n        if (ends.Count > 0 &&\n            ends.Peek() <= cur[0]) {\n            ends.Dequeue();\n        }\n        ends.Enqueue(cur[1], cur[1]);\n    }\n    return ends.Count;\n}",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "complexityWhy": "Sorting `n` meetings is O(n log n). Each meeting does one `Enqueue` and at most one `Dequeue`, each O(log n). The heap holds up to `n` end times when all meetings overlap."
+    }
+  ],
+  "questions": [
+    {
+      "id": "intervals-sweep-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given an unsorted list of closed intervals, return the smallest set of disjoint intervals that covers exactly the same points. Which approach fits?",
+      "options": [
+        "Sort by start; sweep, extending the last kept interval or starting a new one",
+        "Sort by end; keep each interval that starts after the last kept end",
+        "Min-heap of end times; pop while the top end is before the current start",
+        "Two pointers from both ends of the unsorted list, merging towards the middle"
+      ],
+      "answer": 0,
+      "explanation": "Sorting by start makes overlap a local question: the current interval can only touch the most recent merged block, so one sweep either extends that block or starts a new one. Sorting by end and keeping non-overlapping intervals is the selection greedy ({{greedy-sort}}): it **discards** intervals instead of uniting them. A min-heap of end times counts how many intervals are open at once, and two pointers moving in from both ends ({{two-pointers-opposite}}) need a sorted order to rely on, which an unsorted list does not have.",
+      "after": 9
+    },
+    {
+      "id": "intervals-sweep-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given meeting times `[start, end)`, find the minimum number of rooms so that no two meetings in the same room overlap. Which approach fits?",
+      "options": [
+        "Sort by end; count the meetings that start at or after the last kept end",
+        "Sort by start; merge overlapping meetings and count the merged blocks",
+        "Sort by start; min-heap of end times, reusing a room when the top end <= start",
+        "Sort by duration; give the longest meetings their own rooms first"
+      ],
+      "answer": 2,
+      "explanation": "The answer is the peak number of meetings in progress at once. Sweeping in start order with a min-heap of end times tracks exactly that: the top is the room that frees up first, and the heap grows only when no room is free. Counting non-overlapping meetings sorted by end tells you how many fit in **one** room, merged blocks ignore how deep the overlap is inside a block, and duration has nothing to do with it.",
+      "after": 9
+    },
+    {
+      "id": "intervals-sweep-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "One room, many meeting requests `[start, end)`. You may decline requests. Maximise the number of meetings actually held. Which approach is correct?",
+      "options": [
+        "Sort by start; on each conflict keep the meeting that started first",
+        "Sort by end; take each meeting that starts at or after the last taken end",
+        "Sort by start; merge overlapping meetings and count the merged blocks",
+        "Sort by start; min-heap of end times; the answer is the final heap size"
+      ],
+      "answer": 1,
+      "explanation": "This is a **selection** problem, not a merge, so it is the greedy sorted by end ({{greedy-sort}}): the meeting that ends first leaves the most room for the rest and can replace the first meeting of any optimal schedule. Keeping the earliest starter fails on `[1,10)`, `[2,3)`, `[4,5)`: it holds 1 meeting instead of 2. Counting merged blocks also gives 1 there, and the heap size is the number of rooms needed to host everything, which answers a different question.",
+      "after": 9,
+      "uses": "greedy-sort"
+    },
+    {
+      "id": "intervals-sweep-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`iv` holds `n` disjoint intervals already sorted by start, with coordinates up to 10^9. You must answer `q` online queries: which interval contains point `x`, if any? Each query must cost O(log n). Which approach fits?",
+      "options": [
+        "Sweep from the first interval until one starts after x",
+        "Min-heap of end times, popping the ends that are below x",
+        "Difference array over all coordinates, then prefix sums",
+        "Binary search for the last start <= x, then check its end"
+      ],
+      "answer": 3,
+      "explanation": "The list is sorted and disjoint and each query concerns a single point, so binary search on the starts ({{binary-search}}) finds the only candidate (the last interval with `start <= x`) in O(log n), and one comparison with its end settles it. A sweep is O(n) per query. A heap offers no way to search, and a difference array needs memory proportional to the coordinate range and tells you how many intervals cover a point, not which one.",
+      "after": 11,
+      "uses": "binary-search"
+    },
+    {
+      "id": "intervals-sweep-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`trips[i] = [passengers, from, to]` with stops in `0..1000`; a car with `capacity` seats only drives forward. Can it complete every trip without ever exceeding capacity? Which approach fits?",
+      "options": [
+        "Difference array over stops: +p at from, -p at to, then a running sum",
+        "Sort by to; greedily accept each trip that starts after the last one ends",
+        "Sort by from; merge overlapping trips and compare the block count to capacity",
+        "Binary search on capacity with a merge-intervals feasibility check"
+      ],
+      "answer": 0,
+      "explanation": "Each trip adds its passengers over the stretch `[from, to)`. With stops limited to `0..1000`, a difference array records +p at `from` and -p at `to`, and a running sum gives the load at every stop in O(n + 1001). It is the bucketed form of a sorted event sweep. Accepting trips greedily by end is the pattern for keeping the most non-overlapping intervals ({{greedy-sort}}) and wrongly forbids trips that overlap within capacity; merged blocks lose the passenger counts; and capacity is given, so there is no unknown value for a binary search ({{binary-search}}) to look for.",
+      "after": 11
+    },
+    {
+      "id": "intervals-sweep-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Each of `k` employees has a list of busy intervals. Return the finite intervals during which **every** employee is free. Which approach fits?",
+      "options": [
+        "Intersect the employees' busy lists pairwise with two pointers",
+        "Sort all intervals by end; keep non-overlapping ones; report gaps between them",
+        "Pool all intervals, sort by start, sweep tracking the max end; emit each gap",
+        "Binary search each employee's list for the first gap after time zero"
+      ],
+      "answer": 2,
+      "explanation": "Whose interval it is does not matter: everyone is free exactly where nobody is busy. Pool the intervals, sort by start, and sweep while tracking the maximum end seen; whenever the next interval starts after that maximum, the stretch in between is common free time. Intersecting busy lists finds when everyone is **busy**. The sort-by-end greedy ({{greedy-sort}}) keeps only some intervals, so with `[1,10]`, `[2,3]`, `[4,5]` it would report a gap from 3 to 4 that `[1,10]` covers.",
+      "after": 11
+    },
+    {
+      "id": "intervals-sweep-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Merge Intervals on `n` unsorted intervals: sort by start, then one sweep that compares each interval with the last merged block. What is the total time?",
+      "options": [
+        "O(n): one sweep over the intervals",
+        "O(n log n): the sort dominates the sweep",
+        "O(n²): each interval is checked against every block",
+        "O(log n): binary search locates each overlap"
+      ],
+      "answer": 1,
+      "explanation": "The sort is O(n log n). The sweep is O(n) because each interval is compared only with the last merged block, never with all of them, so the sort dominates. Without sorting first, an interval could overlap any earlier block and you would be back to quadratic comparisons. If the input is already sorted by start, the merge alone is O(n).",
+      "after": 10
+    },
+    {
+      "id": "intervals-sweep-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Insert Interval: `iv` is already sorted and disjoint (`n` intervals) and you return a new merged list. What is the best achievable time?",
+      "options": [
+        "O(log n): binary search finds where the new interval goes",
+        "O(n log n): append the new interval, sort, then merge",
+        "O(n): one three-phase pass; building the output is linear anyway",
+        "O(1) amortised: only the neighbours of the new interval change"
+      ],
+      "answer": 2,
+      "explanation": "The input is already sorted and disjoint, so a single pass (copy the intervals to the left, absorb the overlapping ones, copy the rest) is O(n) with no sort. Appending and re-sorting works but pays an unnecessary O(n log n). Binary search ({{binary-search}}) can find the position in O(log n), but the result is a new list of up to `n + 1` intervals and the new interval may swallow many neighbours, so the work is linear regardless.",
+      "after": 15
+    },
+    {
+      "id": "intervals-sweep-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Minimum Meeting Rooms with a min-heap of end times over `n` meetings. Ignoring the sort, what is the worst-case extra space, and which input causes it?",
+      "options": [
+        "O(1): only the smallest end time is ever needed",
+        "O(log n): the height of the heap",
+        "O(n): when no two meetings overlap",
+        "O(n): when all meetings overlap at one moment"
+      ],
+      "answer": 3,
+      "explanation": "The heap holds the end times of the rooms currently allocated. If every meeting overlaps one common moment, nothing can be popped before the next push and the heap grows to `n` entries: O(n). When no two meetings overlap, each push is preceded by a pop and the heap stays at size 1. O(log n) is the cost of one heap operation, not the size of the heap.",
+      "after": 10
+    },
+    {
+      "id": "intervals-sweep-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Interval List Intersections: `a` has `m` intervals and `b` has `n`, each list sorted and disjoint and both non-empty. The two-pointer loop advances whichever current interval ends first. What are the time and the largest possible output size?",
+      "options": [
+        "O(m + n) time; at most min(m, n) intervals in the output",
+        "O(m * n) time; at most m * n intervals in the output",
+        "O(m + n) time; at most max(m, n) intervals in the output",
+        "O(m + n) time; at most m + n - 1 intervals in the output"
+      ],
+      "answer": 3,
+      "explanation": "Each iteration advances exactly one of the two pointers and the loop stops when either list is exhausted, so there are at most `m + n - 1` iterations: O(m + n) time. Each iteration emits at most one interval, so the output has at most `m + n - 1` intervals, and staggered lists reach that bound: `a = [[0,4],[6,10]]` and `b = [[3,7],[9,12]]` give 3 intersections from 2 + 2 intervals. So neither min nor max of the sizes bounds the output, and nothing is quadratic because no pair is revisited.",
+      "after": 16
+    },
+    {
+      "id": "intervals-sweep-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Car Pooling: each of `n` trips picks up some passengers at one stop position and drops them at a later one, and you must say whether the car ever holds more than its capacity. Stop positions can be as large as 10^9. You drop the bucket array (one counter per position) and instead sort `2n` (position, delta) events and sweep them. Time and extra space?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n log n) time, O(n) space",
+        "O(n log n) time, O(1) space",
+        "O(n + R) time, O(R) space, where R = 10^9"
+      ],
+      "answer": 1,
+      "explanation": "Each trip contributes two events, so there are `2n` events; sorting them is O(n log n) and the sweep is O(n). The event list takes O(n) memory. The bucket version is O(n + R) time and O(R) memory for a coordinate range `R`, which is fine for 1001 stops and hopeless for 10^9. Sorting arbitrary positions cannot be O(n), and storing the events rules out O(1) space.",
+      "after": 10
+    },
+    {
+      "id": "intervals-sweep-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Employee Free Time: `k` employees, `N` intervals in total, and each employee's list is already sorted by start. Instead of pooling and sorting, you merge the lists with a min-heap that holds one interval per employee. What is the time?",
+      "options": [
+        "O(N log N)",
+        "O(N * k)",
+        "O(N log k)",
+        "O(k log N)"
+      ],
+      "answer": 2,
+      "explanation": "This is the merge of k sorted lists from {{heap}}. The heap never holds more than `k` intervals (the next unprocessed one from each employee), so each of the `N` intervals costs one push and one pop at O(log k): O(N log k). Pooling and sorting ignores the fact that each list is already sorted and costs O(N log N). O(N * k) is what you get by scanning all `k` list heads for the minimum each time instead of using a heap.",
+      "after": 17
+    },
+    {
+      "id": "intervals-sweep-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Merge overlapping closed intervals; touching ones such as `[1,4]` and `[4,5]` also merge. Complete it.",
+      "code": "Array.Sort(iv,\n    (a, b) => [[1]]);\nvar res = new List<int[]>();\nforeach (var cur in iv) {\n    if (res.Count > 0 && [[2]]) {\n        res[^1][1] =\n            Math.Max(res[^1][1], cur[1]);\n    } else {\n        res.Add(new[] { cur[0], cur[1] });\n    }\n}\nreturn res.ToArray();",
+      "blanks": [
+        {
+          "options": [
+            "a[1].CompareTo(b[1])",
+            "a[0].CompareTo(b[0])",
+            "b[0].CompareTo(a[0])"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cur[0] < res[^1][1]",
+            "cur[1] <= res[^1][1]",
+            "cur[0] <= res[^1][1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The sweep needs start order, so the key is `a[0].CompareTo(b[0])`. Sorted that way, `cur` overlaps the last block exactly when `cur[0] <= res[^1][1]`; it is `<=` rather than `<` because closed intervals that touch, like `[1,4]` and `[4,5]`, must merge. Testing `cur[1] <= res[^1][1]` only catches intervals that end inside the block. Sorting by end breaks the compare-with-last idea: after `[2,3]` and `[5,6]`, the interval `[1,10]` would be glued onto `[5,6]` only.",
+      "after": 5
+    },
+    {
+      "id": "intervals-sweep-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`iv` is sorted by start and disjoint (`n` intervals, `i` starts at 0). Intervals are closed, so `[1,3]` and `[3,5]` merge. `s` and `e` start as the new interval's bounds. Complete the three-phase insert.",
+      "code": "while (i < n && [[1]]) {\n    res.Add(iv[i++]);\n}\nwhile (i < n && [[2]]) {\n    s = Math.Min(s, iv[i][0]);\n    e = Math.Max(e, iv[i][1]);\n    i++;\n}\nres.Add(new[] { s, e });\nwhile (i < n) res.Add(iv[i++]);\nreturn res.ToArray();",
+      "blanks": [
+        {
+          "options": [
+            "iv[i][1] <= s",
+            "iv[i][0] < s",
+            "iv[i][1] < s"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "iv[i][0] <= e",
+            "iv[i][0] < e",
+            "iv[i][1] <= e"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Phase one copies intervals that lie entirely to the left of the new one: `iv[i][1] < s`. With `<=`, the touching interval `[1,3]` would be left unmerged next to `[3,5]`; testing the start instead would copy intervals that overlap the new one. Phase two absorbs while `iv[i][0] <= e`: everything remaining ends at or after `s`, so it overlaps as long as it starts at or before `e`. Testing `iv[i][1] <= e` would miss an interval such as `[4,8]` that sticks out past `e`.",
+      "after": 15
+    },
+    {
+      "id": "intervals-sweep-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Meetings in `iv` are half-open `[start, end)`. Complete the event sweep that returns the minimum number of rooms. The tuples sort by time, then by delta.",
+      "code": "var ev = new List<(int t, int d)>();\nforeach (var m in iv) {\n    ev.Add((m[0], 1));\n    ev.Add((m[1], [[1]]));\n}\nev.Sort();\nint cur = 0, best = 0;\nforeach (var (t, d) in ev) {\n    cur += d;\n    best = [[2]];\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "-1",
+            "1",
+            "0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "Math.Min(best, cur)",
+            "cur",
+            "Math.Max(best, cur)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Each meeting takes a room at its start (+1) and frees it at its end (-1); the answer is the peak of the running sum, hence `Math.Max(best, cur)`. Tuples sort by time and then by delta, so at equal times the -1 comes before the +1. That is exactly right for half-open meetings: one ending at 5 releases its room before another starting at 5 takes one. Assigning `cur` directly would just return the final sum, which is 0.",
+      "after": 7
+    },
+    {
+      "id": "intervals-sweep-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` and `b` are each sorted lists of disjoint closed intervals. Complete the loop that collects every intersection into `res` (a single shared point counts).",
+      "code": "while (i < a.Length && j < b.Length) {\n    int lo = [[1]];\n    int hi = Math.Min(a[i][1], b[j][1]);\n    if (lo <= hi) res.Add(new[] { lo, hi });\n    if ([[2]]) i++;\n    else j++;\n}",
+      "blanks": [
+        {
+          "options": [
+            "Math.Min(a[i][0], b[j][0])",
+            "Math.Max(a[i][0], b[j][0])",
+            "Math.Max(a[i][1], b[j][1])"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[i][0] < b[j][0]",
+            "a[i][1] > b[j][1]",
+            "a[i][1] < b[j][1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The intersection of two intervals starts at the **later** start and ends at the **earlier** end, so `lo` is the `Math.Max` of the starts, and it exists when `lo <= hi`. Then drop the interval that ends first: nothing later in the other list can reach back to it, while the one ending later may still overlap the next interval. Advancing by start fails on `a = [[1,10]]`, `b = [[2,3],[4,5]]`: it discards `[1,10]` after one step and misses `[4,5]`.",
+      "after": 16
+    },
+    {
+      "id": "intervals-sweep-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Count the intervals that are **not** covered by another one (`[a,b]` is covered by `[c,d]` when `c <= a` and `b <= d`). All intervals are distinct with non-negative bounds. Complete it.",
+      "code": "Array.Sort(iv, (a, b) =>\n    a[0] != b[0] ? a[0].CompareTo(b[0])\n                 : [[1]]);\nint count = 0, maxEnd = -1;\nforeach (var cur in iv) {\n    if ([[2]]) {\n        count++;\n        maxEnd = cur[1];\n    }\n}\nreturn count;",
+      "blanks": [
+        {
+          "options": [
+            "a[1].CompareTo(b[1])",
+            "b[1].CompareTo(a[1])",
+            "0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cur[1] > maxEnd",
+            "cur[1] >= maxEnd",
+            "cur[0] > maxEnd"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Sorted by start ascending, an interval can only be covered by one that comes earlier, and it is covered exactly when its end does not exceed the largest end seen so far, so count it only when `cur[1] > maxEnd`. Ties on start need the **longer** interval first (`b[1].CompareTo(a[1])`); otherwise `[1,2]` is counted before `[1,4]` arrives and covers it. Using `>=` would count `[2,4]` after `[1,4]` although it is covered, and comparing the start with `maxEnd` tests for a gap, not for coverage.",
+      "after": 17
+    },
+    {
+      "id": "intervals-sweep-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Meetings are half-open `[start, end)`. Arrange the lines to return whether one person can attend every meeting.",
+      "lines": [
+        "Array.Sort(iv, (a, b) => a[0].CompareTo(b[0]));",
+        "for (int i = 1; i < iv.Length; i++) {",
+        "    if (iv[i][0] < iv[i - 1][1]) return false;",
+        "}",
+        "return true;"
+      ],
+      "explanation": "Sort by start first; then any conflict shows up between neighbours, so the loop compares each meeting's start with the previous meeting's end. The test is strict `<` because meetings are half-open: one may start exactly when the previous one ends. Only after the loop has found no overlapping neighbours can it return true.",
+      "after": 14
+    },
+    {
+      "id": "intervals-sweep-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`iv` is non-empty and sorted by start; it is the pooled busy time of all employees. Arrange the lines so that `res` collects every gap between busy blocks (the common free time).",
+      "lines": [
+        "int end = iv[0][1];",
+        "for (int i = 1; i < iv.Length; i++) {",
+        "    if (iv[i][0] > end) {",
+        "        res.Add(new[] { end, iv[i][0] });",
+        "    }",
+        "    end = Math.Max(end, iv[i][1]);",
+        "}"
+      ],
+      "explanation": "`end` is the furthest point covered by the busy intervals seen so far. For each interval, first test for a gap (`iv[i][0] > end`) and record it, and only then extend `end` with `Math.Max`. Updating first would make `end >= iv[i][0]` always, so no gap would ever be found. The `Max` is needed because a contained interval must not pull `end` backwards and invent a gap.",
+      "after": 12
+    },
+    {
+      "id": "intervals-sweep-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`starts` and `ends` hold every meeting's start time and end time, each array **sorted ascending on its own**. Meetings are half-open. Arrange the lines to return the minimum number of rooms.",
+      "lines": [
+        "int rooms = 0, j = 0;",
+        "for (int i = 0; i < starts.Length; i++) {",
+        "    if (starts[i] >= ends[j]) j++;",
+        "    else rooms++;",
+        "}",
+        "return rooms;"
+      ],
+      "explanation": "Walk the starts in order while `j` points at the earliest end that has not been matched yet. If the current start is at or after that end, a room has freed up: reuse it and advance `j`. Otherwise every allocated room is still busy and a new one is needed. `>=` is right for half-open meetings. It works on separately sorted arrays because only the **number** of meetings that have ended matters, not which meeting ended.",
+      "after": 17
+    },
+    {
+      "id": "intervals-sweep-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should merge overlapping closed intervals (touching ones merge too) and return the disjoint result. Tap the buggy line.",
+      "code": "int[][] Merge(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    var res = new List<int[]>();\n    foreach (var cur in iv) {\n        if (res.Count > 0 &&\n            cur[0] <= res[^1][1]) {\n            res[^1][1] = cur[1];\n        } else {\n            res.Add(new[] { cur[0], cur[1] });\n        }\n    }\n    return res.ToArray();\n}",
+      "bugLine": 8,
+      "fix": "            res[^1][1] = Math.Max(res[^1][1], cur[1]);",
+      "explanation": "When `cur` overlaps the last block, the block's new end must be the larger of the two ends. Assigning `cur[1]` shrinks the block whenever `cur` is contained in it: `[1,10]` followed by `[2,3]` becomes `[1,3]`, and a later `[5,6]` is then reported as separate. The sort by start, the `<=` test for closed intervals and the defensive copy in `Add` are all correct.",
+      "after": 5
+    },
+    {
+      "id": "intervals-sweep-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "Meetings are half-open `[start, end)`: a meeting ending at 5 frees its room for one starting at 5. This should return the minimum number of rooms. Tap the buggy line.",
+      "code": "int MinRooms(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[0].CompareTo(b[0]));\n    var ends = new PriorityQueue<int, int>();\n    foreach (var cur in iv) {\n        if (ends.Count > 0 &&\n            ends.Peek() < cur[0]) {\n            ends.Dequeue();\n        }\n        ends.Enqueue(cur[1], cur[1]);\n    }\n    return ends.Count;\n}",
+      "bugLine": 7,
+      "fix": "            ends.Peek() <= cur[0]) {",
+      "explanation": "The heap top is the earliest end among the rooms in use. For half-open meetings a room is free as soon as its meeting ends, so the reuse test must be `ends.Peek() <= cur[0]`. With `<`, the meetings `[1,5)` and `[5,8)` are given two rooms instead of one. Sorting by start, pushing the end as both element and priority, and returning the heap size are all correct.",
+      "after": 17
+    },
+    {
+      "id": "intervals-sweep-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`ups[i] = [l, r, inc]` adds `inc` to every index in `l..r` **inclusive** (`0 <= l <= r < n`) of an all-zero array of length `n`. This should return the final array. Tap the buggy line.",
+      "code": "int[] Apply(int n, int[][] ups) {\n    var diff = new int[n + 1];\n    foreach (var u in ups) {\n        diff[u[0]] += u[2];\n        diff[u[1]] -= u[2];\n    }\n    var res = new int[n];\n    int run = 0;\n    for (int i = 0; i < n; i++) {\n        run += diff[i];\n        res[i] = run;\n    }\n    return res;\n}",
+      "bugLine": 5,
+      "fix": "        diff[u[1] + 1] -= u[2];",
+      "explanation": "For an inclusive range `l..r` the increment must stop applying at index `r + 1`, so the cancelling entry belongs at `diff[u[1] + 1]`; that is why `diff` has `n + 1` slots. Subtracting at `diff[u[1]]` treats the range as half-open and leaves index `r` without its increment. Contrast this with a car trip `[passengers, from, to]` whose passengers get out **at** stop `to`: there the range is half-open and subtracting at `to` is correct. The running-total loop (a prefix sum, see {{prefix-sum}}) is fine.",
+      "after": 13
+    },
+    {
+      "id": "intervals-sweep-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` and `b` are closed intervals `[start, end]` given in no particular order. Which expression is true exactly when they share at least one point?",
+      "optionsAreCode": true,
+      "options": [
+        "a[0] < b[1] && b[0] < a[1]",
+        "a[0] <= b[1] && b[0] <= a[1]",
+        "a[0] <= b[0] && b[0] <= a[1]",
+        "a[1] >= b[0] || b[1] >= a[0]"
+      ],
+      "answer": 1,
+      "explanation": "Two closed intervals share a point exactly when each one starts no later than the other ends: `a[0] <= b[1] && b[0] <= a[1]`. The strict version is the half-open test and misses intervals that only touch, such as `[1,3]` and `[3,5]`. The version that checks whether `b[0]` lies inside `a` assumes `a` starts first and fails for `a = [5,6]`, `b = [1,10]`. The `||` version is true for every pair of valid intervals, including disjoint ones.",
+      "after": 2
+    },
+    {
+      "id": "intervals-sweep-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`iv` is sorted by start and `res` already contains `iv[0]`. Intervals are closed, so touching ones merge, and the input arrays may be modified. Which loop merges correctly?",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = 1; i < iv.Length; i++) {\n    var last = res[^1];\n    if (iv[i][0] <= iv[i - 1][1])\n        last[1] = Math.Max(last[1], iv[i][1]);\n    else res.Add(iv[i]);\n}",
+        "for (int i = 1; i < iv.Length; i++) {\n    var last = res[^1];\n    if (iv[i][0] < last[1])\n        last[1] = Math.Max(last[1], iv[i][1]);\n    else res.Add(iv[i]);\n}",
+        "for (int i = 1; i < iv.Length; i++) {\n    var last = res[^1];\n    if (iv[i][0] <= last[0])\n        last[1] = Math.Max(last[1], iv[i][1]);\n    else res.Add(iv[i]);\n}",
+        "for (int i = 1; i < iv.Length; i++) {\n    var last = res[^1];\n    if (iv[i][0] <= last[1])\n        last[1] = Math.Max(last[1], iv[i][1]);\n    else res.Add(iv[i]);\n}"
+      ],
+      "answer": 3,
+      "explanation": "The current interval must be compared with the last **merged** block, `res[^1]`, whose end may come from a much earlier interval. Comparing with the previous input interval fails on `[1,10]`, `[2,3]`, `[4,5]`: 4 is not <= 3, so `[4,5]` is added separately even though `[1,10]` covers it. Strict `<` leaves touching closed intervals such as `[1,4]` and `[4,5]` unmerged, and comparing with the block's start is only true when the starts are equal.",
+      "after": 13
+    },
+    {
+      "id": "intervals-sweep-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`trips[i] = [passengers, from, to]` with `0 <= from < to <= 1000`. Passengers get out at `to` **before** new ones get in there. Which loop body makes this return true iff the load never exceeds `cap`?",
+      "code": "var diff = new int[1001];\nforeach (var t in trips) {\n    // loop body goes here\n}\nint load = 0;\nforeach (int d in diff) {\n    load += d;\n    if (load > cap) return false;\n}\nreturn true;",
+      "optionsAreCode": true,
+      "options": [
+        "diff[t[1]] += t[0];\ndiff[t[2] + 1] -= t[0];",
+        "diff[t[1]] += 1;\ndiff[t[2]] -= 1;",
+        "diff[t[1]] += t[0];\ndiff[t[2]] -= t[0];",
+        "diff[t[1] + 1] += t[0];\ndiff[t[2]] -= t[0];"
+      ],
+      "answer": 2,
+      "explanation": "Passengers occupy seats over `[from, to)`: they are on board from `from` and gone at `to`, so the load changes by `+t[0]` at `from` and `-t[0]` at `to`. Subtracting at `to + 1` keeps them aboard one stop too long (and indexes past the array when `to` is 1000), so back-to-back trips look like an overload. Adding at `from + 1` hides a one-stop trip completely, and adding 1 counts trips rather than passengers.",
+      "after": 13
+    },
+    {
+      "id": "intervals-sweep-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `iv = [[2,6],[1,3],[8,10],[9,9],[10,11]]`?",
+      "code": "Array.Sort(iv,\n    (a, b) => a[0].CompareTo(b[0]));\nvar res = new List<int[]>();\nforeach (var cur in iv) {\n    if (res.Count == 0 ||\n        res[^1][1] < cur[0]) {\n        res.Add(new[] { cur[0], cur[1] });\n    } else {\n        res[^1][1] =\n            Math.Max(res[^1][1], cur[1]);\n    }\n}\nreturn res.ToArray();",
+      "options": [
+        "[[1,6],[8,10],[10,11]]",
+        "[[1,6],[8,9],[10,11]]",
+        "[[1,6],[8,11]]",
+        "[[1,3],[2,6],[8,11]]"
+      ],
+      "answer": 2,
+      "explanation": "Sorted by start: `[1,3]`, `[2,6]`, `[8,10]`, `[9,9]`, `[10,11]`. `[2,6]` overlaps `[1,3]`, giving `[1,6]`. `[8,10]` starts a new block; `[9,9]` is inside it and `Math.Max` keeps the end at 10; `[10,11]` touches it (10 < 10 is false) and extends it to 11. Result: `[[1,6],[8,11]]`. Leaving `[10,11]` separate means you treated touching as a gap; getting `[8,9]` means you dropped the `Math.Max`.",
+      "after": 12
+    },
+    {
+      "id": "intervals-sweep-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this return for `a = [[0,2],[5,10]]` and `b = [[1,5],[8,12]]`?",
+      "code": "var res = new List<int[]>();\nint i = 0, j = 0;\nwhile (i < a.Length && j < b.Length) {\n    int lo = Math.Max(a[i][0], b[j][0]);\n    int hi = Math.Min(a[i][1], b[j][1]);\n    if (lo <= hi) res.Add(new[] { lo, hi });\n    if (a[i][1] < b[j][1]) i++;\n    else j++;\n}\nreturn res.ToArray();",
+      "options": [
+        "[[1,2],[5,5],[8,10]]",
+        "[[1,2],[8,10]]",
+        "[[1,5],[8,10]]",
+        "[[1,2],[5,5],[8,12]]"
+      ],
+      "answer": 0,
+      "explanation": "First pair `[0,2]` and `[1,5]`: the overlap is `[1,2]`, and `a` ends first, so `i` moves. Next `[5,10]` and `[1,5]`: lo = 5 and hi = 5, a single shared point, which counts because the test is `lo <= hi`; now `b` ends first, so `j` moves. Then `[5,10]` and `[8,12]`: `[8,10]`, and `a` runs out. Result: `[[1,2],[5,5],[8,10]]`. Omitting `[5,5]` is the strict `<` mistake.",
+      "after": 8
+    },
+    {
+      "id": "intervals-sweep-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about sweeping intervals are true? Select all that apply.",
+      "options": [
+        "After sorting by start, the current interval can only overlap the last merged block",
+        "Math.Max on the end is needed because a later-starting interval can end before the block it joins",
+        "As half-open meetings, [1, 3) and [3, 5) conflict, so they can never be placed in the same room",
+        "Sorting by end instead of start works just as well for merging with a compare-to-last sweep",
+        "In a +1/-1 sweep of half-open meetings, an end must be processed before a start at the same time"
+      ],
+      "answers": [
+        0,
+        1,
+        4
+      ],
+      "explanation": "Merged blocks are disjoint and in start order, and `cur` starts no earlier than the last block does, so `cur` cannot reach back past it: one comparison suffices. `Math.Max` handles containment such as `[1,10]` followed by `[2,3]`. Half-open intervals that touch share no point, so `[1, 3)` and `[3, 5)` do not conflict, which is also why ends go before starts at equal times in an event sweep. Sorting by end breaks merging: after `[2,3]` and `[5,6]`, the interval `[1,10]` overlaps both but is compared only with the last.",
+      "after": 7
+    },
+    {
+      "id": "intervals-sweep-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "After sorting half-open meetings by start, the can-attend check only compares each meeting with the one right before it. Why is that enough to rule out **every** overlapping pair?",
+      "options": [
+        "Overlap is transitive, so any overlapping pair forces an adjacent pair to overlap",
+        "If no adjacent pair overlaps, each end is <= the next start, so no later meeting reaches back",
+        "Sorting by start guarantees that overlapping meetings have equal start times",
+        "Array.Sort is stable, so equal starts keep input order and conflicts stay adjacent"
+      ],
+      "answer": 1,
+      "explanation": "If every adjacent pair is fine, each meeting ends at or before the next one starts, and starts are non-decreasing, so every later meeting starts at or after the end of every earlier one: no pair at all overlaps. Equivalently, if some pair overlaps, an adjacent pair must. Overlap is **not** transitive (`[1,3)` and `[5,7)` both overlap `[2,6)` but not each other), sorting does not make starts equal, and `Array.Sort` is not stable anyway (stable means items that tie keep their original order).",
+      "after": 14
+    },
+    {
+      "id": "intervals-sweep-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Closed intervals, sorted by start. The last block is `[2,9]` and the current interval is `[4,6]`. What does the sweep hold after this step?",
+      "options": [
+        "`[2,6]`: the end moves to 6",
+        "`[2,9]`: the end stays at 9",
+        "`[4,6]`: it replaces the block",
+        "`[2,9]` and a new block `[4,6]`"
+      ],
+      "answer": 1,
+      "explanation": "4 <= 9, so `[4,6]` overlaps the block and joins it. The new end is `Math.Max(9, 6)`, which is 9: the interval lies completely inside the block, so nothing changes. Taking the current end, 6, would shrink the block and lose the stretch from 6 to 9. A new block starts only when the current start is past the block's end."
+    },
+    {
+      "id": "intervals-sweep-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Meetings are half-open and sorted by start. The last block is `[2,5)` and the current meeting is `[5,7)`. Do they conflict, and which test finds a conflict?",
+      "options": [
+        "No conflict; the test is `cur.start < last.end`",
+        "Conflict; the test is `cur.start <= last.end`",
+        "No conflict; the test is `cur.start <= last.end`",
+        "Conflict; the test is `cur.start < last.end`"
+      ],
+      "answer": 0,
+      "explanation": "A half-open meeting stops just short of its end, so `[2,5)` and `[5,7)` share no moment and do not conflict. The test must therefore be the strict `cur.start < last.end`: 5 < 5 is false. `<=` is the test for closed intervals, where touching ranges share a point, and here it would report a clash that does not exist."
+    },
+    {
+      "id": "intervals-sweep-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Closed intervals `[1,3]`, `[6,8]` and `[2,7]`. What is left after merging everything that overlaps?",
+      "options": [
+        "`[1,7]` and `[6,8]`",
+        "`[1,3]` and `[2,8]`",
+        "`[1,3]`, `[2,7]` and `[6,8]`",
+        "`[1,8]` on its own"
+      ],
+      "answer": 3,
+      "explanation": "`[2,7]` overlaps `[1,3]` and it also overlaps `[6,8]`, so all three end up in one block, `[1,8]`. `[1,3]` and `[6,8]` do not overlap each other, but a third interval connects them. Stopping after one join leaves two ranges that still overlap, which is why merging by comparing pairs is awkward: each join can create a new overlap."
+    },
+    {
+      "id": "intervals-sweep-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The closed intervals `[2,9]` and `[5,12]` overlap. Which part do they share, and what do the two span together?",
+      "options": [
+        "Shared `[2,5]`; together `[2,12]`",
+        "Shared `[5,9]`; together `[2,9]`",
+        "Shared `[5,9]`; together `[2,12]`",
+        "Shared `[9,12]`; together `[2,12]`"
+      ],
+      "answer": 2,
+      "explanation": "The shared part runs from the larger start to the smaller end: max(2, 5) = 5 to min(9, 12) = 9. Together they span from the smaller start to the larger end: 2 to 12. `[2,5]` and `[9,12]` are the parts that only one of the two covers, and `[2,9]` is just the first interval, which leaves out the stretch from 9 to 12."
+    },
+    {
+      "id": "intervals-sweep-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The intervals are sorted by start. The blocks so far are `[1,4]` and `[6,9]`, and the current interval is `[10,12]`. After this step, which blocks can a later interval still overlap?",
+      "options": [
+        "`[6,9]` and `[10,12]`",
+        "Only `[10,12]`",
+        "All three blocks",
+        "Only `[6,9]`"
+      ],
+      "answer": 1,
+      "explanation": "10 > 9, so `[10,12]` starts a new block and `[6,9]` is finished for good. Every later interval starts at 10 or later, so none of them can reach back to a block that ends at 9, let alone one that ends at 4. Only the newest block can still grow, which is why the sweep compares with the last block and nothing else."
+    },
+    {
+      "id": "intervals-sweep-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Each list below is in order of **end**. On which one does a sweep that compares only with the last block merge the closed intervals wrongly?",
+      "options": [
+        "`[1,2]`, `[2,3]`, `[3,4]`",
+        "`[1,3]`, `[2,5]`, `[6,8]`",
+        "`[1,2]`, `[4,6]`, `[5,9]`",
+        "`[1,2]`, `[3,4]`, `[0,9]`"
+      ],
+      "answer": 3,
+      "explanation": "`[0,9]` covers both earlier intervals, but when it arrives the sweep has already closed `[1,2]` and compares only with `[3,4]`. The right answer is the single block `[0,9]`. The other three lists happen to be in start order too, so the sweep handles them. End order alone gives no promise that a later interval starts to the right of the blocks already closed."
+    },
+    {
+      "id": "intervals-sweep-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Merge these closed intervals with the sorted sweep: `[3,5]`, `[1,2]`, `[7,8]`, `[2,3]`, `[4,4]`. What are the blocks at the end?",
+      "options": [
+        "`[1,5]`, `[7,8]`",
+        "`[1,4]`, `[7,8]`",
+        "`[1,2]`, `[2,3]`, `[3,5]`, `[7,8]`",
+        "`[1,3]`, `[3,5]`, `[7,8]`"
+      ],
+      "answer": 0,
+      "explanation": "Sorted by start: `[1,2]`, `[2,3]`, `[3,5]`, `[4,4]`, `[7,8]`. `[2,3]` touches the block (2 <= 2) and `[3,5]` touches it again (3 <= 3), giving `[1,5]`. `[4,4]` lies inside, and the max keeps the end at 5. `[7,8]` starts after 5, so it is a new block. Ending at `[1,4]` means the end was overwritten without the max, and keeping the touching intervals apart is the half-open rule, not the closed one."
+    },
+    {
+      "id": "intervals-sweep-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Closed intervals. The last block `res[^1]` is `[5,8]` and `cur` is `[8,10]`. What does the template's test `res[^1][1] < cur[0]` give, and what happens?",
+      "options": [
+        "False, so `cur` joins: the block becomes `[5,10]`",
+        "True, so a new block `[8,10]` is started",
+        "False, so a new block `[8,10]` is started",
+        "True, so `cur` joins: the block becomes `[5,10]`"
+      ],
+      "answer": 0,
+      "explanation": "The test asks whether there is a gap: the block's end, 8, against the current start, 8. 8 < 8 is false, so there is no gap and `cur` joins, and the end grows to max(8, 10) = 10. A true result is what starts a new block, not a false one. Closed intervals that touch share the point 8, which is why they merge."
+    },
+    {
+      "id": "intervals-sweep-c09",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Half-open meetings in start order: `[0,5)`, `[1,3)`, `[3,6)`, `[4,8)`, `[5,9)`. Using the min-heap of end times, how many rooms are needed and which ends are in the heap at the finish?",
+      "options": [
+        "2 rooms; the heap holds 8 and 9",
+        "4 rooms; the heap holds 5, 6, 8 and 9",
+        "3 rooms; the heap holds 6, 8 and 9",
+        "3 rooms; the heap holds 3, 5 and 9"
+      ],
+      "answer": 2,
+      "explanation": "`[0,5)` and `[1,3)` each open a room: the heap holds 3 and 5. `[3,6)` finds the top 3 <= 3 and reuses that room: 5 and 6. `[4,8)` finds the top 5 > 4, so a third room opens: 5, 6 and 8. `[5,9)` finds 5 <= 5 and reuses: 6, 8 and 9. Four rooms comes from treating a meeting that ends at 3 as still busy at 3, which half-open meetings are not."
+    },
+    {
+      "id": "intervals-sweep-c10",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Rooms for half-open meetings: the min-heap of end times holds 3, 4 and 9, and the next meeting in start order is `[6,7)`. What does the heap hold afterwards?",
+      "options": [
+        "7 and 9",
+        "3, 4, 7 and 9",
+        "3, 7 and 9",
+        "4, 7 and 9"
+      ],
+      "answer": 3,
+      "explanation": "The top is 3 and 3 <= 6, so that room is free: its end is removed and the new end 7 goes in, leaving 4, 7 and 9. The room that ends at 4 is free as well, but one meeting takes one room, so only one end comes out. Removing both would make the heap, and with it the room count, too small. Adding 7 without removing anything opens a fourth room that is not needed."
+    },
+    {
+      "id": "intervals-sweep-c11",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Two sorted lists of closed intervals are being intersected. The current intervals are `[2,8]` from `a` and `[5,6]` from `b`. What is the shared part, and which list moves on?",
+      "options": [
+        "Shared `[5,6]`; `a` moves on",
+        "Shared `[5,6]`; `b` moves on",
+        "Shared `[2,8]`; `b` moves on",
+        "Shared `[5,8]`; `a` moves on"
+      ],
+      "answer": 1,
+      "explanation": "The shared part runs from the larger start, 5, to the smaller end, 6. Then the list whose interval ends first moves on: `[5,6]` ends at 6, before 8, so `b` advances. `[2,8]` started first, but it ends later and may still reach the next interval of `b`, so it stays. Moving the one that started first is the usual slip."
+    },
+    {
+      "id": "intervals-sweep-c12",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Intersect` runs on `a = [[1,5],[6,8]]` and `b = [[2,5],[6,7]]`. Step 1 adds `[2,5]` and, because both current intervals end at 5, advances `j`. What does step 2 do?",
+      "options": [
+        "Adds `[5,6]` and then advances `i`",
+        "Adds nothing (`lo` 6 > `hi` 5) and advances `j`",
+        "Adds `[6,7]` and then advances `j`",
+        "Adds nothing (`lo` 6 > `hi` 5) and advances `i`"
+      ],
+      "answer": 3,
+      "explanation": "Step 2 compares the leftover `[1,5]` with `[6,7]`: `lo` = max(1, 6) = 6 and `hi` = min(5, 7) = 5, so `lo <= hi` fails and nothing is added. `[1,5]` ends first (5 < 7), so `i` advances. This is why the tie was safe: the next `b` interval starts after 5, so the leftover could not overlap it. `[6,7]` is added one step later, from `[6,8]` and `[6,7]`."
+    },
+    {
+      "id": "intervals-sweep-c13",
+      "after": 17,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Meetings are half-open and `iv` is already sorted by start. Complete the loop that returns the minimum number of rooms, using a min-heap of the end times of the rooms in use.",
+      "code": "var ends = new PriorityQueue<int, int>();\nforeach (var cur in iv) {\n    if (ends.Count > 0 &&\n        ends.Peek() <= cur[0]) {\n        ends.Dequeue();\n    }\n    ends.Enqueue([[1]]);\n}\nreturn [[2]];",
+      "blanks": [
+        {
+          "options": [
+            "cur[0], cur[0]",
+            "cur[1], cur[0]",
+            "cur[1], cur[1]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "ends.Count",
+            "ends.Peek()",
+            "iv.Length"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The heap must hold end times ordered by end time, so both the element and the priority are `cur[1]`: `Peek` then returns the earliest end, which is what the test compares with the next start. Storing starts makes the test always pass, and ordering ends by start puts the wrong room on top. Each entry is one room and a reuse swaps one end for another, so the answer is the heap's final size, `ends.Count`. `Peek()` would return a time, and `iv.Length` assumes no room is ever reused."
+    }
+  ]
+}

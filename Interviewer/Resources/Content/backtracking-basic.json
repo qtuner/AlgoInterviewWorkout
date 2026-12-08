@@ -1,0 +1,1047 @@
+{
+  "id": "backtracking-basic",
+  "title": "Backtracking (Basic)",
+  "tagline": "DFS over a decision tree with one shared path that is extended and then undone, listing every valid solution in time proportional to the output.",
+  "lesson": {
+    "idea": "Backtracking is a depth-first walk (go down as far as possible, then step back up and take the next branch) over a **decision tree**. Each level of the tree is one decision (which element comes next, which letter for this digit, which column for this row) and each root-to-leaf route spells one candidate solution. You keep a single mutable `path`, add a choice before recursing and remove it afterwards, so the same list is reused for the whole search.\n\nThe invariant (the rule that must always hold): when a call returns, `path` (and any `used[]` flags or grid marks) is exactly as it was when the call started. That is why the undo line is not optional, and why a finished solution must be **copied** into the result: the list you are holding will be mutated by every later step.\n\nTwo knobs shape the tree. The first is `start`, the index where the next level's loop begins. If this level chose the element at index `i`, pass `i + 1` for subsets and combinations (each element once, order ignored) and pass `i` when an element may be reused. For permutations (every ordering) start each loop at 0 and keep a `used[]` array of what is already in the path. The second knob is **pruning**: cutting a branch as soon as it cannot lead to a solution. It never changes the answer, only the work.\n\nThe cost is driven by the output. There are 2^n subsets and n! permutations, and each one costs O(n) to copy, so nothing that lists them all can beat O(n * 2^n) or O(n * n!). If the question only wants a count, a yes/no or a best value, listing is the wrong tool.",
+    "deepDive": [
+      {
+        "title": "The problem: list every possibility",
+        "blocks": [
+          {
+            "text": "Some questions want **every** answer, not one: every subset of a set, every ordering of a list, every legal way to place queens on a board. No trick lets you skip candidates, because each one must appear in the output. The job is to visit all of them, each exactly once, without losing track.\n\nNested loops cannot do it. Two loops list pairs and three list triples, but the number of loops would have to change with the input. Recursion (a method that calls itself, practised in {{dfs-tree}}) solves that: each call makes **one decision** and hands the rest to the next call. **Backtracking** is that recursion plus one habit: after trying a choice, undo it and try the next."
+          }
+        ]
+      },
+      {
+        "title": "The decision tree",
+        "blocks": [
+          {
+            "text": "Draw the choices as a tree. The top is the **root**, the empty start. Each line going down is a **branch**, one choice. Each point is a **node**, the partial answer built so far. A node with nothing below it is a **leaf**.\n\nHere is the tree for all subsets of `[1, 2, 3]`. The rule at every node: you may add any element that sits **later** in the array than the last one you added."
+          },
+          {
+            "figure": "              []\n       /       |      \\\n     [1]      [2]     [3]\n    /   \\      |\n [1,2] [1,3] [2,3]\n   |\n[1,2,3]"
+          },
+          {
+            "text": "Eight nodes, and they are exactly the eight subsets. The code never builds this tree in memory. It walks it **depth-first**: go down as far as possible, step back up one level, take the next branch. Stepping back up is the \"backtrack\"."
+          }
+        ]
+      },
+      {
+        "title": "Choose, explore, un-choose",
+        "blocks": [
+          {
+            "text": "The walk keeps one list, `path`, holding the choices on the route from the root to where you are now. Going down a branch adds to the end of the list. Coming back up removes that same last item."
+          },
+          {
+            "code": "void Dfs(int[] a, int start,\n         List<int> path, List<IList<int>> res) {\n    res.Add(new List<int>(path));     // save\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);               // choose\n        Dfs(a, i + 1, path, res);     // explore\n        path.RemoveAt(path.Count - 1);  // undo\n    }\n}"
+          },
+          {
+            "text": "Started with `Dfs(a, 0, new List<int>(), res)` on `[1, 2, 3]`, every step looks like this:"
+          },
+          {
+            "figure": "step       path after   saved\nstart      []           []\nadd 1      [1]          [1]\nadd 2      [1,2]        [1,2]\nadd 3      [1,2,3]      [1,2,3]\nremove 3   [1,2]\nremove 2   [1]\nadd 3      [1,3]        [1,3]\nremove 3   [1]\nremove 1   []\nadd 2      [2]          [2]\nadd 3      [2,3]        [2,3]\nremove 3   [2]\nremove 2   []\nadd 3      [3]          [3]\nremove 3   []"
+          },
+          {
+            "text": "Read the middle column from top to bottom: `path` grows on the way down the tree, shrinks on the way up, and is empty again at the end. That is the rule that makes backtracking correct: **when a call returns, `path` is exactly as it was when the call began**. Every loop iteration can then trust the list. Leave out the remove and the next branch inherits a leftover element, so every later answer is wrong."
+          }
+        ]
+      },
+      {
+        "title": "Why you save a copy",
+        "blocks": [
+          {
+            "text": "There is one `path` list for the whole search. `res.Add(path)` would not store its current contents. It stores a **reference** to that one list (a pointer to it, not its contents; see {{memory-model}}), the same reference every time. The search then keeps changing the list and finally empties it."
+          },
+          {
+            "figure": "res.Add(path)\n  8 entries, all the same list:\n  [] [] [] [] [] [] [] []\n\nres.Add(new List<int>(path))\n  [] [1] [1,2] [1,2,3]\n  [1,3] [2] [2,3] [3]"
+          },
+          {
+            "text": "`new List<int>(path)` is the copy constructor: a new list with the same items, a snapshot the search can no longer touch. The four calls you need:"
+          },
+          {
+            "bullets": [
+              "`path.Add(x)`: append at the end, O(1)",
+              "`path.RemoveAt(path.Count - 1)`: remove the last item, O(1)",
+              "`new List<int>(path)`: independent copy, O(length of path)",
+              "`path.Count`: how many choices deep you are"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "The start index: each set once",
+        "blocks": [
+          {
+            "text": "Why only later elements? Because `[1, 2]` and `[2, 1]` are the same subset and you want it once. Passing `i + 1` to the next level forces choices to be made in index order, so `[2, 1]` can never be built. What you pass down decides the kind of tree. Choosing 2 items from `[1, 2, 3]`:"
+          },
+          {
+            "figure": "pass i + 1   [1,2] [1,3] [2,3]\n\npass i       [1,1] [1,2] [1,3]\n             [2,2] [2,3] [3,3]\n\npass 0       all 9 pairs, with both\n             [1,2] and [2,1]"
+          },
+          {
+            "text": "`i + 1` gives combinations: each element at most once. `i` lets the same element be chosen again, which is what \"unlimited supply\" problems need. Passing 0 throws the order rule away.\n\nEqual values in the input need one more line. For `[1, 2, 2]` the plain code emits `[1, 2]` twice, once per 2. Sort first so equal values are neighbours, then skip a value equal to the one just tried at this level: `if (i > start && a[i] == a[i - 1]) continue;`. The test is `i > start`, not `i > 0`, so the first 2 at each level is still allowed and `[2, 2]` survives. That leaves 6 subsets instead of 8."
+          }
+        ]
+      },
+      {
+        "title": "Orderings need a used array",
+        "blocks": [
+          {
+            "text": "An ordering (a **permutation**) is different: `[1, 2]` and `[2, 1]` are both wanted. So every level may pick **any** element that is not already in the path. The loop starts at 0 every time, and a `bool[] used` remembers what is taken."
+          },
+          {
+            "figure": "              []\n      /        |        \\\n    [1]       [2]       [3]\n    /  \\      /  \\      /  \\\n [1,2][1,3][2,1][2,3][3,1][3,2]\n   |    |    |    |    |    |\n  123  132  213  231  312  321"
+          },
+          {
+            "text": "Choosing now changes two things, so undoing must restore both, in reverse order:"
+          },
+          {
+            "code": "for (int i = 0; i < a.Length; i++) {\n    if (used[i]) continue;\n    used[i] = true;\n    path.Add(a[i]);\n    Dfs(a, used, path, res);\n    path.RemoveAt(path.Count - 1);\n    used[i] = false;\n}"
+          },
+          {
+            "text": "Only the six leaves are complete orderings. So here the copy is saved only when `path.Count == a.Length`, followed by `return`. Subsets saved at every node because every node was an answer."
+          }
+        ]
+      },
+      {
+        "title": "Pruning: cut dead branches early",
+        "blocks": [
+          {
+            "text": "**Pruning** means refusing to walk into a branch that cannot contain an answer. It never changes the result, only the work. Task: pick numbers from `[2, 3, 5, 8]`, each at most once, that add up to 8. Carry down `need`, the amount still missing, and stop when the next number is already too big."
+          },
+          {
+            "code": "void Dfs(int[] a, int start, int need,\n         List<int> path, List<IList<int>> res) {\n    if (need == 0) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    for (int i = start; i < a.Length; i++) {\n        if (a[i] > need) break;       // prune\n        path.Add(a[i]);\n        Dfs(a, i + 1, need - a[i], path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}"
+          },
+          {
+            "figure": "path     need   what happens\n[]       8\n[2]      6\n[2,3]    3      5 > 3, stop\n[2,5]    1      8 > 1, stop\n[2]      6      8 > 6, stop\n[3]      5\n[3,5]    0      save\n[3]      5      8 > 5, stop\n[5]      3      8 > 3, stop\n[8]      0      save"
+          },
+          {
+            "text": "A path shows up a second time when the search has come back to it and tries its next number. That is 8 calls where the full subset tree has 16 nodes. For the numbers 1 to 10 with target 10 it is 43 calls instead of 1,024.\n\nThe line says `break`, not `continue`, because the array is sorted: if this number is too big, every later one is too. On unsorted input you could only skip one choice with `continue`. That is why so many solutions begin with `Array.Sort`."
+          }
+        ]
+      },
+      {
+        "title": "Backtracking on a grid",
+        "blocks": [
+          {
+            "text": "The path does not have to be a list. Word Search asks whether a word can be traced through a grid of letters by moving up, down, left or right, using each cell **at most once**. The choices made so far are the cells already walked, and the cheapest place to record them is the grid itself: overwrite a cell with `'#'` on the way in and put its letter back on the way out."
+          },
+          {
+            "code": "bool Dfs(char[][] g, string w,\n         int r, int c, int k) {\n    if (k == w.Length) return true;\n    if (r < 0 || r >= g.Length) return false;\n    if (c < 0 || c >= g[0].Length) return false;\n    if (g[r][c] != w[k]) return false;\n    g[r][c] = '#';                 // choose\n    bool found =\n        Dfs(g, w, r + 1, c, k + 1)\n        || Dfs(g, w, r - 1, c, k + 1)\n        || Dfs(g, w, r, c + 1, k + 1)\n        || Dfs(g, w, r, c - 1, k + 1);\n    g[r][c] = w[k];                // un-choose\n    return found;\n}"
+          },
+          {
+            "text": "`k` is the number of letters already matched, so `k == w.Length` means the whole word is placed. That test comes first: after the last letter the next call may be off the grid, and it must still report success. A marked cell holds `'#'`, which equals no letter, so the mismatch test also turns away cells that are already on the path. The caller tries `Dfs(g, w, r, c, 0)` from every cell and stops at the first `true`."
+          },
+          {
+            "figure": "grid   a a      word: aab\n       b a\n\nstep              k   grid after\nstart at (0,0)\nmark (0,0) a      0   #a / ba\nmark (0,1) a      1   ## / ba\nno b beside it        dead end\nrestore (0,1)         #a / ba\nrestore (0,0)         aa / ba\nstart at (0,1)\nmark (0,1) a      0   a# / ba\nmark (1,1) a      1   a# / b#\nmark (1,0) b      2   a# / ##\nk = 3                 found"
+          },
+          {
+            "text": "Cells are written (row, column). Restoring the letter is the un-choose step, the same move as `path.RemoveAt`: the mark means \"on the **current** path\", so it has to go when the path backs out. Without the two restores in the trace, cell (0,1) would still hold `'#'` when the second start reaches it, and the answer would wrongly be `false`. The restore also runs after a success, so the caller gets its grid back unchanged.\n\nThis search returns only a `bool`, yet it is still backtracking and cannot be memoised (memoising means storing each call's answer for reuse, the subject of {{backtracking-aggregation}}): whether a cell may be used depends on which cells this path has already taken. Each of the R * C starts explores at most 4 * 3^(L-1) paths for a word of length L (4 first moves, then 3, because the cell just left is marked), so the time is O(R * C * 3^L)."
+          }
+        ]
+      },
+      {
+        "title": "Cutting a string into pieces",
+        "blocks": [
+          {
+            "text": "Sometimes the choice is **where the next piece ends**. Palindrome Partitioning lists every way to cut a string so that each piece is a palindrome (it reads the same in both directions). `start` is the index where the next piece begins. The loop tries every `end` from `start` to the last character, and each piece `s[start..end]` that is a palindrome is one branch. The next level begins at `end + 1`."
+          },
+          {
+            "code": "void Dfs(string s, int start,\n         List<string> path,\n         List<IList<string>> res) {\n    if (start == s.Length) {\n        res.Add(new List<string>(path));\n        return;\n    }\n    for (int end = start; end < s.Length; end++) {\n        if (!IsPal(s, start, end)) continue;\n        path.Add(s.Substring(start,\n                             end - start + 1));\n        Dfs(s, end + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}\nbool IsPal(string s, int i, int j) {\n    while (i < j) {\n        if (s[i] != s[j]) return false;\n        i++;\n        j--;\n    }\n    return true;\n}"
+          },
+          {
+            "figure": "s = \"aab\"\n\nstart  piece  path after\n0      a      [a]\n1      a      [a, a]\n2      b      [a, a, b]   save\n1      ab     not a palindrome\n0      aa     [aa]\n2      b      [aa, b]     save\n0      aab    not a palindrome\n\nresult: [a, a, b] and [aa, b]"
+          },
+          {
+            "text": "Three details. The leaf test is `start == s.Length`: the pieces have used up the whole string. `Substring` takes a start and a **length**, and the inclusive range `start..end` has `end - start + 1` characters. And a failed piece is skipped with `continue`, not `break`: \"ab\" is not a palindrome, but the longer \"aba\" is.\n\nThe worst case is a string of n equal letters, where every piece is a palindrome. Each of the n - 1 gaps between letters is either cut or not, so there are 2^(n-1) partitions, and copying each one costs up to n: O(n * 2^n)."
+          }
+        ]
+      },
+      {
+        "title": "Where the exponential cost comes from",
+        "blocks": [
+          {
+            "text": "Count the answers. Each element of a subset is either in or out: two options, n times over, so 2^n subsets. An ordering has n options for the first slot, n - 1 for the second, and so on down to 1: n! (n factorial) orderings."
+          },
+          {
+            "figure": " n   subsets 2^n   orderings n!\n 3             8              6\n 5            32            120\n10         1,024      3,628,800\n15        32,768    1.3 * 10^12\n20     1,048,576    2.4 * 10^18"
+          },
+          {
+            "text": "Every answer is copied, and a copy costs up to n, so listing all subsets is O(n * 2^n) and all orderings O(n * n!). No algorithm can be faster than the size of its own output. Memory is the opposite story: apart from the result, the search holds one path and one chain of calls, both only as deep as the tree, O(n)."
+          }
+        ]
+      },
+      {
+        "title": "Recognising it, and what it is not",
+        "blocks": [
+          {
+            "bullets": [
+              "The words \"all\", \"every\", \"list each\" or \"generate\": the output is the full set of solutions.",
+              "An answer is built one choice at a time, and a half-built answer can be checked.",
+              "Tiny limits, n up to about 10 or 20: the setter expects exponential time."
+            ]
+          },
+          {
+            "text": "If only a count, a yes/no or a best value is wanted, do not list anything: let each call return a value and add a memo, a table of answers already computed ({{backtracking-aggregation}}). If the question is the fewest moves, breadth-first search ({{bfs-graph}}) finds the nearest answer first. If one choice is provably safe, a greedy rule ({{greedy-sort}}) needs no search at all."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "all subsets of n        O(n * 2^n)\nall orderings of n      O(n * n!)\npalindrome partitions   O(n * 2^n)\ngrid word search        O(R * C * 3^L)\nchoose k of n           O(k * C(n, k))\nmemory besides output   O(depth)\nAdd, RemoveAt(last)     O(1)\ncopy the path           O(length)"
+          },
+          {
+            "text": "C(n, k) is the number of ways to choose k items out of n: 6 for n = 4 and k = 2."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The task says **all**, **every** or **list each**: all subsets, all permutations, every valid combination.",
+      "A solution is built one decision at a time, and a partial solution can be checked for validity (the queens placed so far do not attack each other, closing brackets do not outnumber opening ones).",
+      "The constraints are tiny (n up to about 10-20), a hint that exponential time is expected.",
+      "A path through a grid may not reuse a cell, so the visited marks depend on the path taken (Word Search).",
+      "The input has duplicates but the output must not: sort first, then skip equal siblings."
+    ],
+    "notWhen": [
+      "If only a **count**, a boolean or a min/max is wanted (how many ways, can it be done, fewest coins), use {{backtracking-aggregation}}, where each call returns a value and stored answers are reused (memoisation), or dynamic programming ({{dp-1d}}), because subproblems repeat and listing every solution is exponential.",
+      "If the question is the **shortest** sequence of moves or transformations, use BFS ({{bfs-graph}}), because it reaches the nearest answer first while DFS has to explore everything.",
+      "If a local choice is provably safe (most non-overlapping meetings, taken by earliest end), use a greedy rule after sorting ({{greedy-sort}}), because one pass replaces 2^n branches."
+    ],
+    "template": "IList<IList<int>> Combine(int[] a, int k) {\n    var res = new List<IList<int>>();\n    Dfs(a, k, 0, new List<int>(), res);\n    return res;\n}\nvoid Dfs(int[] a, int k, int start,\n         List<int> path, List<IList<int>> res) {\n    if (path.Count == k) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    for (int i = start; i < a.Length; i++) {\n        if (a.Length - i < k - path.Count) break;\n        path.Add(a[i]);\n        Dfs(a, k, i + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+    "templateNotes": [
+      "`res.Add(new List<int>(path))` stores a copy. Adding `path` itself stores one shared reference, which the later `RemoveAt` calls empty.",
+      "`i + 1` means the next level may only pick later elements, so each combination appears once, in index order. Pass `i` to allow reuse; for permutations start every loop at 0 and skip `used[i]`.",
+      "The prune line stops when fewer elements remain than the path still needs. It is optional for correctness. Replace it with the problem's own validity test: `continue` to skip one choice, `break` when sorted input means all later choices fail too.",
+      "Add, recurse, remove are adjacent and in that order. After each loop iteration `path` is exactly what it was before it.",
+      "For subsets, drop the leaf test and record a copy at **every** node. In most other problems only the leaf test and the choice loop change. Sometimes the loop is a fixed pair of choices: Generate Parentheses (list every well-formed string of `n` bracket pairs) appends `(` while `open < n` and `)` while `close < open`, and records the string at length `2n`."
+    ],
+    "walkthrough": "`a = [1, 2, 3]`, `k = 2`. The root call has `start = 0` and an empty path.\n\nRoot, `i = 0`: add 1, path `[1]`. Recurse with `start = 1`.\nChild, `i = 1`: add 2, path `[1, 2]`. The next call sees `Count == 2`, stores a copy and returns. Remove 2, path `[1]`.\nChild, `i = 2`: add 3, store `[1, 3]`, remove 3, path `[1]`. The loop ends and the child returns.\nRoot: remove 1, path `[]` again.\n\nRoot, `i = 1`: add 2, path `[2]`. Recurse with `start = 2`.\nChild, `i = 2`: add 3, store `[2, 3]`, remove 3. The child returns.\nRoot: remove 2, path `[]`.\n\nRoot, `i = 2`: one element remains but two are needed, so the prune breaks.\n\nResult: `[1, 2]`, `[1, 3]`, `[2, 3]`.",
+    "time": "O(k * C(n, k)); in general O(solution length * number of solutions)",
+    "space": "O(k) recursion and path, excluding the output",
+    "complexityWhy": "With the prune, every node of the tree leads to at least one leaf, so there are at most k * C(n, k) nodes (C(n, k) is the number of ways to choose k items out of n), and each of the C(n, k) leaves pays O(k) for its copy. The general rule is that listing costs at least the size of the output: O(n * 2^n) for subsets and O(n * n!) for permutations. The auxiliary space is only the recursion depth and the one shared path, O(k) here and O(n) for subsets and permutations; the result itself is far larger. Without pruning, dead branches add work that produces nothing.",
+    "pitfalls": [
+      "Adding `path` instead of a copy: every entry of the result is the same list, and it is empty when the search ends.",
+      "Forgetting the undo, or undoing on only some code paths, so sibling branches inherit a stale element.",
+      "Recursing with `start + 1` instead of `i + 1`, which revisits earlier elements and emits duplicates such as `[2, 2]`.",
+      "Skipping duplicates with `i > 0` instead of `i > start`, which also forbids taking two equal values together; or forgetting to sort first.",
+      "Undoing with `path.Remove(x)`, which deletes the **first** match and costs O(n), instead of `path.RemoveAt(path.Count - 1)`.",
+      "Missing `return` after recording a leaf, so the search keeps extending a complete solution."
+    ],
+    "csharpTips": [
+      "`new List<int>(path)` is the copy constructor. Declare the result as `List<IList<int>>` so it can be returned as `IList<IList<int>>`; a `List<List<int>>` cannot be.",
+      "For strings keep one `StringBuilder`: `sb.Append(ch)` to choose, `sb.Length--` to undo, `sb.ToString()` at the leaf. Passing `cur + ch` needs no undo but allocates a new string per call.",
+      "`path.RemoveAt(path.Count - 1)` is O(1); `RemoveAt(0)` and `Remove(value)` are O(n).",
+      "Mark grid cells in place (`g[r][c] = '#'`) and restore them after the recursive calls, instead of allocating a `HashSet` per path."
+    ]
+  },
+  "problems": [
+    {
+      "id": "backtracking-basic-p1",
+      "title": "Subsets",
+      "difficulty": "Easy",
+      "prompt": "Given an array `a` of distinct integers, return every subset (the power set), in any order. Example: `[1, 2, 3]` gives 8 lists: `[]`, `[1]`, `[1, 2]`, `[1, 2, 3]`, `[1, 3]`, `[2]`, `[2, 3]`, `[3]`.",
+      "insight": "**Key insight:** Every node of the search tree is a subset, not just the leaves, so `res` records a copy of `path` on entry to each call and there is no leaf test. Looping from `start` and recursing with `i + 1` means elements only ever join `path` left to right, and since a given subset can be assembled left to right in just one way, nothing is produced twice.\n\nEvery node of the decision tree is a valid subset, not just the leaves, so there is no leaf test: record a copy on entry, then extend the path with each later element. Passing `i + 1` guarantees each subset is produced once, with its elements in index order.",
+      "code": "IList<IList<int>> Subsets(int[] a) {\n    var res = new List<IList<int>>();\n    Dfs(a, 0, new List<int>(), res);\n    return res;\n}\n\nvoid Dfs(int[] a, int start,\n         List<int> path, List<IList<int>> res) {\n    res.Add(new List<int>(path));\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, i + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "time": "O(n * 2^n)",
+      "space": "O(n) excluding the output",
+      "complexityWhy": "There are 2^n subsets of n elements and the call tree has exactly one node per subset. Each node copies its path, up to n elements, giving O(n * 2^n). The recursion depth and the shared path are at most n."
+    },
+    {
+      "id": "backtracking-basic-p2",
+      "title": "Permutations",
+      "difficulty": "Medium",
+      "prompt": "Given an array `a` of distinct integers, return all of its orderings. Example: `[1, 2, 3]` gives 6 lists, starting `[1, 2, 3]`, `[1, 3, 2]`, `[2, 1, 3]`.",
+      "insight": "**Key insight:** Order matters, so each level fills one slot and may pick **any** element not yet in the path: the loop starts at 0 every time and a `used[]` array replaces the `start` index. Choosing is mark plus add, so undoing is remove plus unmark, and a leaf is reached when `path.Count == a.Length`, where a copy is saved.\n\nOrder matters, so every level may pick any element not already in the path: the loop always starts at 0 and a `used[]` array replaces the `start` index. Choosing now has two parts (mark and add), so undoing has two parts as well.\n\nA common follow-up: the input has duplicates and each distinct ordering must appear once. Sort first, then add one test after the `used[i]` check: `if (i > 0 && a[i] == a[i - 1] && !used[i - 1]) continue;`. It lets equal values enter the path only in index order (the second 1 only while the first 1 is already placed), so swapping two equal values can no longer produce a second copy. For `[1, 1, 2]` that gives 3 orderings instead of 6.",
+      "code": "IList<IList<int>> Permute(int[] a) {\n    var res = new List<IList<int>>();\n    Dfs(a, new bool[a.Length],\n        new List<int>(), res);\n    return res;\n}\n\nvoid Dfs(int[] a, bool[] used,\n         List<int> path, List<IList<int>> res) {\n    if (path.Count == a.Length) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    for (int i = 0; i < a.Length; i++) {\n        if (used[i]) continue;\n        used[i] = true;\n        path.Add(a[i]);\n        Dfs(a, used, path, res);\n        path.RemoveAt(path.Count - 1);\n        used[i] = false;\n    }\n}",
+      "time": "O(n * n!)",
+      "space": "O(n) excluding the output",
+      "complexityWhy": "There are n! leaves and each is copied in O(n). The tree has fewer than 3 * n! nodes in total (n!/0! + n!/1! + n!/2! + ... stays below e * n!), and each node runs a loop of n iterations, so the search itself is also O(n * n!). The depth, `used` and `path` are all of size n."
+    },
+    {
+      "id": "backtracking-basic-p3",
+      "title": "Combination Sum (reuse allowed)",
+      "difficulty": "Medium",
+      "prompt": "Given distinct positive integers `c` and a positive `target`, return every combination of values from `c` that sums to `target`. A value may be used any number of times, and two combinations are the same if they use each value the same number of times. Example: `c = [2, 3, 6, 7]`, `target = 7` gives `[2, 2, 3]` and `[7]`.",
+      "insight": "**Key insight:** Recursing with the same index `i` rather than `i + 1` is what allows reuse, and because the loop still never goes backwards every combination comes out in non-decreasing order, so `[2, 3]` appears but `[3, 2]` never does. Carry `remain` down and sort `c` first: once `c[i] > remain` every later candidate is too big too, so the loop can `break`.\n\nReuse is allowed, so the recursive call passes `i` rather than `i + 1`: the same candidate stays available but earlier ones do not, which keeps every combination in non-decreasing order and therefore unique. Carry the remaining sum down; sorting lets the loop `break` as soon as a candidate is too big, because all later ones are bigger.",
+      "code": "IList<IList<int>> CombinationSum(\n        int[] c, int target) {\n    Array.Sort(c);\n    var res = new List<IList<int>>();\n    Dfs(c, 0, target, new List<int>(), res);\n    return res;\n}\n\nvoid Dfs(int[] c, int start, int remain,\n         List<int> path, List<IList<int>> res) {\n    if (remain == 0) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    for (int i = start; i < c.Length; i++) {\n        if (c[i] > remain) break;\n        path.Add(c[i]);\n        Dfs(c, i, remain - c[i], path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "time": "O(n^(T/m)) nodes as a loose upper bound",
+      "space": "O(T/m) excluding the output",
+      "complexityWhy": "Let n be the number of candidates, T the target and m the smallest candidate. Each level adds at least m to the sum, so the depth is at most T/m, and each node has at most n children, which bounds the tree by O(n^(T/m)) nodes; copying a solution adds a factor of its length, at most T/m. The real count is far smaller because `i` never moves backwards and the `break` cuts oversized branches. The sort is O(n log n), negligible here."
+    },
+    {
+      "id": "backtracking-basic-p4",
+      "title": "N-Queens",
+      "difficulty": "Hard",
+      "prompt": "Place `n` queens on an `n` x `n` board so that no two share a row, column or diagonal. Return every solution as a list of `n` strings, using `Q` for a queen and `.` for an empty square. Example: `n = 4` has 2 solutions, one of them `.Q..`, `...Q`, `Q...`, `..Q.`.",
+      "insight": "**Key insight:** Queens attack along rows, so decide one **row** per level and only choose a column `j`. Three boolean arrays make the safety test O(1): `c[j]` for the column, `d1[r + j]` for one diagonal (moving down-left keeps `r + j` constant) and `d2[r - j + n]` for the other (moving down-right keeps `r - j` constant, shifted by `n` to stay non-negative). Mark all three, recurse, unmark.\n\nDecide one **row** per level, so rows never clash, and loop over the columns. Three boolean arrays answer 'is this square attacked' in O(1): the column `j`, the diagonal `r + j`, and the other diagonal `r - j + n` (the shift keeps the index non-negative). Why these identify a diagonal: one step down and to the left is row + 1 and column - 1, so `r + j` is the same for every square on that line; one step down and to the right is row + 1 and column + 1, so `r - j` is the same. `r + j` runs from 0 to 2n - 2 and `r - j + n` from 1 to 2n - 1, so arrays of size 2n are enough. Mark all three before recursing and clear them after. `col[r]` needs no undo because the next choice for that row overwrites it.\n\nThe trace shows the first three attempts for `n = 4`, one per line, as the column chosen in each row. \"none\" means every column of that row is attacked, so the search backs up and moves the queen in the row above.",
+      "code": "IList<IList<string>> SolveNQueens(int n) {\n    var res = new List<IList<string>>();\n    Dfs(0, n, new int[n], new bool[n],\n        new bool[2 * n], new bool[2 * n], res);\n    return res;\n}\n\nvoid Dfs(int r, int n, int[] col, bool[] c,\n         bool[] d1, bool[] d2,\n         List<IList<string>> res) {\n    if (r == n) {\n        var board = new List<string>();\n        foreach (int q in col) {\n            var row = new char[n];\n            Array.Fill(row, '.');\n            row[q] = 'Q';\n            board.Add(new string(row));\n        }\n        res.Add(board);\n        return;\n    }\n    for (int j = 0; j < n; j++) {\n        int a = r + j, b = r - j + n;\n        if (c[j] || d1[a] || d2[b]) continue;\n        col[r] = j;\n        c[j] = d1[a] = d2[b] = true;\n        Dfs(r + 1, n, col, c, d1, d2, res);\n        c[j] = d1[a] = d2[b] = false;\n    }\n}",
+      "time": "O(n * n!) as an upper bound",
+      "space": "O(n) excluding the output",
+      "complexityWhy": "Row 0 has n column choices, row 1 at most n - 1 unused columns, and so on, so at most n! placements reach the bottom and the tree has O(n!) nodes; each node scans n columns. Diagonal pruning makes the real tree much smaller. Each solution found costs O(n^2) to render as strings. Auxiliary space is the three flag arrays, `col` and a recursion depth of n.",
+      "trace": "row 0  row 1  row 2  row 3\n0      2      none          stuck\n0      3      1      none   stuck\n1      3      0      2      solution"
+    }
+  ],
+  "questions": [
+    {
+      "id": "backtracking-basic-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Each digit 2-9 maps to three or four letters, as on a phone keypad. Given a digit string such as `\"23\"`, return **every** letter string it could spell. Which approach fits?",
+      "options": [
+        "BFS for the shortest path between keys",
+        "Backtracking: one digit per level, one branch per letter",
+        "DP that counts the strings for each prefix",
+        "Greedy: take the first letter of every digit"
+      ],
+      "answer": 1,
+      "explanation": "The task asks for every string, and each digit is an independent decision with 3-4 choices: exactly a decision tree walked by backtracking (append a letter, recurse to the next digit, remove it). A counting DP (dynamic programming, {{dp-1d}}) would say how many strings exist (the product of the letter counts) but not what they are. Greedy ({{greedy-sort}}) produces one string, and nothing here is a shortest path, the job of BFS ({{bfs-graph}}).",
+      "after": 11
+    },
+    {
+      "id": "backtracking-basic-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given distinct coin values and an `amount` up to 10,000, return the **number** of different combinations of coins that add up to `amount` (unlimited coins of each value). Which approach fits?",
+      "options": [
+        "Backtracking that lists every combination, then returns the list's size",
+        "BFS over amounts, where each edge adds one coin",
+        "DP or memoised DFS over (coin index, remaining amount) that sums counts",
+        "Greedy: use the largest coin as often as possible"
+      ],
+      "answer": 2,
+      "explanation": "Only a count is wanted, and the same state (which coins are still allowed, how much is left) is reached along many different paths, so the count for each state should be computed once and reused (memoisation, taught in {{backtracking-aggregation}}; as a table it is the {{dp-knapsack}} pattern): about n * amount states. Listing has the same tree shape as this lesson's Combination Sum problem, but the number of combinations for an amount of 10,000 can be astronomically large. BFS finds the fewest coins rather than the number of ways, and greedy counts nothing.",
+      "after": 11,
+      "uses": "dp-knapsack"
+    },
+    {
+      "id": "backtracking-basic-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given a grid of letters and a word, decide whether the word can be traced through horizontally or vertically adjacent cells, using each cell **at most once**. Which approach is correct?",
+      "options": [
+        "BFS from each matching start cell with one shared visited set",
+        "DP on (row, col, index in word) with memoisation",
+        "Union-Find joining adjacent cells that hold equal letters",
+        "DFS from each cell, marking the cell on entry and unmarking on exit"
+      ],
+      "answer": 3,
+      "explanation": "Whether a cell may be used depends on the cells already on **this** path, so the mark must be set when entering and undone when backing out: that is backtracking, even though the result is only a boolean. A shared BFS visited set (one set for the whole search, as in {{bfs-matrix}}) blocks cells that a different path used, giving false negatives. Memoising (storing one answer per state, see {{backtracking-aggregation}}) on (row, col, index) is wrong because the answer for that state also depends on which cells the path has consumed.",
+      "after": 11
+    },
+    {
+      "id": "backtracking-basic-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given a start word, an end word and a dictionary, find the **length of the shortest** chain from start to end in which consecutive words differ by exactly one letter. Which approach fits?",
+      "options": [
+        "BFS over words, where an edge is a one-letter change",
+        "Backtracking over every chain, keeping the shortest found",
+        "Greedy: always change a letter so it matches the end word",
+        "Sort the dictionary and binary search for the end word"
+      ],
+      "answer": 0,
+      "explanation": "The fewest steps, when every step counts the same, is BFS ({{bfs-graph}}): it explores chains in order of length, so the first time it reaches the end word the length is minimal. Backtracking would walk every chain, which is exponential, just to keep the best one. Greedy fails because the 'closer' word may not be in the dictionary, and a detour through letters that do not match can be required.",
+      "after": 11,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "backtracking-basic-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`a` may contain repeated values, e.g. `[2, 1, 2]`. Return all **distinct** subsets, treating `[1, 2]` and `[2, 1]` as the same. Which approach is correct and never generates a duplicate?",
+      "options": [
+        "Backtrack on the unsorted array, skipping when `i > start && a[i] == a[i - 1]`",
+        "Sort, then backtrack, skipping when `i > 0 && a[i] == a[i - 1]`",
+        "Sort, then backtrack, skipping when `i > start && a[i] == a[i - 1]`",
+        "Enumerate all 2^n bitmasks and add each selected subset to the result"
+      ],
+      "answer": 2,
+      "explanation": "Sorting puts equal values next to each other, and `i > start` skips an equal value only when it would be a second **sibling** at the same level, which is the branch that repeats work. For `[1, 2, 2]` it still allows `[2, 2]`, because there the second 2 is chosen at `i == start` one level deeper. With `i > 0` that deeper choice is blocked too, losing `[2, 2]` and `[1, 2, 2]`. Without sorting, `[2, 1, 2]` has no adjacent equals, so `[2]` is emitted twice; enumerating bitmasks (every pattern of n in/out bits, one per choice of positions) repeats it as well.",
+      "after": 5
+    },
+    {
+      "id": "backtracking-basic-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You are given up to 100,000 meetings as (start, end) pairs. Return the **largest number** of meetings one person can attend with no overlaps. Which approach fits?",
+      "options": [
+        "Backtracking: include or exclude each meeting, keep the best count",
+        "Greedy: sort by end time, take each meeting that starts at or after the last end",
+        "Backtracking with a `used[]` array over all orderings of the meetings",
+        "BFS over meetings ordered by start time, one level per meeting"
+      ],
+      "answer": 1,
+      "explanation": "Only a maximum count is wanted, and the earliest-ending compatible meeting is provably a safe choice (it leaves the most room for the rest), so one sort and one pass give O(n log n). Include/exclude backtracking explores up to 2^n subsets, hopeless for 100,000 items, and enumerating orderings is worse still. Choosing a subset does not automatically mean backtracking: first check whether a greedy rule ({{greedy-sort}}) or dynamic programming gives the optimum directly.",
+      "after": 13,
+      "uses": "greedy-sort"
+    },
+    {
+      "id": "backtracking-basic-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The subsets DFS records a copy of `path` at every node, for an array of `n` distinct values. What is the total running time?",
+      "options": [
+        "O(2^n)",
+        "O(n^2)",
+        "O(n * 2^n)",
+        "O(n!)"
+      ],
+      "answer": 2,
+      "explanation": "There is one node per subset, so 2^n nodes, and each node copies its path, which holds up to n elements (n/2 on average), giving O(n * 2^n). O(2^n) counts the nodes but forgets that `new List<int>(path)` is linear in the path length. n! is the count for orderings, not subsets.",
+      "after": 10
+    },
+    {
+      "id": "backtracking-basic-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Permutations of `n` distinct values with a `used[]` array: each call loops over all `n` indices and each leaf copies the path. What is the **tightest** bound on the total time?",
+      "options": [
+        "O(n * 2^n)",
+        "O(n!)",
+        "O(n^2 * n!)",
+        "O(n * n!)"
+      ],
+      "answer": 3,
+      "explanation": "There are n! leaves and each copy costs O(n), so the output alone is n * n!. The whole tree has fewer than 3 * n! nodes (n!/0! + n!/1! + n!/2! + ... is below e * n!), and each node does an O(n) loop, which is again O(n * n!). O(n^2 * n!) assumes there are n * n! nodes, which overcounts; O(n!) ignores both the loop and the copy.",
+      "after": 17
+    },
+    {
+      "id": "backtracking-basic-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Generate Parentheses lists every valid arrangement of `n` pairs of round brackets (for n = 2: `(())` and `()()`). The solution uses recursion and one shared `StringBuilder`. **Excluding the returned list**, how much extra space does the search use at its peak?",
+      "options": [
+        "O(n)",
+        "O(n^2)",
+        "O(2^n)",
+        "O(4^n / sqrt(n))"
+      ],
+      "answer": 0,
+      "explanation": "The recursion goes one level per character, so the stack is at most 2n frames deep, and the single `StringBuilder` holds at most 2n characters: O(n) in total. The figure of about 4^n / sqrt(n) characters describes the **output**, which the question excludes. O(n^2) would apply if every frame held its own copy of the partial string, as happens with `cur + \"(\"`.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Combination Sum (reuse allowed) with `n` positive candidates, smallest value `m`, and target `T`. What bounds the **recursion depth**?",
+      "options": [
+        "n, one level per candidate",
+        "T / m, since every level adds at least m",
+        "log2(T), since the remainder halves",
+        "T / (largest candidate)"
+      ],
+      "answer": 1,
+      "explanation": "Each level adds one value to the path and the smallest possible value is m, so after T / m levels the remainder cannot still be positive and the branch stops. The depth is not n: reuse lets the same candidate be picked many times, e.g. candidates `[1]` with target 50 recurse 50 deep. T divided by the largest candidate is the length of the **shortest** possible solution, not of the deepest branch.",
+      "after": 18
+    },
+    {
+      "id": "backtracking-basic-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Word Search on an `R` x `C` grid for a word of length `L`: a DFS starts from every cell and tries the 4 neighbours at each step, marking and unmarking cells. What is the tightest worst-case time?",
+      "options": [
+        "O(R * C * L)",
+        "O(R * C + L)",
+        "O(R * C * 3^L)",
+        "O((R * C)^2)"
+      ],
+      "answer": 2,
+      "explanation": "Each of the R * C start cells launches a DFS of depth at most L. The first step has 4 directions and every later step at most 3, because the cell just left is marked, so one start explores O(3^L) paths. The polynomial bounds would be right only if a cell could stay marked for good, as in a flood fill (each cell of a region visited once, see {{bfs-matrix}}), but marks are undone on the way out, so the same cell is explored again along other paths. Memoisation (storing answers per state for reuse) cannot remove the exponent, because the state includes which cells the path has used.",
+      "after": 8
+    },
+    {
+      "id": "backtracking-basic-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Palindrome Partitioning lists every way to cut `s` into palindromic pieces. For `s` made of `n` copies of the letter `a`, how many partitions are in the output?",
+      "options": [
+        "n",
+        "n * (n + 1) / 2",
+        "2^(n - 1)",
+        "n!"
+      ],
+      "answer": 2,
+      "explanation": "Every substring of an all-`a` string is a palindrome, so each of the n - 1 gaps between characters can independently be cut or not: 2^(n - 1) partitions. That is the worst case and makes the algorithm O(n * 2^n), since each partition also costs O(n) to copy. n * (n + 1) / 2 counts the palindromic **substrings**, not the ways to combine them into a full partition.",
+      "after": 9
+    },
+    {
+      "id": "backtracking-basic-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the DFS that lists every `k`-element combination of the numbers `1..n`, each exactly once.",
+      "code": "void Dfs(int n, int k, int start,\n         List<int> path, List<IList<int>> res) {\n    if (path.Count == k) {\n        res.Add([[1]]);\n        return;\n    }\n    for (int i = start; i <= n; i++) {\n        path.Add(i);\n        Dfs(n, k, [[2]], path, res);\n        path.RemoveAt([[3]]);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "path",
+            "new List<int>(path)",
+            "new List<int>()"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i + 1",
+            "i",
+            "start + 1"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "0",
+            "i",
+            "path.Count - 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A leaf must store a **copy**, `new List<int>(path)`, because `path` keeps changing; adding `path` itself leaves every entry pointing at one list. The next level starts at `i + 1` so only larger numbers follow: `i` would reuse the same number and `start + 1` would revisit smaller ones, producing things like `[2, 2]`. The undo removes the **last** element, index `path.Count - 1`; index 0 or `i` deletes the wrong item or throws.",
+      "after": 7
+    },
+    {
+      "id": "backtracking-basic-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the DFS that lists every well-formed string of `n` pairs of parentheses. `open` and `close` count the characters placed so far.",
+      "code": "void Dfs(int n, int open, int close,\n         StringBuilder sb, List<string> res) {\n    if (sb.Length == 2 * n) {\n        res.Add(sb.ToString());\n        return;\n    }\n    if ([[1]]) {\n        sb.Append('(');\n        Dfs(n, open + 1, close, sb, res);\n        sb.Length--;\n    }\n    if ([[2]]) {\n        sb.Append(')');\n        Dfs(n, open, close + 1, sb, res);\n        sb.Length--;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "open <= n",
+            "open < close",
+            "open < n"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "close < n",
+            "close < open",
+            "close <= open"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "An opening bracket is legal while fewer than n have been used, `open < n`; `open <= n` allows n + 1 of them, e.g. `((` for n = 1. A closing bracket is legal only if it has an unmatched partner, i.e. `close < open`. `close < n` permits strings such as `)(`, and `close <= open` lets the closers overtake, e.g. `())(`. Both tests prune invalid prefixes immediately, so every string that reaches length 2n is well formed.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the DFS that lists every way to split `s` into palindromic pieces. `IsPal(s, i, j)` tests `s[i..j]` with both ends inclusive.",
+      "code": "void Dfs(string s, int start,\n         List<string> path,\n         List<IList<string>> res) {\n    if ([[1]]) {\n        res.Add(new List<string>(path));\n        return;\n    }\n    for (int end = start; end < s.Length; end++) {\n        if (!IsPal(s, start, end)) continue;\n        path.Add(s.Substring(start, [[2]]));\n        Dfs(s, [[3]], path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "start == s.Length",
+            "start == s.Length - 1",
+            "path.Count == s.Length"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "end",
+            "end - start",
+            "end - start + 1",
+            "end + 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "start + 1",
+            "end",
+            "end + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A partition is complete when the pieces have consumed the whole string, `start == s.Length`; stopping at `s.Length - 1` would drop the last character, and counting pieces only matches the all-single-letters split. `Substring` takes a start and a **length**, and the inclusive range `start..end` has `end - start + 1` characters; passing `end` or `end + 1` treats the second argument as an index. The next piece begins right after this one, at `end + 1`; `end` would never advance and `start + 1` would overlap any piece longer than one character.",
+      "after": 9
+    },
+    {
+      "id": "backtracking-basic-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` is sorted and may contain equal values. Complete the loop so that each **distinct** permutation is produced exactly once.",
+      "code": "for (int i = 0; i < a.Length; i++) {\n    if (used[i]) continue;\n    if ([[1]] && a[i] == a[i - 1]\n            && [[2]]) continue;\n    used[i] = true;\n    path.Add(a[i]);\n    Dfs(a, used, path, res);\n    path.RemoveAt(path.Count - 1);\n    used[i] = false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "i >= 0",
+            "i > 0",
+            "i > 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "used[i]",
+            "!used[i]",
+            "!used[i - 1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Equal values are interchangeable, so fix their relative order: an element may be placed only if its equal left neighbour is already in the path. `i > 0` guards the read of `a[i - 1]`; `i >= 0` would index -1, and `i > 1` misses a duplicate pair at indices 0 and 1. `!used[i - 1]` means the twin is still free at this level, so placing `a[i]` here would repeat the branch that places `a[i - 1]` here. `used[i]` is always false at this point and `!used[i]` always true, so those skip never or always.",
+      "after": 17
+    },
+    {
+      "id": "backtracking-basic-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`c` is sorted, may contain equal values, and each **element** may be used at most once. Complete the loop so that every distinct combination summing to the target is listed once.",
+      "code": "for (int i = start; i < c.Length; i++) {\n    if (c[i] > remain) break;\n    if ([[1]] && c[i] == c[i - 1]) continue;\n    path.Add(c[i]);\n    Dfs(c, [[2]], remain - c[i], path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+      "blanks": [
+        {
+          "options": [
+            "i > 0",
+            "i > start",
+            "i >= start"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i",
+            "i + 1",
+            "start + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Each element is used at most once, so the next level starts at `i + 1`; passing `i` would reuse the same element and `start + 1` would go back to earlier ones. Duplicates are skipped only among **siblings**: `i > start` says an equal value was already tried at this level. `i > 0` also blocks the first choice of a deeper level, so with `c = [1, 1, 6]` and target 8 the answer `[1, 1, 6]` could never be built. `i >= start` reads `c[-1]` when `start` is 0.",
+      "after": 7
+    },
+    {
+      "id": "backtracking-basic-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the body of `Dfs(string d, int k, string cur)`, which adds to `res` every letter string for the digits `d[k..]`. `map[0]` holds the letters of digit 2. Strings are immutable, so there is no undo step.",
+      "lines": [
+        "if (k == d.Length) {",
+        "    res.Add(cur);",
+        "    return;",
+        "}",
+        "foreach (char ch in map[d[k] - '2'])",
+        "    Dfs(d, k + 1, cur + ch);"
+      ],
+      "explanation": "The leaf test must come first: when `k == d.Length` there is no digit left and `d[k]` would throw, so record `cur` and return before touching the loop. Inside the block the add must precede the `return`. Then each letter of the current digit starts one branch; because `cur + ch` creates a new string, the caller's `cur` is untouched and nothing has to be undone. The price is one string allocation per call, which a shared `StringBuilder` with `sb.Length--` avoids.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the column loop of an N-Queens DFS for row `r`. `c`, `d1`, `d2` are `bool[]` flags for the columns and the two diagonal directions; `pos[r]` records the chosen column.",
+      "lines": [
+        "for (int j = 0; j < n; j++) {",
+        "    int a = r + j, b = r - j + n;",
+        "    if (c[j] || d1[a] || d2[b]) continue;",
+        "    pos[r] = j; c[j] = d1[a] = d2[b] = true;",
+        "    Dfs(r + 1);",
+        "    c[j] = d1[a] = d2[b] = false;",
+        "}"
+      ],
+      "explanation": "Compute the two diagonal indices first, because every later line uses them. The attack test must run **before** marking; after marking it would always be true. Then place the queen (record the column and set the three flags), recurse to the next row, and clear the flags so the next column starts from the same state. Clearing before the recursion, or testing after it, lets queens attack each other.",
+      "after": 19
+    },
+    {
+      "id": "backtracking-basic-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Arrange the body of `bool Dfs(g, w, r, c, k)`: can `w[k..]` be traced starting at cell `(r, c)` without reusing a cell? `InGrid` checks bounds, and `Any4` calls `Dfs` on the four neighbours with the index it is given, returning true if any call succeeds.",
+      "lines": [
+        "if (k == w.Length) return true;",
+        "if (!InGrid(g, r, c)) return false;",
+        "if (g[r][c] != w[k]) return false;",
+        "g[r][c] = '#';",
+        "bool found = Any4(g, w, r, c, k + 1);",
+        "g[r][c] = w[k];",
+        "return found;"
+      ],
+      "explanation": "The success test comes first: once `k == w.Length` every letter is matched, and that must be recognised even when `(r, c)` is off the grid (a one-cell grid with a one-letter word shows why). Bounds must be checked before reading `g[r][c]`, and the letter compared before the cell is overwritten. Then mark, explore, restore: the mark stops this path from reusing the cell, and restoring it (the cell is known to equal `w[k]`) lets other paths use it later. Returning before the restore would leave the grid damaged.",
+      "after": 8
+    },
+    {
+      "id": "backtracking-basic-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should add every subset of the distinct values in `a` to `res` exactly once. Tap the buggy line.",
+      "code": "void Dfs(int[] a, int start, List<int> path,\n         List<IList<int>> res) {\n    res.Add(new List<int>(path));\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, start + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "bugLine": 6,
+      "fix": "        Dfs(a, i + 1, path, res);",
+      "explanation": "The next level must start after the element just chosen, `i + 1`, not after the level's own starting point. With `start + 1`, choosing `a[1]` at the root recurses with start 1 and can add `a[1]` again: for `[1, 2, 3]` the output contains `[2, 2]`, and both `[2, 3]` and `[3, 2]`. The copy, the loop bounds and the undo are all correct.",
+      "after": 5
+    },
+    {
+      "id": "backtracking-basic-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`d` contains only the digits `'2'` to `'9'`, and `map[0]` holds the letters of digit 2. This should add every letter string for `d` to `res`. Tap the buggy line.",
+      "code": "string[] map = { \"abc\", \"def\", \"ghi\", \"jkl\",\n                 \"mno\", \"pqrs\", \"tuv\", \"wxyz\" };\nvoid Dfs(string d, int k, StringBuilder sb,\n         List<string> res) {\n    if (k == d.Length) {\n        res.Add(sb.ToString());\n        return;\n    }\n    foreach (char ch in map[d[k] - '0']) {\n        sb.Append(ch);\n        Dfs(d, k + 1, sb, res);\n        sb.Length--;\n    }\n}",
+      "bugLine": 9,
+      "fix": "    foreach (char ch in map[d[k] - '2']) {",
+      "explanation": "`d[k]` is a `char`; subtracting `'0'` turns `'2'` into 2, but the table starts at digit 2, so index 2 is `\"ghi\"`, and `'8'` or `'9'` run off the end of the 8-entry array. The offset must be `'2'` so that `'2'` maps to index 0. The rest is the standard pattern: record at `k == d.Length`, append, recurse, and undo with `sb.Length--`.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`a` may contain equal values and `res` is a field. This should add one list per ordering of the **positions** of `a` (equal values simply give repeated lists). Tap the buggy line.",
+      "code": "void Dfs(int[] a, bool[] used, List<int> path) {\n    if (path.Count == a.Length) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    for (int i = 0; i < a.Length; i++) {\n        if (used[i]) continue;\n        used[i] = true;\n        path.Add(a[i]);\n        Dfs(a, used, path);\n        path.Remove(a[i]);\n        used[i] = false;\n    }\n}",
+      "bugLine": 11,
+      "fix": "        path.RemoveAt(path.Count - 1);",
+      "explanation": "`List<T>.Remove(value)` deletes the **first** element equal to the value, not the one just added. With `a = [1, 2, 1, 3]` and path `[1, 2, 1]`, undoing the last 1 removes the first one and leaves `[2, 1]`; the next branch then builds `[2, 1, 3, 1]` where `[1, 2, 3, 1]` was due. It happens to work when all values are distinct, which is why it survives testing, and it costs O(n) per undo. `RemoveAt(path.Count - 1)` always removes the element this frame added.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Select the loop that lists every permutation of the distinct values in `a`. A leaf copies `path` when `path.Count == a.Length`.",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = 0; i < a.Length; i++) {\n    if (used[i]) continue;\n    used[i] = true;\n    path.Add(a[i]);\n    Dfs(a, used, path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+        "for (int i = start; i < a.Length; i++) {\n    path.Add(a[i]);\n    Dfs(a, i + 1, path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+        "for (int i = 0; i < a.Length; i++) {\n    if (used[i]) continue;\n    used[i] = true;\n    path.Add(a[i]);\n    Dfs(a, used, path, res);\n    path.RemoveAt(path.Count - 1);\n    used[i] = false;\n}",
+        "for (int i = 0; i < a.Length; i++) {\n    if (used[i]) continue;\n    used[i] = true;\n    path.Add(a[i]);\n    used[i] = false;\n    Dfs(a, used, path, res);\n    path.RemoveAt(path.Count - 1);\n}"
+      ],
+      "answer": 2,
+      "explanation": "Order matters, so every level scans from index 0 and `used[]` keeps out the elements already in the path. Choosing has two parts (mark, add) and so does undoing (remove, unmark), both after the recursive call. Leaving `used[i]` set means that after the first permutation everything stays used and nothing else is produced; clearing it before recursing lets the same element repeat, giving n^n lists. Looping from `start` with `i + 1` is the combinations template and yields a single full-length list.",
+      "after": 6
+    },
+    {
+      "id": "backtracking-basic-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`c` holds distinct positive values sorted ascending, and a value may be used **any number of times**. Select the loop that lists each combination summing to the target exactly once (a leaf records the path when `remain == 0`).",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = start; i < c.Length; i++) {\n    if (c[i] > remain) break;\n    path.Add(c[i]);\n    Dfs(c, i + 1, remain - c[i], path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+        "for (int i = start; i < c.Length; i++) {\n    if (c[i] >= remain) break;\n    path.Add(c[i]);\n    Dfs(c, i, remain - c[i], path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+        "for (int i = 0; i < c.Length; i++) {\n    if (c[i] > remain) break;\n    path.Add(c[i]);\n    Dfs(c, i, remain - c[i], path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+        "for (int i = start; i < c.Length; i++) {\n    if (c[i] > remain) break;\n    path.Add(c[i]);\n    Dfs(c, i, remain - c[i], path, res);\n    path.RemoveAt(path.Count - 1);\n}"
+      ],
+      "answer": 3,
+      "explanation": "Passing `i` keeps the current value available for reuse while never going back to smaller indices, so each combination is built once, in non-decreasing order. `i + 1` forbids reuse and misses `[2, 2, 3]` for `[2, 3, 6, 7]` and target 7. Restarting the loop at 0 allows reuse but lists every ordering, so `[2, 2, 3]`, `[2, 3, 2]` and `[3, 2, 2]` all appear. Breaking on `c[i] >= remain` rejects the value that would finish the sum exactly, so `remain` never reaches 0.",
+      "after": 7
+    },
+    {
+      "id": "backtracking-basic-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Combinations of `k` numbers from `1..n`. Select the loop header that skips every `i` from which the path can no longer reach size `k`, **without** losing any combination.",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = start;\n     i <= n - (k - path.Count); i++) {",
+        "for (int i = start;\n     i <= n - (k - path.Count) + 1; i++) {",
+        "for (int i = start;\n     i <= n - k + 1; i++) {",
+        "for (int i = start;\n     i <= n - (k + path.Count) + 1; i++) {"
+      ],
+      "answer": 1,
+      "explanation": "The path still needs `k - path.Count` numbers, and choosing `i` leaves the `n - i + 1` numbers `i..n` available, so `i` is viable exactly when `n - i + 1 >= k - path.Count`, i.e. `i <= n - (k - path.Count) + 1`. Dropping the `+ 1` is the classic off-by-one: for n = 4, k = 2 it loses `[3, 4]`. Using `k` alone ignores what is already in the path and cuts `[1, 4]`; adding `path.Count` instead of subtracting it tightens the bound as the path grows, which is backwards.",
+      "after": 14
+    },
+    {
+      "id": "backtracking-basic-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`Dfs(a, 0, path, res)` runs on `a = [1, 2, 3]` with an empty `path`. Which list is the **fifth** one added to `res`?",
+      "code": "void Dfs(int[] a, int start, List<int> path,\n         List<IList<int>> res) {\n    res.Add(new List<int>(path));\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, i + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "options": [
+        "[1, 2, 3]",
+        "[2]",
+        "[2, 3]",
+        "[1, 3]"
+      ],
+      "answer": 3,
+      "explanation": "Records happen in pre-order (each node before its children): `[]`, then `[1]`, `[1, 2]`, `[1, 2, 3]`. After backing out of 3 and 2, the call holding `[1]` moves on to `i = 2` and records `[1, 3]`, the fifth entry. Only then does the root advance to `[2]`, `[2, 3]` and `[3]`. Picking `[2]` forgets that the `[1]` frame still has one more iteration to run.",
+      "after": 3
+    },
+    {
+      "id": "backtracking-basic-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The copy was forgotten. After `Dfs(a, 0, path, res)` finishes on `a = [1, 2]` with an empty `path`, what does `res` contain?",
+      "code": "void Dfs(int[] a, int start, List<int> path,\n         List<IList<int>> res) {\n    res.Add(path);\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, i + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "options": [
+        "[[], [1], [1, 2], [2]]",
+        "[[1, 2], [1, 2], [1, 2], [1, 2]]",
+        "[[], [], [], []]",
+        "[[2], [2], [2], [2]]"
+      ],
+      "answer": 2,
+      "explanation": "`res.Add(path)` stores a reference, so all four entries are the **same** list object. Every `Add` is matched by a `RemoveAt` before the search ends, so that one list finishes empty and `res` shows four empty lists. The count (4) is right, which makes the bug easy to miss; the contents are whatever `path` holds at the moment you look. `new List<int>(path)` snapshots the contents instead.",
+      "after": 4
+    },
+    {
+      "id": "backtracking-basic-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about backtracking are true? Select all that apply.",
+      "options": [
+        "A sound prune removes only branches that contain no solution, so the output is unchanged and only the work shrinks",
+        "If each call receives its own new string (`cur + ch`), no undo step is needed after the recursive call",
+        "Listing all subsets takes O(2^n) in total, because copying a list is O(1)",
+        "On sorted input, `break` when `c[i] > remain` is safe, but on unsorted input it can lose solutions",
+        "In Word Search the visited marks can stay in place after a failed DFS, since those cells have already failed"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "Pruning is sound when the cut branch provably contains no solution; then the results are identical. Immutable values passed down need no undo, because the caller's copy never changed. `break` relies on every later candidate being at least as large, which only sorting guarantees; unsorted, a smaller candidate after a large one would be skipped. A list copy is O(length), so subsets cost O(n * 2^n). Word Search marks must be undone: a cell that failed as the third letter of one path may be needed as the first letter of another.",
+      "after": 15
+    },
+    {
+      "id": "backtracking-basic-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Subsets of the sorted array `[1, 2, 2]` use the rule `if (i > start && a[i] == a[i - 1]) continue;`. Exactly which choice does the rule reject?",
+      "options": [
+        "Adding the second 2 directly after the first 2 was added to the path",
+        "Adding the second 2 at a level whose loop already tried the first 2 and removed it",
+        "Adding either 2 while 1 is not in the path",
+        "Adding the first 2 while the path is still empty"
+      ],
+      "answer": 1,
+      "explanation": "`i > start` is true only from the second iteration of a level's loop onwards, so the rule fires when the previous sibling had the same value: that sibling's subtree already produced everything this one would. When the first 2 is in the path, the next level has `start` pointing at the second 2, so `i == start` and it is allowed, which is how `[2, 2]` and `[1, 2, 2]` are still built. The result is 6 subsets instead of 8, with `[2]` and `[1, 2]` appearing once each.",
+      "after": 5
+    },
+    {
+      "id": "backtracking-basic-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A backtracking search keeps one shared `path`. It holds `[4, 7]` at the moment some call starts. That call tries many choices below it and then returns. What does `path` hold when it returns?",
+      "options": [
+        "`[]`, because the search empties the list while backing out",
+        "`[4, 7]` plus the last choice that the call tried",
+        "`[4, 7]`, exactly what it held when the call started",
+        "`[4]`, because returning also removes the caller's choice"
+      ],
+      "answer": 2,
+      "explanation": "Every choice is added before the recursive call and removed right after it, so a call leaves `path` exactly as it found it. That invariant is what lets the caller's loop go on to its next choice with a clean list. A leftover last choice is what happens when the undo line is missing, and removing 7 is the job of the caller, the one that added it."
+    },
+    {
+      "id": "backtracking-basic-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "List every way to pay 6 with the coin values `[1, 2, 5]`. A value may be used any number of times, and order is ignored (1 + 5 and 5 + 1 are one way). If this level chose the coin at index `i`, where does the next level's loop start?",
+      "options": [
+        "At `i + 1`: only later coins may follow the one just chosen",
+        "At `i`: the same coin may be chosen again, but no earlier one",
+        "At 0: every coin is available again at every single level",
+        "At 0, with a `used[]` array that skips the coins in the path"
+      ],
+      "answer": 1,
+      "explanation": "Reuse is allowed, so the next level must still be able to pick index `i`; passing `i + 1` would forbid 1 + 1 + 2 + 2. Order is ignored, so the loop must never go back to earlier indexes: starting at 0 would list both 1 + 5 and 5 + 1. A `used[]` array is the tool for orderings, where each element appears once and every order counts."
+    },
+    {
+      "id": "backtracking-basic-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Three nested loops can list every triple of items from an array. Why does that approach not extend to listing every subset of an array whose length n is only known when the program runs?",
+      "options": [
+        "A `for` loop is not allowed to add items to a list while it is running",
+        "Nested loops visit the candidates in an order the output cannot use",
+        "Nested loops are much slower than recursion for the same candidates",
+        "The number of nested loops would have to change with n, the input size"
+      ],
+      "answer": 3,
+      "explanation": "Each nested loop makes one decision, so the code would need as many loops as there are decisions, and that number depends on the input. Recursion removes the problem: each call makes one decision and hands the rest to the next call, however many there are. Speed is not the reason; a recursive search visits the same candidates."
+    },
+    {
+      "id": "backtracking-basic-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Draw the decision tree for all subsets of `[1, 2, 3, 4]` with the same rule: a node may add any element that sits later in the array than the last one it added. What are the children of the node `[2]`?",
+      "options": [
+        "`[2, 3]` only",
+        "`[2, 3]` and `[2, 4]`",
+        "`[2, 1]`, `[2, 3]` and `[2, 4]`",
+        "`[1, 2]`, `[2, 3]` and `[2, 4]`"
+      ],
+      "answer": 1,
+      "explanation": "A child adds one element that comes **after** the last one added, and after 2 come 3 and 4, so the children are `[2, 3]` and `[2, 4]`. `[2, 1]` would add an earlier element; that subset already exists in the tree as `[1, 2]`, which is a child of `[1]`, not of `[2]`. Stopping at `[2, 3]` forgets that any later element may be added, not only the next one."
+    },
+    {
+      "id": "backtracking-basic-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The tree for the subsets of `[1, 2, 3]` has 8 nodes, one per subset. With the same rule, how many nodes does the tree for `[1, 2, 3, 4]` have?",
+      "options": [
+        "12",
+        "15",
+        "16",
+        "24"
+      ],
+      "answer": 2,
+      "explanation": "Every node is one subset and every subset appears once, so the tree has as many nodes as there are subsets of four elements: 2^4 = 16. Answering 15 leaves out the root, the empty subset, which is a node and an answer too. 24 is the number of orderings of four items, a different tree."
+    },
+    {
+      "id": "backtracking-basic-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The undo line has been deleted from the subsets code. After `Dfs(a, 0, path, res)` finishes on `a = [1, 2]` with an empty `path`, which list was saved **last**?",
+      "code": "void Dfs(int[] a, int start,\n         List<int> path, List<IList<int>> res) {\n    res.Add(new List<int>(path));\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, i + 1, path, res);\n    }\n}",
+      "options": [
+        "[2]",
+        "[1, 2]",
+        "[2, 2]",
+        "[1, 2, 2]"
+      ],
+      "answer": 3,
+      "explanation": "The saves go `[]`, `[1]`, `[1, 2]` as the search goes down. Nothing is removed on the way back, so when the root's loop moves on to `i = 1` the path still holds `[1, 2]`, and adding 2 saves `[1, 2, 2]`. The correct code would have saved `[2]` there. Every branch after the first inherits the leftovers of the branches before it."
+    },
+    {
+      "id": "backtracking-basic-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The subsets search on `[1, 2, 3]` saves with `res.Add(path)`, with no copy. You pause it right after its fifth save, when `path` is `[1, 3]`. What does `res` show at that moment?",
+      "options": [
+        "Five entries, and each of them shows `[1, 3]`",
+        "`[]`, `[1]`, `[1, 2]`, `[1, 2, 3]`, `[1, 3]`",
+        "Five entries, and each of them shows `[]`",
+        "One entry, `[1, 3]`: adding the same list again is ignored"
+      ],
+      "answer": 0,
+      "explanation": "`res.Add(path)` stores a reference to the one shared list, so all five entries are that same list and show whatever it holds right now: `[1, 3]`. The five different snapshots are what `new List<int>(path)` would have stored. The entries are all empty only once the search has finished and removed everything. A `List` does not ignore repeated adds, so there really are five entries."
+    },
+    {
+      "id": "backtracking-basic-c08",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The permutation code (loop from 0, skip `used[i]`, save only when `path.Count == a.Length`) runs on `a = [1, 2, 3, 4]`. Which list is the **third** one saved?",
+      "options": [
+        "[1, 3, 4, 2]",
+        "[1, 4, 2, 3]",
+        "[1, 3, 2, 4]",
+        "[2, 1, 3, 4]"
+      ],
+      "answer": 2,
+      "explanation": "The first two saves are `[1, 2, 3, 4]` and `[1, 2, 4, 3]`. Then the search backs up to the path `[1]` and takes 3, and the next level's loop starts at index 0 again: 2 is not in the path, so it comes before 4 and the third save is `[1, 3, 2, 4]`. `[1, 3, 4, 2]` is what you get by thinking that only later elements may follow 3; that rule belongs to subsets, and here it is merely the fourth save."
+    },
+    {
+      "id": "backtracking-basic-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The grid search from this card runs on the grid with rows `ab` and `cd` for the word \"aba\". What does it return, and why?",
+      "options": [
+        "true: the path a, b, a steps back onto the first cell",
+        "true: the mark on a cell is removed as soon as the search leaves it",
+        "false: after a, b the only a is the start cell, which holds `'#'`",
+        "false: the search may only move to the right and downwards"
+      ],
+      "answer": 2,
+      "explanation": "Each cell may be used at most once on a path. After matching a and then b, the third letter would have to be the start cell again, but it was overwritten with `'#'` on the way in, and `'#'` equals no letter. The mark is restored only when the path backs out of that cell, not while later letters are still being tried. The search does move in all four directions."
+    },
+    {
+      "id": "backtracking-basic-c10",
+      "after": 12,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A backtracking search lists all subsets of 20 items, about a million lists. Apart from that result list, how much memory does the search itself hold at its peak?",
+      "options": [
+        "About a million paths, one kept for each subset found",
+        "One path of at most 20 items and at most 21 nested calls",
+        "About 20 million items, the path length times the subsets",
+        "A full decision tree of about a million nodes in memory"
+      ],
+      "answer": 1,
+      "explanation": "The search never stores the tree. It holds one shared `path` and one chain of calls from the root to the current node, and both are only as deep as the tree: O(n), here about 20. The million lists are the **output**, which is counted separately. Time is where the exponential cost shows, not the working memory."
+    },
+    {
+      "id": "backtracking-basic-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The template's `Combine` runs with `a = [1, 2, 3, 4]` and `k = 3`. In the root call `path` is empty. At which `i` does the root's loop hit the prune line below and break?",
+      "code": "if (a.Length - i < k - path.Count) break;",
+      "options": [
+        "At `i = 1`",
+        "At `i = 2`",
+        "At `i = 3`",
+        "It never breaks in the root call"
+      ],
+      "answer": 1,
+      "explanation": "The line breaks when the elements left, `a.Length - i`, are fewer than the path still needs, `k - path.Count`. In the root that is `4 - i < 3`, first true at `i = 2`: only 3 and 4 remain but three elements are needed. At `i = 1` three elements remain, which is enough, and `[2, 3, 4]` is built from there. Without the prune the root would also try 3 and 4 and find nothing."
+    },
+    {
+      "id": "backtracking-basic-c12",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Someone changes the Subsets `Dfs` so that it saves only at leaves, as shown below. How many lists does it now return for `a = [1, 2, 3]`?",
+      "code": "void Dfs(int[] a, int start,\n         List<int> path, List<IList<int>> res) {\n    if (start == a.Length) {\n        res.Add(new List<int>(path));\n    }\n    for (int i = start; i < a.Length; i++) {\n        path.Add(a[i]);\n        Dfs(a, i + 1, path, res);\n        path.RemoveAt(path.Count - 1);\n    }\n}",
+      "options": [
+        "1",
+        "3",
+        "4",
+        "8"
+      ],
+      "answer": 2,
+      "explanation": "`start == a.Length` holds only in the call made right after the last element was added, so only the paths that end with 3 are saved: `[1, 2, 3]`, `[1, 3]`, `[2, 3]` and `[3]`. The other four subsets, including `[]` and `[1, 2]`, are passed through without being recorded. In the subset tree every node is an answer, which is why the real solution saves on entry with no test at all."
+    }
+  ]
+}

@@ -1,0 +1,1208 @@
+{
+  "id": "concurrency",
+  "title": "Concurrency in C#",
+  "tagline": "Threads, locks, deadlock, producer-consumer and async: how to share data between threads without races, and how to explain it.",
+  "lesson": {
+    "idea": "A **thread** is an independent path of execution inside your program. Several threads can run at the same time, and they all see the same objects. That is the benefit (use several CPU cores, keep working while something else waits) and the whole problem: two threads that touch the same data can interleave their steps in any order, and some orders give wrong results. Such a bug is a **race condition**. It is nasty because the code passes almost every run and fails rarely.\n\nThe core tool is mutual exclusion: wrap the code that touches shared data in `lock (gate) { ... }` so that only one thread at a time can be inside. The discipline is to know, for every shared field, which lock protects it, and to take that lock on every read and every write. When a thread has to wait for something to become true (the queue has an item, the queue has room), it waits inside the lock with `Monitor.Wait` in a `while` loop, and the thread that changes the state calls `Monitor.PulseAll`.\n\nLocks bring their own failure, **deadlock**: two threads each hold a lock the other one needs, and both wait forever. The standard cure is to always take locks in the same order. `async` and `await` are a separate idea: they are about not occupying a thread while waiting for I/O (a reply from the disk or the network), not about running code in parallel.\n\nCandidates report questions such as \"make your LRU cache thread-safe\" (the cache built in {{caches}}), \"write a producer-consumer\" (some threads put items into a queue while others take them out) and \"thread versus process\". The expected answer is usually short code plus a clear explanation: what is shared, what must stay true, which lock guards it, and what can block.",
+    "deepDive": [
+      {
+        "title": "Process, thread, and why bother",
+        "blocks": [
+          {
+            "text": "A **process** is a running program. The operating system gives it its own private memory and keeps it isolated: one process cannot read or damage the memory of another. A **thread** is one path of execution inside a process: a current instruction plus a **call stack** (the local variables and return addresses of the methods it is in the middle of). Every process starts with one thread and can start more.\n\nThe fact that matters: all threads of a process **share its memory**. Each thread has its own stack, so its own local variables, but every thread sees the same **heap** (all objects created with `new`) and the same static fields. {{memory-model}} draws the stack and the heap in detail."
+          },
+          {
+            "figure": "one process\n+------------------------------------+\n| heap: objects, static fields       |\n|        (shared by all threads)     |\n|                                    |\n|  thread 1          thread 2        |\n|  own stack         own stack       |\n|  own locals        own locals      |\n+------------------------------------+"
+          },
+          {
+            "text": "Candidates report being asked \"thread versus process\" directly. A spoken answer: \"A process is a running program with its own isolated memory. A thread is a unit of execution inside a process, and threads of one process share its heap. Sharing makes threads cheap to create and lets them exchange data directly, but it is also where race conditions come from. Processes are isolated, so a crash in one does not corrupt another, but they can only talk through the operating system.\"\n\nThere are two separate reasons to do several things at once. **Waiting**: a thread that asks the disk or the network for something has nothing to do until the reply arrives, and other work could proceed meanwhile (this is called I/O-bound work). **Parallelism**: a machine with eight cores can do eight computations at the same instant, but only if the work is split across threads (CPU-bound work).\n\n**Concurrency** is the general word for tasks whose lifetimes overlap; parallelism is the special case where they run at literally the same moment."
+          },
+          {
+            "code": "var t = new Thread(() => {\n    Console.WriteLine(\"on another thread\");\n});\nt.Start();   // ask for the thread to start\nt.Join();    // wait here until it finishes"
+          },
+          {
+            "text": "`Start` returns at once: it only asks for the new thread to begin. The lambda may run before, after or in between whatever the starting thread does next, which is why `Join` is needed when the result matters.\n\nThe operating system's scheduler may pause any thread between any two machine instructions and let another one run (a **context switch**). You do not choose when. Every bug in this topic follows from that one sentence."
+          }
+        ]
+      },
+      {
+        "title": "The race condition, on count++",
+        "blocks": [
+          {
+            "text": "This class looks harmless. Two threads each call `Inc` 1,000 times, and the final count is often less than 2,000."
+          },
+          {
+            "code": "class Counter {\n    private int count;\n    public void Inc() { count++; }\n    public int Value => count;\n}"
+          },
+          {
+            "text": "`count++` is not one step. The machine does three: **load** the field into a register, **add** 1 to the register, **store** the register back to the field. A thread can be paused between any two of them. Here is one unlucky schedule, read top to bottom:"
+          },
+          {
+            "figure": "count starts at 0\n\nthread A        thread B        count\nload (gets 0)                   0\n                load (gets 0)   0\nadd  (has 1)                    0\n                add  (has 1)    0\nstore 1                         1\n                store 1         1\n\ntwo increments, count is 1"
+          },
+          {
+            "text": "Both threads read 0, so both write 1, and one increment is lost. A **race condition** is any bug where the result depends on how the threads happen to interleave. This shape, read then modify then write, is the most common one. With one increment each the result can be 1 or 2. With two increments each it can be 2, 3 or 4.\n\nA race needs three ingredients: data that is **shared**, at least one thread that **writes** it, and **no coordination**. Remove any one and the code is safe. Do not share (local variables, one copy per thread). Do not write (an object that never changes after construction is safe to read from any number of threads). Or coordinate, which is the rest of this lesson.\n\nA class is called **thread-safe** when it behaves correctly if several threads call its methods at the same time, without the callers doing anything special."
+          }
+        ]
+      },
+      {
+        "title": "lock: one thread at a time",
+        "blocks": [
+          {
+            "text": "A **critical section** is a stretch of code that must not be executed by two threads at once, because it reads and writes shared data. In C# you mark one with `lock`."
+          },
+          {
+            "code": "class Counter {\n    private readonly object gate = new();\n    private int count;\n\n    public void Inc() {\n        lock (gate) { count++; }\n    }\n\n    public int Value {\n        get { lock (gate) { return count; } }\n    }\n}"
+          },
+          {
+            "text": "Every .NET object can act as a lock. `lock (gate)` means: take the lock that belongs to `gate`; if another thread holds it, stop and wait (the thread is **blocked**) until it is released. So one thread finishes its whole load, add, store before the other starts. This is **mutual exclusion**.\n\nWhat `lock` compiles to, in words: call `Monitor.Enter(gate)`, run the block inside a `try`, and call `Monitor.Exit(gate)` in the `finally`. Because of the `finally`, the lock is released however the block ends: normally, by `return`, or by an exception."
+          },
+          {
+            "code": "bool taken = false;\ntry {\n    Monitor.Enter(gate, ref taken);\n    count++;\n} finally {\n    if (taken) Monitor.Exit(gate);\n}"
+          },
+          {
+            "bullets": [
+              "A lock protects data only if **every** access takes the **same** lock. That includes reads: `Value` locks too.",
+              "Lock on a `private readonly object` that exists only for this purpose.",
+              "Never lock on `this`: outside code can lock on your object too, and block you.",
+              "Never lock on a string: equal literals are one shared object program-wide.",
+              "Never lock on `typeof(X)`, and never on an object created inside the method (each call would get its own lock, so nobody ever waits).",
+              "Keep the block short: no I/O and no calls to unknown code while holding it.",
+              "The lock is **reentrant**: a thread that already holds it may take it again, so a locked method can call another locked method of the same object."
+            ]
+          },
+          {
+            "text": "One more word interviewers like: an **invariant** is a statement about the data that is true whenever nobody is in the middle of an update, such as \"the dictionary and the list hold the same keys\". A lock lets one thread break the invariant for a moment without any other thread seeing the broken state."
+          }
+        ]
+      },
+      {
+        "title": "Interlocked and visibility",
+        "blocks": [
+          {
+            "text": "For a single number there is a cheaper tool than a lock. The CPU has instructions that do load, add, store as one indivisible step. **Atomic** means exactly that: no other thread can see it half done. .NET exposes them through `Interlocked`."
+          },
+          {
+            "code": "private int count;\n\npublic void Inc() {\n    Interlocked.Increment(ref count);\n}\n\n// Interlocked.Add(ref total, 5);\n// Interlocked.Exchange(ref x, 7);\n// Interlocked.CompareExchange(\n//     ref x, newValue, expected);"
+          },
+          {
+            "text": "`Interlocked.Increment` returns the new value. `CompareExchange` writes `newValue` only if the variable still equals `expected`, and returns what was there before. `Interlocked` covers **one variable**. As soon as two fields must change together, you need a lock.\n\n**Visibility** is the second, less obvious problem. Even when no update is lost, a thread is not guaranteed to see another thread's write to an ordinary field promptly, or ever: when code looks single-threaded, the compiler and CPU may keep the value in a register and not re-read memory. The classic victim is a worker that loops on `while (!stop) { }` while another thread sets `stop = true`; in an optimised build the loop can spin forever.\n\n`lock`, `Interlocked` and the `volatile` keyword all force real, up-to-date reads and writes. `volatile` fixes visibility only: `count++` on a `volatile` field still loses updates. The working rule: every read and every write of shared mutable data goes through the same lock."
+          }
+        ]
+      },
+      {
+        "title": "Deadlock",
+        "blocks": [
+          {
+            "text": "Give every account its own lock, and lock both accounts to move money:"
+          },
+          {
+            "code": "void Transfer(Account from, Account to,\n              int amount) {\n    lock (from.Gate) {\n        lock (to.Gate) {\n            from.Balance -= amount;\n            to.Balance += amount;\n        }\n    }\n}"
+          },
+          {
+            "text": "Thread A moves money from x to y while thread B moves money from y to x:"
+          },
+          {
+            "figure": "thread A              thread B\nTransfer(x, y)        Transfer(y, x)\nlock x.Gate: ok\n                      lock y.Gate: ok\nlock y.Gate: waits\n                      lock x.Gate: waits\n\nA holds x and wants y\nB holds y and wants x\nneither can ever continue"
+          },
+          {
+            "text": "That is a **deadlock**: a group of threads, each waiting for a lock that another one in the group holds. Nothing throws and no CPU is used; the program just stops responding. It needs unlucky timing, so it passes tests and appears in production.\n\nA deadlock needs all four of these at once:"
+          },
+          {
+            "bullets": [
+              "Mutual exclusion: a lock can be held by only one thread.",
+              "Hold and wait: a thread keeps one lock while waiting for another.",
+              "No preemption: a lock cannot be taken away from its holder.",
+              "Circular wait: A waits for B, and B (perhaps through others) waits for A."
+            ]
+          },
+          {
+            "text": "Break any one and deadlock is impossible. The standard fix breaks the last: **lock ordering**. Decide one global order for the locks and always take them in that order. For accounts, lower id first:"
+          },
+          {
+            "code": "void Transfer(Account from, Account to,\n              int amount) {\n    var first = from.Id < to.Id ? from : to;\n    var second = first == from ? to : from;\n    lock (first.Gate) {\n        lock (second.Gate) {\n            from.Balance -= amount;\n            to.Balance += amount;\n        }\n    }\n}"
+          },
+          {
+            "text": "Now A and B both ask for the lower id first. One gets it; the other waits while holding nothing, so no cycle can form. The order must be based on something that never changes, such as an id. Other fixes, one line each: use a single lock for all accounts so no thread ever holds two; never call unknown code while holding a lock; or use `Monitor.TryEnter` with a timeout and back off when it fails."
+          }
+        ]
+      },
+      {
+        "title": "Waiting for a condition: Wait and Pulse",
+        "blocks": [
+          {
+            "text": "**Producer-consumer** is the classic exercise. Some threads (producers) create items, others (consumers) process them, and a queue between them (the **buffer**) evens out bursts. A **bounded** buffer has a maximum size, so producers that are faster than consumers are made to wait instead of filling memory. Two kinds of waiting: a consumer must wait while the queue is empty, and a producer must wait while it is full.\n\nA lock alone cannot express that. A consumer that finds the queue empty has to wait, but it must **let go of the lock** while it waits, or no producer could get in to add an item. `Monitor.Wait` does exactly this."
+          },
+          {
+            "bullets": [
+              "`Monitor.Wait(gate)`: release the lock, sleep until pulsed, take the lock again, return.",
+              "`Monitor.Pulse(gate)`: wake one thread that is waiting on `gate`.",
+              "`Monitor.PulseAll(gate)`: wake all of them.",
+              "All three may only be called while holding the lock on `gate`.",
+              "A pulse is not remembered: if nobody is waiting, it does nothing."
+            ]
+          },
+          {
+            "code": "public T Dequeue() {\n    lock (gate) {\n        while (q.Count == 0) {\n            Monitor.Wait(gate);\n        }\n        T item = q.Dequeue();\n        Monitor.PulseAll(gate);\n        return item;\n    }\n}"
+          },
+          {
+            "text": "`Enqueue` is the mirror image: wait `while (q.Count == cap)`, add, `PulseAll`. The lesson's template is the full class.\n\nWhy the wait sits in a `while` and not an `if`: being woken means \"something changed, look again\". It does not mean \"your condition is true now\". A woken thread must first get the lock back, and another thread can get in before it. Here is the same code with `if`, one producer P and two consumers C1 and C2:"
+          },
+          {
+            "figure": "queue is empty; code uses \"if\"\n\nC1: lock, sees empty, Wait\nP:  lock, add item, PulseAll, unlock\nC2: lock, sees 1 item, takes it,\n    unlock\nC1: wakes, gets the lock back,\n    does not re-check,\n    q.Dequeue() on an empty queue:\n    InvalidOperationException"
+          },
+          {
+            "text": "With `while`, C1 re-checks, sees the queue is empty again, and goes back to waiting.\n\nWhy `PulseAll` and not `Pulse`: producers and consumers wait on the same object. `Pulse` wakes one waiter, and it may be the wrong kind, for example a second consumer when only a producer could do anything. That thread re-checks and waits again, and the thread that could have run is never woken. With two producers, two consumers and a capacity of 1 this can leave all four asleep. `PulseAll` wakes everyone; those that cannot proceed go back to waiting."
+          }
+        ]
+      },
+      {
+        "title": "Ready-made tools, mutex and semaphore",
+        "blocks": [
+          {
+            "text": "Interviewers ask for the hand-written queue because it shows you understand waiting. In real code you would then name the library type. One line each:"
+          },
+          {
+            "bullets": [
+              "`BlockingCollection<T>`: a ready-made blocking queue. `Add` blocks when full, `Take` when empty.",
+              "`SemaphoreSlim`: a count of permits. `Wait` takes one (blocking at zero), `Release` returns one.",
+              "`Channel<T>`: an async queue. Its writer's `WriteAsync` and its reader's `ReadAsync` are awaited, so waiting blocks no thread (`async` and `await` are explained under Task, async and await below).",
+              "`ConcurrentQueue<T>`: thread-safe but never waits. `TryDequeue` returns false when empty."
+            ]
+          },
+          {
+            "text": "\"Mutex versus semaphore\" is another reported question. A **mutex** (mutual exclusion lock) admits one thread at a time and has an **owner**: the thread that took it is the one that must release it. C#'s `lock` is a mutex in this sense; the `Mutex` class is a heavier one that can also be shared between processes. A **semaphore** holds N permits and has **no owner**: up to N threads may be inside, and any thread may release a permit."
+          },
+          {
+            "code": "var slots = new SemaphoreSlim(3);\n\nvoid Download(string url) {\n    slots.Wait();           // take a permit\n    try {\n        Fetch(url);         // at most 3 here\n    } finally {\n        slots.Release();    // give it back\n    }\n}"
+          },
+          {
+            "text": "A spoken answer: \"A mutex lets one thread in and is released by its owner. A semaphore counts permits: it lets up to N in and has no owner, so it is the tool for limiting concurrency, such as at most three downloads at once.\""
+          }
+        ]
+      },
+      {
+        "title": "Thread-safe collections and check-then-act",
+        "blocks": [
+          {
+            "text": "`Dictionary`, `List` and `Queue` are **not** thread-safe. Two threads writing at once can lose items, throw, or corrupt the structure. Either guard them with a lock, or use the types in `System.Collections.Concurrent`: `ConcurrentDictionary<K, V>` and `ConcurrentQueue<T>`.\n\nTheir promise is narrow: **each single call is atomic**. A sequence of calls is not."
+          },
+          {
+            "code": "// stock is a ConcurrentDictionary<string, int>\n// WRONG: three calls with gaps between them\nif (!stock.ContainsKey(sku)) {\n    stock[sku] = 1;\n} else {\n    stock[sku] = stock[sku] + 1;\n}"
+          },
+          {
+            "figure": "stock[\"A1\"] is 5\n\nthread A           thread B\nreads 5\n                   reads 5\nwrites 6\n                   writes 6\n\ntwo units added, stock says 6"
+          },
+          {
+            "text": "This is **check-then-act**: you decide based on a value that may be out of date by the time you act. It is the `count++` bug again, with method calls in place of machine instructions. The fix is one call that does the whole thing:"
+          },
+          {
+            "code": "stock.AddOrUpdate(sku, 1, (k, old) => old + 1);\nstring name = names.GetOrAdd(id, k => Load(k));\nbool first = seen.TryAdd(id, true);"
+          },
+          {
+            "bullets": [
+              "`AddOrUpdate(key, addValue, update)`: store `addValue` if the key is missing, otherwise store `update(key, old)`.",
+              "`GetOrAdd(key, factory)`: return the stored value. If the key is missing, first call the function `factory(key)` and store its result. Every caller gets the same stored value.",
+              "`TryAdd(key, value)`: add only if missing; the return value says whether this caller was the one that added.",
+              "`TryRemove(key, out value)` and `TryGetValue(key, out value)`."
+            ]
+          },
+          {
+            "text": "Under a race the function passed to `GetOrAdd` or `AddOrUpdate` may run more than once (only one result is kept), so it must not have side effects: it should only compute a value and change nothing else. And when one operation spans **two** structures, no concurrent collection can help: use a plain `Dictionary` and one lock."
+          }
+        ]
+      },
+      {
+        "title": "Making a cache thread-safe",
+        "blocks": [
+          {
+            "text": "Candidates report this follow-up: \"how would you make your LRU cache thread-safe?\" An LRU (least recently used) cache, built step by step in {{caches}}, evicts the entry that was used longest ago. It is a dictionary for fast lookup plus a linked list kept in order of use. Its invariant: the dictionary and the list always describe the same set of entries.\n\nThe answer to give first: one private lock object, and every public method takes it around its whole body."
+          },
+          {
+            "code": "public bool TryGet(K key, out V value) {\n    lock (gate) {\n        // look up, move the entry to the front\n    }\n}\n\npublic void Put(K key, V value) {\n    lock (gate) {\n        // add or update, evict if over capacity\n    }\n}"
+          },
+          {
+            "text": "Why not a reader-writer lock (`ReaderWriterLockSlim` lets many readers in together, or one writer alone)? It pays off only when reads change nothing. In an LRU cache a read **moves the entry to the front of the list**, so every operation is a write. Two \"readers\" relinking the list at the same time would corrupt it.\n\nWhy not `ConcurrentDictionary`? It would make the dictionary safe, but not the list, and not the pair of them together. The invariant spans both, so both must be guarded by one lock.\n\nIf the interviewer pushes (\"that single lock is a bottleneck\"), offer **lock striping**: split the cache into several independent smaller caches, each with its own lock, and pick one by the key's hash code, the number a dictionary computes from a key ({{hash-tables}}). Threads working on different stripes no longer wait for each other. The cost is that \"least recently used\" is now tracked per stripe, not globally. Say it as a follow-up; do not start with it."
+          }
+        ]
+      },
+      {
+        "title": "Task, async and await",
+        "blocks": [
+          {
+            "text": "`async` solves the waiting problem, not the parallelism problem. A thread that calls a blocking network method sits idle until the reply arrives, still occupying its stack memory. A server with a thousand slow requests in flight would need a thousand idle threads. Async code lets the thread go and do other work during the wait.\n\nA `Task` is an object that stands for an operation that will finish later. A `Task<T>` will also produce a `T`."
+          },
+          {
+            "code": "async Task<int> LengthAsync(string url) {\n    string html = await http.GetStringAsync(url);\n    return html.Length;\n}"
+          },
+          {
+            "text": "What `await` does: if the task is already finished, carry on. If not, the method **returns to its caller** right there, handing back a `Task` that is not finished yet, and the thread is free. When the awaited operation completes, the rest of the method runs, possibly on a different thread. `await` does not create a thread and does not block one."
+          },
+          {
+            "code": "async Task WorkAsync() {\n    Console.Write(\"A\");\n    await Task.Delay(1000);\n    Console.Write(\"B\");\n}\n\n// inside another async method:\nTask t = WorkAsync();\nConsole.Write(\"C\");\nawait t;\nConsole.Write(\"D\");\n// prints ACBD"
+          },
+          {
+            "text": "`WorkAsync` runs on the caller's thread up to its first `await` of an unfinished task, so A prints first. Then control returns to the caller, which prints C. The caller awaits `t`; a second later B prints, `t` completes, and D prints."
+          },
+          {
+            "bullets": [
+              "`task.Result` and `task.Wait()` **block** the calling thread until the task is done. That wastes the thread async was meant to free. On a UI thread (the one thread a desktop or phone app uses to draw the screen and handle input) it can deadlock: the rest of the method is queued to run on the UI thread, which is stuck in `.Result`.",
+              "To run several operations at once, start them all, then `await Task.WhenAll(...)`.",
+              "For CPU-heavy work, `Task.Run(() => Compute())` runs it on a pool thread (one of a set of ready worker threads, described in the next section) and gives you a task to await.",
+              "`await` is not allowed inside a `lock` block. Use `SemaphoreSlim(1, 1)` with `await WaitAsync()` and `Release()` in a `finally`."
+            ]
+          },
+          {
+            "code": "Task<int> a = LengthAsync(url1);\nTask<int> b = LengthAsync(url2);\nint[] sizes = await Task.WhenAll(a, b);"
+          },
+          {
+            "text": "Both downloads are in flight together, so the total time is about that of the slower one. Writing `await LengthAsync(url1)` and then `await LengthAsync(url2)` would run them one after the other.\n\nHow async differs from threads, as a spoken answer: \"Threads let code run at the same instant on several cores, which helps CPU-bound work. Async is about not holding a thread while waiting on I/O, so a few threads can serve thousands of overlapping requests. Async code still needs the same care with shared data, because after an `await` the method may resume on another thread.\""
+          }
+        ]
+      },
+      {
+        "title": "Thread pool, starvation, livelock",
+        "blocks": [
+          {
+            "text": "The **thread pool** in two sentences: creating a thread is expensive, so .NET keeps a set of ready worker threads and a queue of work items for them. `Task.Run` work runs on pool threads, and so does the code that resumes after an `await` in server and console programs; you hand over work and never create or destroy the threads yourself.\n\nThe remaining vocabulary, each in plain words:"
+          },
+          {
+            "bullets": [
+              "**Starvation**: a thread never gets what it needs because others keep getting in first.",
+              "**Thread-pool starvation**: every pool thread is blocked (often in `.Result`), so queued work cannot run.",
+              "**Livelock**: threads are running, not blocked, but keep reacting to each other and make no progress.",
+              "**Contention**: threads queueing for the same lock. It limits how much extra threads help."
+            ]
+          },
+          {
+            "figure": "            threads are    progress\ndeadlock    blocked        none, ever\nlivelock    running        none\nstarvation  mostly fine    some get none"
+          },
+          {
+            "text": "A picture for livelock: two people meet in a corridor, both step to the same side, both step back, and repeat. Each is active and polite, and neither gets past. In code it shows up when two threads both detect a conflict, both back off, and both retry at the same moment."
+          }
+        ]
+      },
+      {
+        "title": "Answering follow-ups out loud",
+        "blocks": [
+          {
+            "text": "When an interviewer says \"now make it thread-safe\" or \"what happens with two callers at once?\", they want a structured answer before any code. Four sentences cover it:"
+          },
+          {
+            "bullets": [
+              "Shared data: which fields more than one thread can touch.",
+              "Invariant: what must always be true about those fields.",
+              "Lock: which single lock guards them, and that every read and write takes it.",
+              "Blocking: what can wait while holding that lock, and whether a deadlock is possible."
+            ]
+          },
+          {
+            "text": "For the LRU cache that sounds like: \"The shared data is the dictionary and the list. The invariant is that they hold the same entries, in a valid order. I guard both with one private lock that every public method takes, including `Get`, because `Get` reorders the list. Nothing waits or calls out while holding it, and there is only one lock, so it cannot deadlock.\""
+          },
+          {
+            "figure": "they ask           you reach for\nsafe counter       Interlocked\nsafe cache         one lock, all methods\nproducer-consumer  bounded queue: lock,\n                   Wait in a while,\n                   PulseAll\nat most N at once  SemaphoreSlim(N)\ncan it deadlock?   count the locks,\n                   fix their order\nmany I/O calls     async, Task.WhenAll"
+          },
+          {
+            "text": "If you are asked to go further (\"can it be faster?\"), say what you would measure first, then name the next step: `Interlocked` for a lone counter, lock striping for a hot cache, a library type such as `BlockingCollection<T>` in place of hand-written waiting. Naming the simple correct version first and the optimisation second is what reads as senior."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "One counter updated by many threads: `Interlocked.Increment`. One on/off flag that is only set and read: `volatile`.",
+      "Several fields that must change together (a map plus a list, a balance plus a history): one `lock` on a private object around every read and write.",
+      "Threads that must wait until shared state changes (queue empty, queue full): `lock` with `Monitor.Wait` in a `while` and `Monitor.PulseAll`, or the ready-made `BlockingCollection<T>`.",
+      "At most N callers inside at once (N connections, N downloads): `SemaphoreSlim(N)`.",
+      "Independent per-key lookups and counts from many threads: `ConcurrentDictionary` with `GetOrAdd`, `AddOrUpdate` or `TryAdd`.",
+      "Many slow I/O calls (web requests, database queries): `async`, `await` and `Task.WhenAll`. CPU-heavy work on several cores: `Task.Run` or your own threads."
+    ],
+    "notWhen": [
+      "`volatile` on a counter: it constrains certain memory reorderings, but `count++` is still three steps and still loses updates. Use `Interlocked` or a lock.",
+      "A concurrent collection followed by `ContainsKey` and then a write: each call is safe, the pair is not. Use one atomic method (`TryAdd`, `GetOrAdd`, `AddOrUpdate`) or a lock.",
+      "A reader-writer lock on an LRU cache: a read moves the entry to the front of the list, so it is really a write. Use one exclusive lock.",
+      "`lock (this)` or a lock on a string: code outside your class can take the same lock and block you. Lock on a private object.",
+      "`.Result` or `.Wait()` to call async code: it blocks the thread async was meant to free, and on a UI thread it can deadlock. Use `await`."
+    ],
+    "template": "class BoundedQueue<T> {\n    private readonly Queue<T> q = new();\n    private readonly object gate = new();\n    private readonly int cap;\n\n    public BoundedQueue(int cap) {\n        this.cap = cap;\n    }\n\n    public void Enqueue(T item) {\n        lock (gate) {\n            while (q.Count == cap) {\n                Monitor.Wait(gate);\n            }\n            q.Enqueue(item);\n            Monitor.PulseAll(gate);\n        }\n    }\n\n    public T Dequeue() {\n        lock (gate) {\n            while (q.Count == 0) {\n                Monitor.Wait(gate);\n            }\n            T item = q.Dequeue();\n            Monitor.PulseAll(gate);\n            return item;\n        }\n    }\n}",
+    "templateNotes": [
+      "Shared data: `q`. Invariant: `0 <= q.Count <= cap`. One lock, `gate`, guards it, and every touch of `q` is inside `lock (gate)`.",
+      "`Monitor.Wait(gate)` releases the lock while the thread sleeps and takes it again before returning. That is how a producer can get in while a consumer is waiting.",
+      "`while`, not `if`: after a thread is woken it must get the lock back first, and another thread may have emptied (or filled) the queue again by then. Being woken means \"look again\".",
+      "`PulseAll`, not `Pulse`: producers and consumers wait on the same object, so a single pulse can wake the wrong kind of thread while the right one keeps sleeping.",
+      "Pulse after every change that could make a waiter's condition true: after adding (no longer empty) and after removing (no longer full). The woken threads run only once this thread leaves the `lock` block.",
+      "`return item` inside the `lock` is fine: the lock is released on every way out of the block, including `return` and exceptions."
+    ],
+    "walkthrough": "Take `cap` = 2, one producer P and one consumer C. Each row of the table is one turn holding the lock: what the thread does, the queue afterwards, and who is asleep inside `Monitor.Wait`.\n\nC calls `Dequeue` first: the queue is empty, so it waits, which releases the lock.\nP calls `Enqueue(1)`: there is room, so it adds and calls `PulseAll`. C is awake but still needs the lock.\nP is quicker and calls `Enqueue(2)` before C gets the lock: there is room, it adds.\nP calls `Enqueue(3)`: `q.Count == cap`, so P waits and releases the lock.\nC gets the lock back and re-checks its `while`: the queue is not empty, so it takes 1 and calls `PulseAll`, which wakes P.\nP gets the lock back and re-checks: one item, not full, so it adds 3.\n\nLook at the row where C wakes: two items arrived while it slept. It assumed nothing and checked again. Items leave in the order they arrived (1 first), and the queue never held more than 2.",
+    "walkthroughTrace": "cap = 2\n\nstep                queue   asleep\nC Dequeue: empty    []      C\nP Enqueue(1)        [1]     -\nP Enqueue(2)        [1, 2]  -\nP Enqueue(3): full  [1, 2]  P\nC wakes, takes 1    [2]     -\nP wakes, adds 3     [2, 3]  -",
+    "time": "O(1) of work, plus any time spent waiting",
+    "space": "O(cap) items",
+    "complexityWhy": "Inside the lock each call does a constant amount of work: one check, one queue operation, one pulse. How long a call takes overall is not bounded by the code: `Enqueue` waits as long as the queue stays full and `Dequeue` as long as it stays empty. The queue never holds more than `cap` items, which is the point of bounding it.\n\nThe cost that matters in practice is **contention**: only one thread can be inside the lock at a time, so the shorter the locked block, the better the queue scales. `PulseAll` wakes every waiter and all but the lucky ones go back to sleep, which is a small price for never hanging.",
+    "pitfalls": [
+      "Waiting inside `if` instead of `while`: a woken thread acts on a condition that is no longer true and dequeues from an empty queue or overfills a full one.",
+      "Changing the state without pulsing, so the other side sleeps forever. Calling `Wait`, `Pulse` or `PulseAll` without holding the lock throws `SynchronizationLockException`.",
+      "Locking the writes but not the reads. A read without the lock can see a half-finished update or a stale value.",
+      "Taking two locks in different orders in different methods. Sooner or later two threads each hold one and wait for the other.",
+      "Check-then-act on a concurrent collection: `ContainsKey` followed by a write, or reading a value and writing back a new one, as two separate calls.",
+      "Doing I/O or calling a callback (code that someone else handed you to run) while holding a lock: every other thread queues behind it, and a callback that takes another lock can deadlock.",
+      "Blocking on `.Result` or `.Wait()` inside async code."
+    ],
+    "csharpTips": [
+      "The usual lock field is `private readonly object gate = new();`. From .NET 9 there is also a dedicated `System.Threading.Lock` type that the `lock` statement accepts; the plain object form works everywhere.",
+      "`await` is not allowed inside a `lock` block. For async code use `SemaphoreSlim(1, 1)`: `await sem.WaitAsync();` then `try { ... } finally { sem.Release(); }`.",
+      "`Interlocked.Increment(ref count)` returns the new value. Use that return value; reading the field again afterwards may already show another thread's update.",
+      "`ConcurrentDictionary.GetOrAdd(key, factory)` may call the `factory` function more than once when threads race, but stores and returns one value. Keep it free of side effects: it should only compute the value.",
+      "Your own thread: `var t = new Thread(Run); t.Start();` and later `t.Join();` to wait for it. `Task.Run(...)` uses a pool thread instead and gives you a `Task` to await.",
+      "`BlockingCollection<T>`: `Add`, `Take`, `CompleteAdding()`, and `foreach (var x in box.GetConsumingEnumerable())`, which ends once adding is complete and the collection is empty."
+    ],
+    "headings": {
+      "when": "Which tool for which job",
+      "notWhen": "Tempting but wrong",
+      "template": "Template: bounded blocking queue",
+      "complexity": "Cost",
+      "timeLabel": "Each call",
+      "spaceLabel": "Memory",
+      "csharp": "C# notes"
+    }
+  },
+  "problems": [
+    {
+      "id": "concurrency-p1",
+      "title": "A thread-safe counter, three ways",
+      "difficulty": "Easy",
+      "prompt": "Many threads count events. Show three correct ways to get an exact total: with a lock, with an atomic instruction, and by not sharing a counter at all. Example: 4 threads each record 1,000 events, and the total must be exactly 4,000 on every run. A plain `count++` on a shared field can come out lower.",
+      "insight": "**Key insight:** `count++` is three steps, load, add, store, and the race is a thread being paused between them. Each version removes one ingredient: `lock (gate)` stops the interleaving, `Interlocked.Increment` makes the three steps one indivisible instruction, and `CountEvens` removes the sharing itself, each task counting into its own local and the totals being added once at the end.\n\n`count++` is load, add, store, and a thread can be paused between any two of those steps. Each version removes one ingredient of the race.\n\n`LockedCounter` adds coordination: the three steps run inside `lock (gate)`, so no other thread can interleave. The getter takes the same lock, because a read without it is not guaranteed to see the latest value.\n\n`AtomicCounter` makes the three steps one: `Interlocked.Increment` is a single indivisible CPU operation. It works because there is exactly one variable. `Volatile.Read` gives an up-to-date read.\n\n`CountEvens` removes the sharing. Each task counts into its own local variable and returns it; `Task.WhenAll` hands back the results once every task is done, and they are added on one thread. Nothing shared is written during the work, so there is nothing to protect. Say this option out loud in an interview: the best lock is often no lock.",
+      "code": "class LockedCounter {\n    private readonly object gate = new();\n    private int count;\n\n    public void Inc() {\n        lock (gate) { count++; }\n    }\n\n    public int Value {\n        get { lock (gate) { return count; } }\n    }\n}\n\nclass AtomicCounter {\n    private int count;\n\n    public void Inc() {\n        Interlocked.Increment(ref count);\n    }\n\n    public int Value => Volatile.Read(ref count);\n}\n\nasync Task<int> CountEvens(int[][] parts) {\n    var jobs = new List<Task<int>>();\n    foreach (int[] part in parts) {\n        jobs.Add(Task.Run(\n            () => part.Count(x => x % 2 == 0)));\n    }\n    int[] counts = await Task.WhenAll(jobs);\n    return counts.Sum();\n}",
+      "time": "O(1) per increment",
+      "space": "O(1)",
+      "complexityWhy": "Every version does a constant amount of work per event. They differ in waiting. With the lock, threads that arrive together queue up one behind another. `Interlocked.Increment` never blocks, though the cores still take turns owning the variable. The share-nothing version has no shared write at all while counting, so the threads never slow each other down; it costs one extra `int` per task and one pass to add them up."
+    },
+    {
+      "id": "concurrency-p2",
+      "title": "Fix a deadlock",
+      "difficulty": "Medium",
+      "prompt": "A bank's `Transfer(from, to, amt)` takes the lock of `from`, then the lock of `to`, checks the balance and moves the money. In production it sometimes hangs for good when two transfers run in opposite directions between the same two accounts. Rewrite it so that it cannot deadlock, while the balance check and both updates still happen as one atomic step. Return false when the balance is too low.",
+      "insight": "**Key insight:** A deadlock needs a cycle: A holds x and wants y while B holds y and wants x. Break it by locking in one fixed global order: sort the two accounts by `Id` and always take `first.Gate`, the lower id, before `second.Gate`, whichever direction the money flows. Two opposite transfers now contend for the same lock first, so the loser waits holding nothing and no cycle can form.\n\nThe hang is a circular wait: one thread holds x and wants y while the other holds y and wants x. The fix is **lock ordering**. Sort the two accounts by something that never changes, the `Id`, and always lock the lower id first, whichever direction the money flows. Two opposite transfers now both ask for the same lock first; the loser waits while holding nothing, so no cycle can form.\n\nBoth locks are still held for the check and the two updates, so no thread can see money that has left one account and not arrived in the other. A transfer from an account to itself returns early. `Gate` is `internal` and exists only for locking, so code outside the bank cannot lock on it.\n\nThe trace shows the two opposite transfers after the fix, with x.Id = 1 and y.Id = 2: time runs downwards, thread A on the left and thread B on the right.",
+      "trace": "A: Transfer(x, y)   B: Transfer(y, x)\nboth lock x (Id 1) first\n\nthread A            thread B\nlock x.Gate: ok\n                    lock x.Gate: waits\nlock y.Gate: ok\nmove money\nunlock y, unlock x\n                    lock x.Gate: ok\n                    lock y.Gate: ok\n                    move money",
+      "code": "class Account {\n    public readonly int Id;\n    public int Balance;\n    internal readonly object Gate = new();\n\n    public Account(int id, int balance) {\n        Id = id;\n        Balance = balance;\n    }\n}\n\nbool Transfer(Account from, Account to, int amt) {\n    if (from == to) return true;\n    var first = from.Id < to.Id ? from : to;\n    var second = first == from ? to : from;\n    lock (first.Gate) {\n        lock (second.Gate) {\n            if (from.Balance < amt) return false;\n            from.Balance -= amt;\n            to.Balance += amt;\n            return true;\n        }\n    }\n}",
+      "time": "O(1) per transfer",
+      "space": "O(1)",
+      "complexityWhy": "A transfer does two comparisons, takes two locks and performs two updates: constant work. What it may add is waiting time when another transfer holds one of the same two accounts. Transfers between unrelated pairs of accounts share no lock and run in parallel, which is the reason for one lock per account rather than one lock for the whole bank."
+    },
+    {
+      "id": "concurrency-p3",
+      "title": "A thread-safe LRU wrapper",
+      "difficulty": "Medium",
+      "prompt": "You have a correct single-threaded LRU cache (the least-recently-used cache from {{caches}}) behind the interface `ICache<K, V>`: `TryGet` returns the value and moves the entry to the front, `Put` adds or updates and may evict the oldest entry. Make it safe for many threads without changing its code. Also add `GetOrAdd(key, make)`, which returns the cached value or creates, stores and returns it, such that two threads asking for the same missing key never both insert it.",
+      "insight": "**Key insight:** Wrap the cache and take one private `gate` around every call, `TryGet` included, because an LRU read relinks the list and so is really a write. `GetOrAdd` must be one critical section: a separately locked `TryGet` followed by `Put` is check-then-act, and two threads can both miss and both insert. Holding `gate` across `make` is the simple, correct starting point.\n\nWrap it. `LockedCache` implements the same interface, holds the real cache in `inner`, and takes one private lock around every call. The shared data is everything inside `inner` (its dictionary and its list); the invariant is that the two stay in step; the lock is `gate`.\n\n`TryGet` needs the lock as much as `Put` does, because in an LRU cache a read relinks the list. That is also why a reader-writer lock would not help: there are no pure readers.\n\n`GetOrAdd` must be one critical section. Calling `TryGet` and then `Put` as two separately locked calls is check-then-act: two threads could both miss and both insert. Here the miss, the call to `make` and the `Put` happen under one lock. The trade-off to say out loud: `make` runs while the lock is held, so a slow `make` holds up every other caller. That is the simple, correct starting point; if `make` is slow you would compute outside the lock and check again before storing.",
+      "code": "interface ICache<K, V> {\n    bool TryGet(K key, out V value);\n    void Put(K key, V value);\n}\n\nclass LockedCache<K, V> : ICache<K, V> {\n    private readonly ICache<K, V> inner;\n    private readonly object gate = new();\n\n    public LockedCache(ICache<K, V> inner) {\n        this.inner = inner;\n    }\n\n    public bool TryGet(K key, out V value) {\n        lock (gate) {\n            return inner.TryGet(key, out value);\n        }\n    }\n\n    public void Put(K key, V value) {\n        lock (gate) {\n            inner.Put(key, value);\n        }\n    }\n\n    public V GetOrAdd(K key, Func<K, V> make) {\n        lock (gate) {\n            if (inner.TryGet(key, out V v)) {\n                return v;\n            }\n            v = make(key);\n            inner.Put(key, v);\n            return v;\n        }\n    }\n}",
+      "time": "O(1) per call, plus waiting for the lock",
+      "space": "O(1) extra",
+      "complexityWhy": "The wrapper adds one lock acquisition to each call of the inner cache, whose `TryGet` and `Put` are O(1). The only extra memory is the lock object. Throughput is limited by the single lock: all callers pass through it one at a time, and `GetOrAdd` holds it for as long as `make` runs. If that becomes a bottleneck, the next step is several independent caches, each with its own lock, chosen by the key's hash code."
+    },
+    {
+      "id": "concurrency-p4",
+      "title": "A small worker pool",
+      "difficulty": "Hard",
+      "prompt": "Build a pool with n worker threads. `Submit(task)` queues an `Action`. Each worker repeatedly takes one queued task and runs it, so up to n tasks run in parallel. `Shutdown()` lets every task that is already queued run, then stops the workers and returns once all of them have exited.",
+      "insight": "**Key insight:** Workers sleep in `Monitor.Wait` while `q` is empty **and** `closed` is false, so waking to an empty queue can only mean shutdown, and the worker returns. Run `task()` outside the lock, or only one task could run at a time. `Submit` needs to wake one identical worker, so `Pulse`; `Shutdown` must wake them all, so `PulseAll`, or `Join` would wait forever.\n\nThis is producer-consumer with the consumers built in. Shared data: the queue `q` and the flag `closed`, both guarded by `gate`. A worker sleeps while there is nothing to do **and** the pool is still open. When it wakes and the queue is still empty, the pool must be closed and drained, so it returns.\n\nThe task is run **outside** the lock. Inside it, only one task could run at a time and the pool would be pointless.\n\n`Submit` can use `Pulse`: every waiter is an identical worker and one new task needs exactly one of them. `Shutdown` must use `PulseAll`: every sleeping worker has to wake up and exit, or `Join` would wait forever.\n\nLimits to mention: a task that throws would end its worker (wrap `task()` in try/catch), and a task submitted after `Shutdown` never runs (reject it when `closed` is set).\n\nThe trace is one possible schedule with 2 workers and tasks t1 to t3: the queue after each event, and what each worker is doing.",
+      "trace": "event           queue     W1     W2\nstart           []        sleep  sleep\nSubmit(t1)      [t1]      woken  sleep\nW1 takes t1     []        t1     sleep\nSubmit(t2)      [t2]      t1     woken\nSubmit(t3)      [t2, t3]  t1     woken\nW2 takes t2     [t3]      t1     t2\nW1 takes t3     []        t3     t2\nShutdown        []        t3     t2\ntasks finish    []        exit   exit",
+      "code": "class WorkerPool {\n    private readonly Queue<Action> q = new();\n    private readonly object gate = new();\n    private readonly Thread[] workers;\n    private bool closed;\n\n    public WorkerPool(int n) {\n        workers = new Thread[n];\n        for (int i = 0; i < n; i++) {\n            workers[i] = new Thread(Run);\n            workers[i].Start();\n        }\n    }\n    public void Submit(Action task) {\n        lock (gate) {\n            q.Enqueue(task);\n            Monitor.Pulse(gate);\n        }\n    }\n    public void Shutdown() {\n        lock (gate) {\n            closed = true;\n            Monitor.PulseAll(gate);\n        }\n        foreach (Thread w in workers) w.Join();\n    }\n    private void Run() {\n        while (true) {\n            Action task;\n            lock (gate) {\n                while (q.Count == 0 && !closed) {\n                    Monitor.Wait(gate);\n                }\n                if (q.Count == 0) return;\n                task = q.Dequeue();\n            }\n            task();\n        }\n    }\n}",
+      "time": "O(1) per Submit and per hand-off",
+      "space": "O(queued tasks + n)",
+      "complexityWhy": "`Submit` enqueues and pulses: constant work under the lock. A worker's hand-off is one check and one dequeue, also constant. The lock is held only for those few steps and never while a task runs, so n tasks really do run at once. Memory is the tasks still waiting in the queue plus n threads; the queue here is unbounded, so a real pool would cap it and make `Submit` wait, exactly as the bounded queue template does."
+    }
+  ],
+  "questions": [
+    {
+      "id": "concurrency-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A web server counts requests in a single `int` field that many threads increment. Nothing else has to change together with it. Which tool is the best fit?",
+      "options": [
+        "Mark the field `volatile` and keep `count++`",
+        "A `ReaderWriterLockSlim` read lock around `count++`",
+        "`Interlocked.Increment(ref count)`",
+        "A `ConcurrentQueue<int>` holding one entry per request"
+      ],
+      "answer": 2,
+      "explanation": "A lone counter is exactly what `Interlocked.Increment` is for: load, add and store happen as one atomic step, with no lock. `volatile` constrains certain memory reorderings; it does not guarantee a read sees the latest write, and `count++` on a volatile field is still three steps and still loses updates. A read lock admits many threads at once, so it does not protect a write at all. A queue of entries would work but stores every request just to count them.",
+      "after": 13
+    },
+    {
+      "id": "concurrency-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An `Account` has an `int balance` and a `List<string> history`. Every deposit must update both, and no thread may ever observe one updated without the other. Which approach fits?",
+      "options": [
+        "`Interlocked.Add` for the balance and a `ConcurrentQueue` for the history",
+        "One `lock` on a private object around both updates and around every read",
+        "Mark both fields `volatile` so that every thread sees the latest values",
+        "Lock the balance, update it, release; then do the same for the history"
+      ],
+      "answer": 1,
+      "explanation": "The requirement is an invariant across **two** fields, so both must change inside one critical section, and readers must take the same lock or they could look in between. `Interlocked` and a concurrent queue make each update safe on its own, but a reader can still run between them and see the new balance with the old history. `volatile` is about visibility, not atomicity. Two separate locks taken one after the other leave the same gap between the two updates.",
+      "after": 8
+    },
+    {
+      "id": "concurrency-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An async method calls a partner's API. At most 4 calls may be in flight at once, and callers that have to queue for a slot must not block a thread while they wait. Which tool fits?",
+      "options": [
+        "`SemaphoreSlim(4)` with `await WaitAsync()`, and `Release()` in a `finally`",
+        "A `lock` block around the `await` of the API call",
+        "A `Mutex` shared by all callers, released after the call",
+        "`Interlocked.Increment` on a counter of calls in flight"
+      ],
+      "answer": 0,
+      "explanation": "A semaphore holds N permits, which is exactly \"at most 4 at once\", and `WaitAsync` lets a caller wait for a permit without blocking a thread. A `lock` cannot contain an `await` (it does not compile) and would admit one caller, not four. A `Mutex` also admits only one, blocks the waiting thread, and must be released by the thread that took it, which async code cannot promise. An `Interlocked` counter can count the calls but cannot make the fifth caller wait.",
+      "after": 10
+    },
+    {
+      "id": "concurrency-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Your LRU cache (a `Dictionary` plus a linked list in order of use) is shared by many threads. Profiling shows 95% of the calls are `Get`. A teammate proposes `ReaderWriterLockSlim` with `Get` under the read lock. What is the right call?",
+      "options": [
+        "Adopt it: with 95% reads, shared read locks remove most of the waiting",
+        "Use a `ConcurrentDictionary` for the lookup and drop the lock entirely",
+        "Use the read lock for `Get` and `Interlocked` for the list's head field",
+        "Keep one exclusive `lock`: `Get` moves the entry to the front, so it writes"
+      ],
+      "answer": 3,
+      "explanation": "A reader-writer lock helps only when reads change nothing. In an LRU cache every `Get` relinks the list to record the use, so two \"readers\" inside the read lock together would corrupt it; every operation needs exclusive access. A `ConcurrentDictionary` protects the dictionary but not the list, nor the rule that the two hold the same entries. Moving a node touches several links, so one `Interlocked` call on the head cannot make it atomic.",
+      "after": 9
+    },
+    {
+      "id": "concurrency-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Eight threads each sum a different slice of a large `int[]` that nobody modifies. Thread i writes its result into `totals[i]`, and the main thread adds up `totals` after joining all eight. A reviewer asks what locking this needs. What is the right answer?",
+      "options": [
+        "A `lock` around every read of the shared array",
+        "None: the array is only read, and each thread writes only its own slot",
+        "`Interlocked.Add` for every element that is added to a total",
+        "A `ReaderWriterLockSlim` read lock held by each thread while it sums"
+      ],
+      "answer": 1,
+      "explanation": "A race needs shared data that somebody **writes** without coordination. The input array is never written, so any number of threads may read it. Each thread writes only its own element of `totals`, which is a separate variable from every other element, and the main thread reads them only after `Join`, when the workers have finished. Locks or `Interlocked` here would add cost and protect nothing. Splitting the work so that nothing is shared is the cheapest kind of thread safety.",
+      "after": 9
+    },
+    {
+      "id": "concurrency-q06",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Two threads in the same process run `Work` at the same time. Which statement is correct?",
+      "code": "static int total;\n\nstatic void Work() {\n    int local = 0;\n    for (int i = 0; i < 1000; i++) {\n        local++;\n        total++;\n    }\n}",
+      "options": [
+        "`local` and `total` can both lose updates, since both use `++`",
+        "`local` is safe, each thread has its own; `total` can lose updates",
+        "`total` is safe: every thread gets its own copy of a static field",
+        "Neither can lose updates, because `++` is a single statement"
+      ],
+      "answer": 1,
+      "explanation": "Each thread has its own call stack, so each has a private `local` that no other thread can touch. A static field lives in memory shared by all threads of the process, and `total++` is load, add, store, so two threads can read the same value and one increment is lost. A static field is one variable for the whole process, not one per thread. Being one statement in C# says nothing about being one step for the machine.",
+      "after": 2
+    },
+    {
+      "id": "concurrency-q07",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A class protects its private state with `lock (...)`. Which of these are sound choices for the object to lock on? Select all that apply.",
+      "options": [
+        "A `private readonly object gate = new object();` instance field",
+        "`this`, when the class is public",
+        "A string literal such as `\"cache-lock\"`",
+        "A `private static readonly object`, when the state it guards is static",
+        "A `new object()` created at the top of each method call",
+        "`typeof(Cache)`"
+      ],
+      "answers": [
+        0,
+        3
+      ],
+      "explanation": "A lock works only if every thread uses the **same** object and nobody else can get hold of it. A private readonly field does both, per instance; a private static one does both for static state. `this` and `typeof(Cache)` are reachable by any other code, which could lock on them and stall you or join a deadlock. Equal string literals are one shared object across the whole program, so unrelated code may be using the same lock. A fresh object per call gives every caller its own lock, so nobody ever waits and nothing is protected.",
+      "after": 3
+    },
+    {
+      "id": "concurrency-q08",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A codebase adopts the rule: any method that needs two account locks takes the one with the lower account id first. Which of the four conditions for deadlock does this rule remove?",
+      "options": [
+        "Mutual exclusion",
+        "Hold and wait",
+        "No preemption",
+        "Circular wait"
+      ],
+      "answer": 3,
+      "explanation": "With one global order, a cycle of threads each waiting for the next cannot form: the thread holding the highest-numbered lock involved never waits for a lower one. The other three conditions still hold. Each lock still admits one thread (mutual exclusion), a thread still keeps its first lock while waiting for the second (hold and wait), and nobody can take a lock away from its holder (no preemption). Removing any one condition is enough, and ordering is the cheapest to apply.",
+      "after": 5
+    },
+    {
+      "id": "concurrency-q09",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about `async` and `await` in C# are true? Select all that apply.",
+      "options": [
+        "An async method runs on the caller's thread until its first `await` of an operation that has not finished",
+        "`await` on an unfinished task returns control to the caller instead of blocking the thread",
+        "Every `await` starts a new thread to run the awaited operation",
+        "`task.Result` blocks the calling thread until the task has finished",
+        "The code after an `await` always resumes on the thread that started the method",
+        "`await` may be used inside a `lock` block if the lock object is private"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "Calling an async method is an ordinary call until it reaches an `await` whose task is not finished; at that point the method returns an unfinished `Task` to its caller and the thread is free. No thread is created by `await`: for I/O there is no thread at all during the wait. `.Result` is the opposite of `await`: it blocks. The rest of the method may resume on a different thread, for example a pool thread, which is why shared data still needs care. `await` inside `lock` is a compile error whatever the lock object is.",
+      "after": 10
+    },
+    {
+      "id": "concurrency-q10",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which statement correctly separates a semaphore from a mutex (such as the lock behind C#'s `lock` statement)?",
+      "options": [
+        "A mutex has N permits and no owner; a semaphore has one holder, who must release it",
+        "A semaphore works only between processes; a mutex works only inside one process",
+        "A semaphore has N permits and no owner; a mutex has one holder, who must release it",
+        "A semaphore only counts and never blocks; a mutex is the one that makes threads wait"
+      ],
+      "answer": 2,
+      "explanation": "A mutex is mutual exclusion: one thread inside, and the thread that took it is the one that releases it. A semaphore is a count of permits: up to N threads may hold one, and any thread may release, which makes it the tool for \"at most N at once\". The swapped version has the two backwards. Both exist in in-process and cross-process forms (`SemaphoreSlim` is in-process; the `Mutex` class can be shared between processes). A semaphore does block: `Wait` blocks when no permit is left.",
+      "after": 7
+    },
+    {
+      "id": "concurrency-q11",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A desktop app's button handler runs on the UI thread and calls `LoadAsync().Result`. Inside, `LoadAsync` does `await http.GetStringAsync(url)` and then sets a field. The window freezes forever. Why?",
+      "options": [
+        "The code after the `await` is queued to run on the UI thread, which is blocked in `.Result`",
+        "`.Result` cancels the task it is called on, so the download never completes",
+        "`GetStringAsync` needs a lock that the UI thread took when the handler started",
+        "The thread pool is empty, because the `await` used up its last free thread"
+      ],
+      "answer": 0,
+      "explanation": "In a UI app the rest of an async method resumes on the UI thread by default. The UI thread is sitting in `.Result` waiting for the task; the task cannot finish until its remaining code runs; that code is waiting for the UI thread. Each waits for the other, which is a deadlock. `.Result` does not cancel anything, no lock is involved, and `await` does not consume a pool thread while the download is in flight. The fix is to make the handler `async` and `await LoadAsync()`.",
+      "after": 10
+    },
+    {
+      "id": "concurrency-q12",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Thread A is inside `Run`. Thread B calls `Stop`. In an optimised build, A sometimes keeps spinning forever. Why can that happen?",
+      "code": "class Worker {\n    private bool stop;\n\n    public void Run() {\n        while (!stop) { }\n    }\n\n    public void Stop() { stop = true; }\n}",
+      "options": [
+        "Writing a `bool` is not atomic, so `Run` can observe a half-written value",
+        "`Stop` has to wait for a lock that `Run` holds for as long as it is looping",
+        "Nothing forces `Run` to re-read `stop`; without `volatile` or a lock it may reuse an old value",
+        "Two threads cannot be inside methods of the same object at the same moment"
+      ],
+      "answer": 2,
+      "explanation": "This is a visibility problem. `stop` is an ordinary field and the loop body never changes it, so the compiled loop is allowed to read it once and keep using that value; thread B's write is then never noticed. Declaring the field `volatile`, or reading and writing it under a lock, forces each test to see the current value. A `bool` write is atomic, there are no locks in this code, and any number of threads may run methods of the same object at once: that is precisely what makes shared fields dangerous.",
+      "after": 4
+    },
+    {
+      "id": "concurrency-q13",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`count` is a shared `int` field that starts at 0. Two threads each execute `count++` exactly once, with no lock, and both are joined. Which final values are possible?",
+      "options": [
+        "Only 2",
+        "1 or 2",
+        "0, 1 or 2",
+        "Only 1"
+      ],
+      "answer": 1,
+      "explanation": "`count++` is load, add, store. If one thread finishes all three before the other loads, the result is 2. If both load 0 before either stores, both store 1 and one increment is lost, giving 1. The result cannot be 0, because each thread stores its loaded value plus one and the smallest value it can have loaded is 0. \"Only 2\" is what the code looks like it does, and it is what a lock or `Interlocked.Increment` would guarantee.",
+      "after": 2
+    },
+    {
+      "id": "concurrency-q14",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Two threads each run `Work` once, with no lock, and both are joined. Which final values of `count` are possible?",
+      "code": "static int count = 0;\n\nstatic void Work() {\n    for (int i = 0; i < 2; i++) {\n        count++;\n    }\n}",
+      "options": [
+        "Only 4",
+        "3 or 4",
+        "2, 3 or 4",
+        "1, 2, 3 or 4"
+      ],
+      "answer": 2,
+      "explanation": "Each `count++` is load, add, store. With no overlap the result is 4; losing one update gives 3. Two is also possible: thread A loads 0 and is paused; thread B does both of its increments (count is 2); A stores 1, wiping out both, and then does its second increment, ending at 2. One is impossible: whichever thread stores last is doing its **second** increment, and by then it has already stored at least 1 itself, so it loads at least 1 and stores at least 2. \"3 or 4\" assumes at most one update can be lost.",
+      "after": 2
+    },
+    {
+      "id": "concurrency-q15",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Thread A and thread B each run their one statement once, and both are joined. Which final values of `x` are possible?",
+      "code": "static int x = 1;\nstatic readonly object gate = new();\n\n// thread A runs:\nlock (gate) { x = x + 1; }\n\n// thread B runs:\nlock (gate) { x = x * 2; }",
+      "options": [
+        "3 or 4",
+        "Only 4",
+        "2, 3 or 4",
+        "Only 3"
+      ],
+      "answer": 0,
+      "explanation": "The lock makes each statement atomic, but it does not decide which thread goes first. If A runs first, x becomes 2 and then B doubles it to 4. If B runs first, x becomes 2 and then A adds one, giving 3. A lock guarantees mutual exclusion, not order. The value 2 would need both threads to read 1 before either writes (a lost update), and that is exactly the interleaving the lock rules out.",
+      "after": 3
+    },
+    {
+      "id": "concurrency-q16",
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "Threads A and B call `Get` at the same time, while `instance` is still null. Which order of events creates two `Config` objects?",
+      "code": "static Config instance;\n\nstatic Config Get() {\n    if (instance == null) {\n        instance = new Config();\n    }\n    return instance;\n}",
+      "options": [
+        "A checks, A assigns, then B checks",
+        "A checks, B checks, A assigns, B assigns",
+        "B checks, B assigns, then A checks",
+        "No order does: assigning a reference is atomic"
+      ],
+      "answer": 1,
+      "explanation": "The check and the assignment are two separate steps (check-then-act). If both threads run the null check before either has assigned, both see null and both create an object; the second assignment overwrites the first, and the two callers may end up holding different objects. When one thread checks and assigns before the other checks, the second sees a non-null field and creates nothing. The assignment being atomic does not help: the gap is between the check and the assignment. The fix is to do both inside one `lock`.",
+      "after": 3
+    },
+    {
+      "id": "concurrency-q17",
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "Many threads call `NextId`, and every caller must receive a different id. `Log` is slow and already thread-safe. What is the smallest region that must sit inside a single `lock` block?",
+      "code": "private int next = 1;\n\npublic int NextId() {\n    int id = next;      // line 1\n    next = id + 1;      // line 2\n    Log(id);            // line 3\n    return id;          // line 4\n}",
+      "options": [
+        "Line 2 only, since it is the only write",
+        "Lines 1 and 2, each in its own `lock` block",
+        "Lines 1 and 2 together",
+        "Lines 1 to 4, the whole method body"
+      ],
+      "answer": 2,
+      "explanation": "Reading `next` and writing it back are one read-modify-write, so they must be atomic as a pair: otherwise two threads can both read the same value and return the same id. Locking only the write, or locking each line separately, leaves the gap between the read and the write open. Lines 3 and 4 use only the local `id`, which no other thread can see, so they need no lock; holding the lock across the slow `Log` call would make every caller queue for no benefit.",
+      "after": 3
+    },
+    {
+      "id": "concurrency-q18",
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "A bounded queue with capacity 1 uses one lock object for `Enqueue` and `Dequeue`. Both wait in a `while` loop, and both call `Monitor.Pulse(gate)` after changing the queue. With two producers and two consumers, a test sometimes hangs with all four threads waiting. What is the cause?",
+      "options": [
+        "`Pulse` wakes one waiter, possibly the wrong kind; it re-waits and no one else wakes",
+        "The `while` loops re-check so often that the producers never get the lock",
+        "`Pulse` takes effect only when it is called after leaving the `lock` block",
+        "With capacity 1, a monitor cannot serve more than one producer at a time"
+      ],
+      "answer": 0,
+      "explanation": "Producers and consumers wait on the same object, and `Pulse` wakes just one of them. Suppose both producers are asleep because the queue is full, and a consumer takes the item: its single pulse can go to the other consumer instead of a producer. That consumer finds the queue empty and waits again, the first consumer comes back and waits too, and the producers were never woken, so nobody is left to pulse. `PulseAll` fixes it: everyone re-checks and at least one can proceed. The `while` loops are correct and necessary, `Pulse` must be called while holding the lock, and capacity 1 works with any number of threads.",
+      "after": 6
+    },
+    {
+      "id": "concurrency-q19",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `Enqueue` for a bounded blocking queue that is shared by several producers and several consumers: it must wait while the queue is full, then add the item and wake the threads that are waiting.",
+      "code": "public void Enqueue(T item) {\n    lock (gate) {\n        [[1]] (q.Count == cap) {\n            [[2]];\n        }\n        q.Enqueue(item);\n        [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "if",
+            "while",
+            "lock"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "Monitor.Wait(gate)",
+            "Monitor.Pulse(gate)",
+            "Monitor.Exit(gate)"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "Monitor.Wait(gate)",
+            "Monitor.Enter(gate)",
+            "Monitor.PulseAll(gate)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The producer waits **while** the queue is full: `Monitor.Wait` releases the lock, sleeps until pulsed and takes the lock again, and the `while` then re-checks, because another producer may have filled the slot first. With `if`, a woken producer would add to a full queue. After adding, `PulseAll` wakes the waiting consumers. `Pulse` inside the loop would never let this thread sleep, `Exit` would give up the lock for good while the code still uses the queue, and `Wait` after adding would put the producer to sleep without telling anyone an item arrived.",
+      "after": 6
+    },
+    {
+      "id": "concurrency-q20",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "This is what `lock (gate) { count++; }` expands to. Complete it.",
+      "code": "bool taken = false;\ntry {\n    Monitor.[[1]](gate, ref taken);\n    count++;\n} [[2]] {\n    if (taken) Monitor.[[3]](gate);\n}",
+      "blanks": [
+        {
+          "options": [
+            "Enter",
+            "Wait",
+            "Pulse"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "catch",
+            "finally",
+            "else"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "Pulse",
+            "Exit",
+            "Enter"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`lock` is `Monitor.Enter` before the block and `Monitor.Exit` after it, with the exit in a `finally` so that the lock is released however the block ends: normally, by `return`, or by an exception. With `catch` the lock would be released only when something throws, so the normal path would keep it forever and every other thread would block. `Wait` and `Pulse` are for waiting on a condition, and both require the lock to be held already, so they cannot be what acquires or releases it.",
+      "after": 3
+    },
+    {
+      "id": "concurrency-q21",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete `Record` so that, after any number of concurrent calls, `counts[word]` is the number of times `word` was recorded.",
+      "code": "var counts =\n    new ConcurrentDictionary<string, int>();\n\nvoid Record(string word) {\n    counts.[[1]](word, [[2]],\n        (key, old) => [[3]]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "GetOrAdd",
+            "TryAdd",
+            "AddOrUpdate"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "1",
+            "0",
+            "word.Length"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "old",
+            "old + 1",
+            "1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`AddOrUpdate(key, addValue, update)` does the whole read-modify-write as one atomic operation: it stores 1 the first time a word is seen and otherwise replaces the old count with `old + 1`, retrying by itself if another thread got in between. An `addValue` of 0 would leave every count one too low. `old` or `1` as the update would never count past the first occurrence. `GetOrAdd` never changes an existing value, and `TryAdd` takes two arguments and does nothing when the key already exists.",
+      "after": 8
+    },
+    {
+      "id": "concurrency-q22",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete a pool worker. `Shutdown` sets `closed` and pulses all waiters. Tasks that are already queued must still run after `Shutdown`, and no task may run while the lock is held.",
+      "code": "private void Run() {\n    while (true) {\n        Action task;\n        lock (gate) {\n            while (q.Count == 0 && [[1]]) {\n                Monitor.Wait(gate);\n            }\n            if ([[2]]) return;\n            task = q.Dequeue();\n        }\n        [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "closed",
+            "!closed",
+            "task == null"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "closed",
+            "!closed",
+            "q.Count == 0"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "task()",
+            "Monitor.Pulse(gate)",
+            "q.Enqueue(task)"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A worker should sleep only while there is nothing to do **and** the pool is still open, so the loop condition is `q.Count == 0 && !closed`. When the loop ends with an empty queue, the pool must be closed and drained, so the worker returns. Testing `closed` there instead would abandon tasks that are still queued, which the requirement forbids, and `!closed` would return while the pool is open and work is waiting. The task runs after the `lock` block ends: inside it, only one task could run at a time.",
+      "after": 19
+    },
+    {
+      "id": "concurrency-q23",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`LengthAsync(url)` returns a `Task<int>`. Arrange the body of an async method that downloads all `urls` at the same time and returns the total length.",
+      "lines": [
+        "var jobs = new List<Task<int>>();",
+        "foreach (string url in urls) {",
+        "    jobs.Add(LengthAsync(url));",
+        "}",
+        "int[] sizes = await Task.WhenAll(jobs);",
+        "return sizes.Sum();"
+      ],
+      "explanation": "Start every download first, collecting the tasks without awaiting them, so they are all in flight together. Only then `await Task.WhenAll(jobs)`, which completes when all of them have and returns their results as an array. Awaiting `WhenAll` before the loop would wait on an empty list and give 0. Putting the `await` inside the loop does not compile here, because `sizes` would not be visible at the `return`; and awaiting each task as it is created would run the downloads one after another.",
+      "after": 10
+    },
+    {
+      "id": "concurrency-q24",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Drain(box)` loops over `box.GetConsumingEnumerable()` and handles each item. Arrange the lines so that all 100 items are handled and the method then finishes.",
+      "lines": [
+        "var box = new BlockingCollection<int>(10);",
+        "var consumer = Task.Run(() => Drain(box));",
+        "for (int i = 0; i < 100; i++) box.Add(i);",
+        "box.CompleteAdding();",
+        "await consumer;"
+      ],
+      "explanation": "The consumer must be running before the producer loop, because the collection holds at most 10 items: with nobody taking, the eleventh `Add` would block forever. `CompleteAdding` comes after the last `Add` (adding after it throws) and tells the consumer that no more items are coming, so its `foreach` ends once the collection is empty. Awaiting the consumer before `CompleteAdding` would wait forever, since the consuming loop never ends on its own.",
+      "after": 15
+    },
+    {
+      "id": "concurrency-q25",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`Dequeue` of a bounded queue that is shared by several producers and several consumers. It must block while the queue is empty and must never call `q.Dequeue()` on an empty queue. Tap the buggy line.",
+      "code": "public T Dequeue() {\n    lock (gate) {\n        if (q.Count == 0) {\n            Monitor.Wait(gate);\n        }\n        T item = q.Dequeue();\n        Monitor.PulseAll(gate);\n        return item;\n    }\n}",
+      "bugLine": 3,
+      "fix": "        while (q.Count == 0) {",
+      "explanation": "After `Monitor.Wait` returns, the thread has the lock again, but another consumer may have taken the item in the meantime. With `if` the woken thread does not look again and calls `q.Dequeue()` on an empty queue, which throws. `while` makes it re-check and go back to waiting. The `PulseAll` after removing is correct: it wakes producers waiting for room. Returning from inside the `lock` is fine too, since the lock is released on the way out.",
+      "after": 6
+    },
+    {
+      "id": "concurrency-q26",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Record` is called from many threads and must count every call for its page. Tap the buggy line.",
+      "code": "class HitCounter {\n    ConcurrentDictionary<int, int> hits = new();\n    public void Record(int page) {\n        hits[page] = hits.GetOrAdd(page, 0) + 1;\n    }\n    public int Get(int page) {\n        return hits.TryGetValue(page, out int n)\n            ? n : 0;\n    }\n}",
+      "bugLine": 4,
+      "fix": "        hits.AddOrUpdate(page, 1, (k, v) => v + 1);",
+      "explanation": "The line makes two separate calls: `GetOrAdd` reads the count, and the indexer writes back that value plus one. Each call is atomic, but two threads can both read 5 and both write 6, losing a hit. This is check-then-act on a concurrent collection. `AddOrUpdate` performs the read, the increment and the write as one atomic operation. `Get` is fine: a single `TryGetValue` call is safe by itself.",
+      "after": 8
+    },
+    {
+      "id": "concurrency-q27",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`Add` is called from many threads, and every other method of the class takes `lock (gate)`. `Add` must never run at the same time as another call that touches `qty`. Tap the buggy line.",
+      "code": "class Inventory {\n    private readonly object gate = new();\n    private readonly Dictionary<string, int> qty\n        = new();\n    public void Add(string sku, int n) {\n        lock (sku) {\n            int have = qty.GetValueOrDefault(sku);\n            qty[sku] = have + n;\n        }\n    }\n}",
+      "bugLine": 6,
+      "fix": "        lock (gate) {",
+      "explanation": "A lock excludes only threads that lock the **same object**. Locking on the `sku` string means calls for different products hold different locks and write to the plain `Dictionary` at the same time, which can corrupt it; and none of them is excluded from the other methods, which use `gate`. Strings are also a poor lock in general: two equal strings may or may not be the same object. All access to `qty` must take the one private `gate`.",
+      "after": 8
+    },
+    {
+      "id": "concurrency-q28",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`Transfer` may be called from many threads with any pair of different accounts, and it must never deadlock. `Id` is unique and never changes. Tap the buggy line.",
+      "code": "void Transfer(Account from, Account to, int amt) {\n    bool swap = from.Balance > to.Balance;\n    var first = swap ? to : from;\n    var second = swap ? from : to;\n    lock (first.Gate) {\n        lock (second.Gate) {\n            from.Balance -= amt;\n            to.Balance += amt;\n        }\n    }\n}",
+      "bugLine": 2,
+      "fix": "    bool swap = from.Id > to.Id;",
+      "explanation": "Lock ordering prevents deadlock only if every thread derives the **same** order for the same two accounts. Balances change, and here they are even read without a lock, so two threads can disagree about which account comes first. With equal balances `Transfer(x, y)` locks x first and `Transfer(y, x)` locks y first, which is the classic deadlock. Ordering by the immutable `Id` gives one fixed global order. The nested locks and the two updates are correct.",
+      "after": 5
+    },
+    {
+      "id": "concurrency-q29",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`count` is an `int` field and `gate` is a `private readonly object` field. Which body makes `Inc()` correct when many threads call it?",
+      "optionsAreCode": true,
+      "options": [
+        "lock (new object()) {\n    count++;\n}",
+        "Monitor.Enter(gate);\ncount++;",
+        "lock (gate) {\n    count++;\n}",
+        "int c = count;\nInterlocked.Increment(ref c);\ncount = c;"
+      ],
+      "answer": 2,
+      "explanation": "Locking on the shared `gate` makes load, add, store one critical section. `lock (new object())` creates a different lock on every call, so no thread ever waits for another. `Monitor.Enter` without `Monitor.Exit` never releases the lock: the first thread to arrive keeps it, and every other thread blocks forever. Incrementing a local copy atomically is pointless, because the read of `count` and the write back are still two unprotected steps; the correct atomic form is `Interlocked.Increment(ref count)`.",
+      "after": 4
+    },
+    {
+      "id": "concurrency-q30",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`map` is a `ConcurrentDictionary<int, Session>`. Many threads call `For(id)`, and all callers with the same id must receive the same `Session` object. Which body is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "return map.GetOrAdd(id,\n    k => new Session(k));",
+        "if (!map.ContainsKey(id)) {\n    map[id] = new Session(id);\n}\nreturn map[id];",
+        "var s = new Session(id);\nmap.TryAdd(id, s);\nreturn s;",
+        "if (map.TryGetValue(id, out var s)) {\n    return s;\n}\ns = new Session(id);\nmap[id] = s;\nreturn s;"
+      ],
+      "answer": 0,
+      "explanation": "`GetOrAdd` returns whatever value ends up stored for the key, so every caller gets the same object, even if two threads raced and the factory (the function passed to `GetOrAdd`) ran twice (the loser's object is discarded). The `ContainsKey` and `TryGetValue` versions are check-then-act: two threads can both miss, both store, and each return its own object or see the other's overwrite. The `TryAdd` version adds safely but returns its own new object even when `TryAdd` reported that another thread's object was already there.",
+      "after": 8
+    },
+    {
+      "id": "concurrency-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these situations is a race condition?",
+      "options": [
+        "Two threads each hold a lock the other needs, and both wait for ever",
+        "A method awaits a network reply, and its thread does other work meanwhile",
+        "Two threads add to one shared list, and on rare runs an item is missing",
+        "One thread reads past the end of an array that no other thread uses"
+      ],
+      "answer": 2,
+      "explanation": "A race condition is a wrong result that depends on how the steps of two threads happen to interleave on shared data, which is why it shows up only on some runs. Two threads stuck waiting for each other's locks is a deadlock: nothing is computed wrongly, the program just stops. Awaiting a reply is `async` doing its job, and a bug in data that only one thread touches fails the same way on every run."
+    },
+    {
+      "id": "concurrency-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Programs P and Q run as two separate processes on one machine. A thread in P has a bug and overwrites some objects on the heap. Which threads can now see the damaged objects?",
+      "options": [
+        "Only that one thread, because each thread has a private heap",
+        "Every thread of P, and Q too if it runs the same program",
+        "Every thread of P and Q, because both use the machine's RAM",
+        "Every thread of P, but no thread of Q"
+      ],
+      "answer": 3,
+      "explanation": "All threads of a process share its heap, so an object damaged by one thread is damaged for every thread of P. What each thread has to itself is a stack with its local variables, not a heap. Q is a different process with its own private memory, and the operating system keeps processes isolated even when they run the same program on the same machine."
+    },
+    {
+      "id": "concurrency-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The main thread runs this code. `Start` returns at once, without waiting for the new thread to do anything. What can the program print?",
+      "code": "var t = new Thread(() => {\n    Console.Write(\"A\");\n});\nt.Start();\nConsole.Write(\"B\");\nt.Join();\nConsole.Write(\"C\");",
+      "options": [
+        "Only `ABC`",
+        "Only `BAC`",
+        "`ABC` or `BAC`",
+        "`ABC`, `BAC` or `BCA`"
+      ],
+      "answer": 2,
+      "explanation": "After `Start` the new thread and the main thread run at the same time, and the scheduler decides which of them reaches its `Write` first, so A and B can come in either order. `Join` makes the main thread wait until the other thread has finished, so C is always printed after A. That rules out `BCA`, and nothing in the code forces A before B or B before A."
+    },
+    {
+      "id": "concurrency-c04",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`slots` was created with `new SemaphoreSlim(2)`. Five threads call `Download` at the same moment, and every `Fetch` takes a minute. Ten seconds later, where are the five threads?",
+      "code": "void Download(string url) {\n    slots.Wait();\n    try {\n        Fetch(url);\n    } finally {\n        slots.Release();\n    }\n}",
+      "options": [
+        "1 is in `Fetch`; 4 are blocked in `Wait`",
+        "2 are in `Fetch`; 3 are blocked in `Wait`",
+        "2 are in `Fetch`; 3 have returned without fetching",
+        "All 5 are in `Fetch`"
+      ],
+      "answer": 1,
+      "explanation": "A semaphore created with 2 permits lets two callers through `Wait`. The count is then zero, so the other three block there until a `Release` hands a permit back. One thread at a time is what a mutex or a `lock` gives, not a semaphore with two permits. `Wait` never skips the work: a blocked caller simply carries on later, once a permit is free."
+    },
+    {
+      "id": "concurrency-c05",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An LRU cache is split into two stripes, each with its own lock and room for 2 entries. Stripe A holds keys 1 and 3; stripe B holds keys 2 and 4. In order of last use, oldest first, the keys are 1, 2, 3, 4. A new key arrives and its hash code picks stripe B. Which key is evicted?",
+      "options": [
+        "Key 1, the least recently used key in the whole cache",
+        "Key 2, the least recently used key in stripe B",
+        "Key 4, the most recently used key in stripe B",
+        "No key, because the two stripes share their capacity"
+      ],
+      "answer": 1,
+      "explanation": "Each stripe is an independent cache with its own lock, its own capacity and its own order of use. Stripe B is full, so it evicts its own oldest entry, key 2, and never looks at stripe A. Key 1 is the oldest entry overall and survives: that is the price of striping, in exchange for threads on different stripes no longer waiting for each other."
+    },
+    {
+      "id": "concurrency-c06",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Two threads each need the same two resources. Each takes one, sees that the other is taken, gives its own back, pauses for the same length of time and tries again, over and over. Both threads stay busy and neither ever finishes. What is this?",
+      "options": [
+        "Deadlock",
+        "Livelock",
+        "Starvation",
+        "Contention"
+      ],
+      "answer": 1,
+      "explanation": "The threads are running, not blocked, yet they keep reacting to each other and make no progress: that is a livelock. In a deadlock the threads would be blocked, each holding one resource and waiting for ever, and no CPU would be used. Starvation means other threads get through while one is always passed over, and contention is ordinary queueing for a lock, which slows work down but does not stop it."
+    },
+    {
+      "id": "concurrency-c07",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A server runs each request on a pool thread, and each request blocks in `.Result` on a slow task. Under load every pool thread is blocked at the same time, the queue of work items keeps growing, and the CPU is almost idle. What is this called?",
+      "options": [
+        "Livelock",
+        "A race condition",
+        "Contention for a lock",
+        "Thread-pool starvation"
+      ],
+      "answer": 3,
+      "explanation": "The pool has a limited set of worker threads and all of them are stuck in `.Result`, so the queued work has no thread to run on: thread-pool starvation. It is not a livelock, because the threads are blocked, not busy. No lock is being queued for, so it is not contention, and no result is being computed wrongly, so it is not a race."
+    },
+    {
+      "id": "concurrency-c08",
+      "after": 12,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Asked to make an inventory class thread-safe, a candidate says: \"The dictionary of stock counts is shared by all threads. I guard it with one private lock that every method takes, for reads and for writes. Nothing waits or calls out while holding it, and there is only one lock, so it cannot deadlock.\" Which part of the four-part answer is missing?",
+      "options": [
+        "The shared data",
+        "The invariant",
+        "The lock",
+        "What can block"
+      ],
+      "answer": 1,
+      "explanation": "The answer names the shared data (the dictionary), the single lock and who takes it, and what can block or deadlock. It never says what must always be true about that data, for example \"no count is ever negative\". That statement is the invariant, and it is what tells you which steps have to sit together inside one locked block."
+    },
+    {
+      "id": "concurrency-c09",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A `BoundedQueue<int>` built from the template has `cap` = 1. Producer P calls `Enqueue(7)`, which returns, and then calls `Enqueue(8)`. While P is inside that second call, consumer C calls `Dequeue()` once. Nothing else uses the queue. When everything has settled, what did C receive and where is 8?",
+      "options": [
+        "C received 7, and 8 was dropped because the queue was full",
+        "C received 8, and 7 is still in the queue",
+        "C received 7, and P is still asleep inside `Enqueue(8)`",
+        "C received 7, and 8 is in the queue"
+      ],
+      "answer": 3,
+      "explanation": "`Enqueue(8)` finds `q.Count == cap`, so P waits inside `Monitor.Wait`, which releases the lock; nothing is dropped and nothing throws. C can then take the lock, remove the oldest item, 7, and call `PulseAll`. That wakes P, which gets the lock back, re-checks its `while`, finds room and adds 8. P does not sleep for ever, because every change to the queue is followed by a pulse."
+    },
+    {
+      "id": "concurrency-c10",
+      "after": 14,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "In the template's `Dequeue`, `Monitor.PulseAll(gate)` runs before `return item`, while the thread still holds the lock. A producer was asleep in `Monitor.Wait`. When can that producer carry on?",
+      "options": [
+        "At once: `PulseAll` passes the lock straight to the woken thread",
+        "Never: a pulse that is sent while the lock is still held is lost",
+        "After the consumer leaves the `lock` block and the producer retakes the lock",
+        "At once: a woken thread needs the lock only for its next `Wait`"
+      ],
+      "answer": 2,
+      "explanation": "`Monitor.Wait` returns only once the woken thread holds the lock again, and the consumer keeps the lock until it leaves the `lock` block, which the `return` does. So the pulse only makes the producer ready to run; it continues afterwards, and then re-checks its `while`. Pulsing while holding the lock loses nothing. It is the only place a pulse is allowed."
+    },
+    {
+      "id": "concurrency-c11",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`CountEvens` from the worked problem is called with three parts: `[2, 3, 4]`, `[5, 7]` and `[6, 8]`. What does `counts` hold after the `await`, and what is returned?",
+      "code": "async Task<int> CountEvens(int[][] parts) {\n    var jobs = new List<Task<int>>();\n    foreach (int[] part in parts) {\n        jobs.Add(Task.Run(\n            () => part.Count(x => x % 2 == 0)));\n    }\n    int[] counts = await Task.WhenAll(jobs);\n    return counts.Sum();\n}",
+      "options": [
+        "`[4]`, and 4 is returned",
+        "`[2, 2]`, and 4 is returned",
+        "`[2, 0, 2]`, and 4 is returned",
+        "`[3, 2, 2]`, and 7 is returned"
+      ],
+      "answer": 2,
+      "explanation": "Each task counts the even numbers of its own part and returns that as its own result: 2, 0 and 2. `Task.WhenAll` hands the results back as an array, one per task and in the order of the tasks, and they are added on one thread afterwards. There is no single shared total that the tasks write to, which is why this version needs no lock; a part with no even numbers still yields a result, 0."
+    },
+    {
+      "id": "concurrency-c12",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The worked problem's fixed `Transfer` is used with account `a` (Id 7) and account `b` (Id 3). Thread 1 calls `Transfer(a, b, 10)` while thread 2 calls `Transfer(b, a, 5)`. Which lock does each thread ask for first?",
+      "options": [
+        "Both threads ask for `a.Gate` first",
+        "Both threads ask for `b.Gate` first",
+        "Thread 1 asks for `a.Gate`, thread 2 for `b.Gate`",
+        "Thread 1 asks for `b.Gate`, thread 2 for `a.Gate`"
+      ],
+      "answer": 1,
+      "explanation": "`first` is whichever account has the lower `Id`, whatever the direction of the transfer, and in both calls that is `b` (Id 3). One thread gets `b.Gate` and the other waits for it while holding nothing, so no cycle can form. Each thread starting with its own `from` account is the original code, where thread 1 holds `a`, thread 2 holds `b`, and each waits for the other for ever."
+    },
+    {
+      "id": "concurrency-c13",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Key 5 is not in a `LockedCache`. Two threads call `GetOrAdd(5, make)` at the same moment. How many times does `make` run?",
+      "options": [
+        "Once: the second thread waits for the lock, then finds the value",
+        "Twice: both threads miss, and the second `Put` replaces the first",
+        "Twice, but only the first result is stored and given to both",
+        "Never: `TryGet` supplies a default value for a missing key"
+      ],
+      "answer": 0,
+      "explanation": "The miss, the call to `make` and the `Put` all sit inside one `lock (gate)` block, so the second thread cannot even look until the first has stored the value, and its `TryGet` then hits. Two misses and two inserts is what you get when `TryGet` and `Put` are two separately locked calls: check-then-act. Running the function twice and keeping one result is how `ConcurrentDictionary.GetOrAdd` behaves, not this wrapper."
+    },
+    {
+      "id": "concurrency-c14",
+      "after": 19,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "In the worker pool's `Run`, suppose `task();` were moved inside the `lock (gate)` block, right after `q.Dequeue()`. With 4 workers and 4 long tasks queued, what happens?",
+      "options": [
+        "All 4 still run in parallel: the lock only guards the queue",
+        "Nothing runs: the workers deadlock on `gate` straight away",
+        "The tasks run one at a time, and `Submit` has to wait as well",
+        "Each task runs twice: once inside the lock and once after it"
+      ],
+      "answer": 2,
+      "explanation": "A worker that runs its task inside the block holds `gate` for the whole task, so the other three workers cannot get in to take theirs, and `Submit` and `Shutdown`, which need the same lock, wait too. The pool still makes progress, so this is not a deadlock; it is just no faster than one thread. That is why the lock covers only the hand-off and the task runs after the block ends."
+    }
+  ]
+}

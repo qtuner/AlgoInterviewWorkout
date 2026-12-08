@@ -1,0 +1,656 @@
+{
+  "id": "interview-craft",
+  "title": "Running a Coding Round",
+  "tagline": "The repeatable script that turns knowing the algorithm into a strong interview signal.",
+  "lesson": {
+    "headings": {
+      "when": "What the interviewer is scoring",
+      "notWhen": "Tempting shortcuts",
+      "template": "The script",
+      "complexity": "Time budget",
+      "timeLabel": "Round",
+      "spaceLabel": "Coding share",
+      "csharp": "C# habits"
+    },
+    "idea": "A coding round is not graded only on whether the final code is right. It is graded on **signal**, the evidence the interviewer can observe: can you turn a vague problem into a precise one, choose an approach on purpose, write code you understand, and prove it works. A correct solution written in silence gives the interviewer almost nothing to write down.\n\nThe fix is a fixed script you run every time, so that under pressure you are executing a habit rather than improvising: clarify, work an example, state the approach and its cost, code while narrating intent, then verify by tracing. Practise both tracing by hand and compiling and running tests. Some companies use a coding tool that can run code and some use a plain editor or a whiteboard; confirm the setup for your round.\n\nIf you are rusty at writing code by hand, the script matters even more. It buys thinking time, catches the slips that an IDE or an assistant used to catch for you, and shows the interviewer how you work when the tooling is taken away.",
+    "deepDive": [
+      {
+        "title": "What a coding round is",
+        "blocks": [
+          {
+            "text": "One interviewer, one problem (sometimes a second, or a harder follow-up), usually 45 to 60 minutes, in a shared editor or on a whiteboard. Often the editor cannot compile or run anything. The details vary by company and team, so ask your recruiter how long the round is and whether code gets run. This page assumes 45 minutes and no compiler.\n\nAfterwards the interviewer writes up the round, and they can only report what they saw and heard. So treat the round as producing evidence, of several kinds:"
+          },
+          {
+            "figure": "evidence that you      comes from\nunderstand the ask     clarify, examples\nchoose on purpose      approach\nwrite working code     code\ncheck your own work    verify\nknow what it costs     wrap up\nare easy to work with  every minute"
+          },
+          {
+            "text": "Working code is one row of six. Finishing it in silence leaves the other rows empty, which is why the script spends time on things that are not typing."
+          }
+        ]
+      },
+      {
+        "title": "The 45 minutes on a clock",
+        "blocks": [
+          {
+            "figure": "min    phase     you produce\n0-4    hello     nothing yet\n4-7    clarify   inputs, outputs, limits\n7-9    examples  2 or 3 written cases\n9-14   approach  brute force, plan, cost\n14-32  code      the method\n32-37  verify    a trace, edge cases\n37-40  wrap up   complexity, trade-off\n40-45  your turn your questions"
+          },
+          {
+            "text": "The numbers are a budget, not a rule. Two checkpoints matter. By about minute 14 you have said an approach and heard a yes. By about minute 25 you are well into code you believe in. If at 25 you still have no approach you can finish, switch to the brute force and say so (part 9).\n\nUse the first minutes to ask one practical thing: \"Can I run code here, or should I test by hand?\"\n\nAfter the hello, ten more minutes pass before the first line of code (minute 4 to minute 14), and it feels slow. It is cheap: a misunderstanding found at minute 6 costs a sentence, and at minute 30 it costs the round.\n\nThe next parts run the script on one small problem. The interviewer says: \"Given a string, find the first character that does not repeat.\""
+          }
+        ]
+      },
+      {
+        "title": "Clarify: turn the prompt into a spec",
+        "blocks": [
+          {
+            "text": "First say it back in your own words: \"So I return the first character that occurs exactly once in the whole string?\" Then ask only questions whose answer would change the code:"
+          },
+          {
+            "bullets": [
+              "\"Do you want the character or its index?\" The index. That fixes the return type.",
+              "\"What if every character repeats, or the string is empty?\" Return -1.",
+              "\"Is `A` the same as `a`?\" No, compare exactly.",
+              "\"Which characters can appear, and how long can it get?\" Any, up to 100,000. That rules out an O(n^2) solution, one whose work grows with the square of the length (the notation is taught in {{big-o}}), and a 26-slot array."
+            ]
+          },
+          {
+            "text": "Finish by writing the signature, `int FirstUnique(string s)`, and reading it out. Three to five questions is enough. If the answer is \"your call\", choose, say what you chose, and note it in a comment."
+          }
+        ]
+      },
+      {
+        "title": "Examples: your future test cases",
+        "blocks": [
+          {
+            "text": "Write two or three cases into the editor as comments and confirm the expected results with the interviewer:"
+          },
+          {
+            "code": "// \"swiss\" -> 1   's' repeats, 'w' is first\n// \"aabb\"  -> -1  everything repeats\n// \"\"      -> -1  empty"
+          },
+          {
+            "text": "Pick them on purpose: a normal case where the answer is not at position 0, one for each special return value, one empty or tiny. Keep them short, because you will run the code on them by hand later. \"swiss\" is seven steps. A realistic string would be fifty."
+          }
+        ]
+      },
+      {
+        "title": "Brute force first, then the plan",
+        "blocks": [
+          {
+            "text": "Say the obvious solution and its cost in a sentence, even when you already see a better one: \"The direct way is, for each character, to scan the whole string and count it. That is O(n^2), about 10^10 steps at 100,000 characters.\"\n\nThen say where the waste is and how you remove it: \"The waste is recounting. I will count every character once into a dictionary, then walk the string again and return the first index whose count is 1. Two passes, O(n) time, one dictionary entry per distinct character. Shall I go ahead?\"\n\nWait for the answer: this is the cheapest moment to be redirected. The brute force did three jobs. It showed you understand the problem, it gave the number you are improving on, and it is your fallback if the better idea fails."
+          }
+        ]
+      },
+      {
+        "title": "Code while saying why",
+        "blocks": [
+          {
+            "code": "int FirstUnique(string s) {\n    var count = new Dictionary<char, int>();\n    foreach (char c in s) {\n        count.TryGetValue(c, out int n);\n        count[c] = n + 1;\n    }\n    for (int i = 0; i < s.Length; i++) {\n        if (count[s[i]] == 1) return i;\n    }\n    return -1;\n}"
+          },
+          {
+            "text": "Say one sentence of intent per block, before or while you type it:"
+          },
+          {
+            "bullets": [
+              "\"First pass counts. `TryGetValue` leaves `n` at 0 for a new character, so one line covers new and repeated.\"",
+              "\"The second pass walks the string, not the dictionary, because I need the first position in the original order.\"",
+              "\"If no count is 1 the loop ends and I return -1. That covers the empty string too.\""
+            ]
+          },
+          {
+            "text": "Do not read tokens aloud. If an API name escapes you, say what you need (\"a lookup that gives 0 for a missing key\"), write your best guess and keep going."
+          }
+        ]
+      },
+      {
+        "title": "Verify: trace it like a machine",
+        "blocks": [
+          {
+            "text": "\"I think that works\" is not a test. Run the first example by hand and write down each value as it changes:"
+          },
+          {
+            "figure": "s = \"swiss\"\n\npass 1  c  count after\n        s  s:1\n        w  s:1 w:1\n        i  s:1 w:1 i:1\n        s  s:2 w:1 i:1\n        s  s:3 w:1 i:1\n\npass 2  i  s[i]  count  result\n        0  s     3      go on\n        1  w     1      return 1"
+          },
+          {
+            "text": "Expected 1, got 1. Then the edge cases, faster. \"aabb\" gives counts a:2 b:2, no index passes the test, return -1. The empty string runs neither loop and returns -1.\n\nThe method: one column per variable, one row each time something changes, and every value read off the row above, never from memory. Read what is on the screen, not what you meant to write. Most bugs found here sit on a boundary: a loop that stops one early, a wrong start value, a missing return."
+          }
+        ]
+      },
+      {
+        "title": "Finish: say the cost",
+        "blocks": [
+          {
+            "text": "Use the same four-part sentence every time: what `n` is, the time and its reason, the space and its reason, one trade-off.\n\n\"Time is O(n), where n is the length of the string: two passes with constant work per character. Extra space is O(k) for the dictionary, where k is the number of distinct characters, at most n. If the input were only lowercase letters I would use an `int[26]` and the space would be O(1).\"\n\nCost the code on the screen, not the pattern you had in mind: if you sorted, the sort is in the answer.\n\n\"Can you do better?\" does not always mean yes. Name what dominates and whether anything could remove it: \"Every character has to be read at least once, so O(n) time is the floor. I could only save space.\"\n\nAlso expect a follow-up that changes one constraint, such as \"what if `A` and `a` should count as the same letter?\". Treat it as a small new round: restate it, say the change and its cost (\"lower-case each character before counting and before the lookup, still O(n)\"), and code only if asked."
+          }
+        ]
+      },
+      {
+        "title": "When you are stuck",
+        "blocks": [
+          {
+            "text": "Silence is the one wrong move, because nothing can be credited or hinted from it. Work through these out loud, in order:"
+          },
+          {
+            "bullets": [
+              "Say exactly where you are stuck: \"The brute force is O(n^2) because of the inner scan. I want a way not to rescan.\"",
+              "Solve your example by hand and watch yourself. Your own shortcut (\"I remember seeing that letter\") usually names the data structure.",
+              "Ask the standard questions. Would sorting help? A dictionary or a set? Two pointers, meaning two indices that walk the array together ({{two-pointers-opposite}})? A simpler version of the problem?",
+              "If a hint comes, repeat it in your own words and follow it. Do not argue with it.",
+              "Still nothing after a few minutes: \"I will get the brute force working first, then improve it.\" Finished simple code beats half of a clever idea."
+            ]
+          },
+          {
+            "text": "Running short of time is the same problem. With five minutes left and the code unfinished, stop and say what works, what is missing and how you would finish it. That is worth more than typing in silence until the end."
+          }
+        ]
+      },
+      {
+        "title": "When a bug turns up",
+        "blocks": [
+          {
+            "text": "Suppose the trace returns `'w'` where your example says 1: the second loop was written `foreach (char c in s)` with `return c`. C# converts a `char` to an `int` silently, so even a compiler would not have complained.\n\nSay it, do not hide it: \"This returns the character, and I promised the index. I will make it an index loop.\" Fix the smallest thing that is wrong, then re-trace only the lines you changed. Do not start again from scratch.\n\nA bug you find and fix yourself counts for you: it shows that your checking works. If the interviewer points at a line or offers an input, do not defend the code. Trace their input the same way and let the trace decide.\n\nIf the flaw is in the approach, not in a line, stop typing. Say what breaks and why, propose the replacement and its cost, get a yes, then adapt what you have."
+          }
+        ]
+      },
+      {
+        "title": "What senior candidates report",
+        "blocks": [
+          {
+            "text": "This section is second-hand: it summarises anonymous candidate write-ups of Microsoft senior loops (levels 63 and 64) posted on LeetCode Discuss and Glassdoor between 2024 and 2026. Loops differ by team and country, and nothing here is official. Use it to decide what to practise, and ask your recruiter what your own loop contains."
+          },
+          {
+            "figure": "round               what was reported\ncoding (1 or 2)     one medium problem,\n                    then follow-ups\nlow-level design    classes and working\n                    code for a small system\nsystem design       a service at scale\nhiring manager      past projects,\n                    behavioural questions"
+          },
+          {
+            "text": "**Coding.** Reported problems are mostly medium: an LRU cache, a store of limited size that throws out the entry unused for longest ({{caches}}; several reports, some adding \"give entries a time to live\" and \"now make it thread-safe\"), ordering packages by their dependencies ({{topological-sort}}), a prefix search that returns the three smallest matches ({{trie}}), rotting oranges on a grid (rot spreads to neighbouring cells each minute; how long until no orange is fresh? Worked in {{bfs-matrix}}), the best root-to-leaf path in a tree ({{dfs-tree}}).\n\nInterviewers asked for \"brute force, then better, then optimal\", then changed a constraint: what if duplicates are allowed, what if values can be negative.\n\n**Low-level design.** Reported prompts: a car park, a Snake and Ladder game (the interviewer ran the code), a message queue, a job scheduler. One candidate wrote that \"the focus was on multithreading and design patterns\".\n\n**Direct questions.** Explain each SOLID principle (five rules for arranging classes). The difference between a thread and a process. Write a producer and a consumer (two threads that share a queue). Implement a min-heap, the structure behind a priority queue ({{heap}}), without the library. Review a short piece of code and say what is wrong with it.\n\nTwo things follow for this app. The follow-up matters as much as the first answer, so practise saying what would change if a constraint moved. And the vocabulary is fair game: the lessons {{caches}}, {{linked-list}}, {{oop-solid}}, {{design-patterns}}, {{concurrency}} and {{ood-round}} exist because of these reports."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Problem solving: do you restate the problem, ask about constraints, and pick a pattern for a stated reason",
+      "Coding: is the code organised, are names meaningful, do you handle boundaries deliberately",
+      "Verification: do you test your own code with a concrete trace and find your own bugs",
+      "Communication: can they follow your thinking, and do you take a hint and run with it",
+      "Complexity: do you state time and space unprompted, and name what dominates"
+    ],
+    "notWhen": [
+      "Coding the moment you recognise the problem: you skip the clarifying questions that would have exposed the twist, so spend two minutes confirming inputs, outputs and edge cases first",
+      "Going silent to concentrate: the interviewer cannot give credit or a hint for thoughts they cannot hear, so narrate decisions even when stuck",
+      "Announcing you are done as soon as the last line is typed: trace a small input first, because an untested solution reads as an unfinished one",
+      "Defending your approach when a hint arrives: a hint is the interviewer steering you toward the solution they want to see, so explore it out loud"
+    ],
+    "template": "// 1. Clarify (2-3 min)\n//    Restate the problem in your own words.\n//    Ask: size of input? duplicates? negatives?\n//    empty input? sorted? what to return if none?\n// 2. Example (2 min)\n//    Work a normal case and an edge case by hand.\n// 3. Approach (about 5 min)\n//    Brute force and its cost, in one sentence.\n//    Name the pattern, why it fits, its cost.\n//    Get a nod before you write code.\n// 4. Code (15-20 min)\n//    Narrate intent, not syntax.\n//    Name helpers first; fill them in after.\n// 5. Verify (about 5 min)\n//    Trace the code on your example line by line.\n//    Then the edge cases. Fix bugs out loud.\n// 6. Wrap up\n//    Final time and space. Offer one trade-off.",
+    "templateNotes": [
+      "Steps 1 to 3 take about ten minutes and feel slow. They are where the round is usually won, because they stop you from solving the wrong problem.",
+      "The brute force is a sentence, not code, unless you cannot find anything better. It anchors the complexity you are about to improve on.",
+      "Getting a nod before coding is a checkpoint: if the interviewer wanted a different approach, this is the cheap moment to find out.",
+      "Verify means running the code as written, not as intended. Track each variable's value on paper or in comments.",
+      "\"Name helpers first\" means: when a sub-task is fiddly (is this character a vowel, do these two counts match), call a method such as `IsVowel(c)` that does not exist yet, finish the main loop, then write the helper. The main logic reaches the screen early, and the interviewer may tell you to skip the helper."
+    ],
+    "walkthrough": "Prompt: given an array of integers and a target, return indices of two numbers that add up to the target.\n\nClarify: is the array sorted? Can values repeat? Is there always exactly one answer, and what should I return if there is none? May I use the same element twice? Suppose the answers are: not sorted, values can repeat, exactly one answer exists, and an element cannot be reused.\n\nExample: `[2, 7, 11, 15]`, target 9 gives `[0, 1]`. Edge: `[3, 3]`, target 6 gives `[0, 1]`, so duplicates matter.\n\nApproach: brute force checks every pair, O(n^2). Because I need indices and the array is unsorted, I will make one pass with a `Dictionary<int, int>` from value to index, looking up `target - x` before inserting `x`. O(n) time, O(n) space. Sound good?\n\nCode it, saying things like: I check for the complement before adding the current value so an element cannot pair with itself.\n\nVerify: trace `[3, 3]`: at index 0 the map is empty, add 3. At index 1 the complement 3 is in the map at index 0, return `[0, 1]`. Then say: O(n) time, O(n) space; if the array were sorted I could use two pointers (one index at each end, moving inwards, see {{two-pointers-opposite}}) for O(1) space.",
+    "time": "45 min",
+    "space": "about 40%",
+    "complexityWhy": "A typical round is 45 minutes with a few minutes of introductions and a few for your questions at the end, leaving roughly 35 for the problem. About ten of those go before the first line of code and about eight after the last one, so the typing is only around 40% of the round. Spending ten minutes before writing code is normal for strong candidates.\n\nIf you are 25 minutes into the round and still have no approach you are confident you can finish, switch to the simplest one that works and say that you are doing so.",
+    "pitfalls": [
+      "Solving a harder or different problem than the one asked because you never restated it",
+      "Stating complexity for the template instead of your actual code, for example forgetting that the sort dominates or that a substring copy is O(k)",
+      "Tracing what you meant to write rather than what is on the screen",
+      "Hiding a bug you noticed instead of calling it out and fixing it",
+      "Running out of time with nothing that works because you refused to fall back to a simpler approach"
+    ],
+    "csharpTips": [
+      "Say the collection you are reaching for and why: `Dictionary<int, int>` for counts, `HashSet<int>` for seen values, `PriorityQueue<T, int>` for the k best.",
+      "Without a compiler, small API slips are usually forgiven if you flag them: say that you believe it is `TryGetValue` with an `out` parameter and move on.",
+      "Write the method signature first with real types, for example `public int[] TwoSum(int[] nums, int target)`. It forces you to settle inputs and outputs before the body."
+    ]
+  },
+  "problems": [],
+  "questions": [
+    {
+      "id": "interview-craft-q01",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The interviewer says: find two numbers in an array that add up to a target. You recognise it instantly. What do you do first?",
+      "options": [
+        "Start writing the dictionary-based solution to save time",
+        "Ask whether the array is sorted, whether values repeat, and what to return",
+        "State that the solution is O(n) time and O(n) space",
+        "Write a list of test cases at the top of the editor"
+      ],
+      "answer": 1,
+      "explanation": "Clarifying comes first because the answers change the solution: a sorted array invites two pointers ({{two-pointers-opposite}}) with O(1) space, and returning indices rather than values rules sorting out. Coding or quoting complexity straight away commits you to assumptions the interviewer may not share. Test cases are useful, but only once you know what the function is supposed to do.",
+      "after": 3
+    },
+    {
+      "id": "interview-craft-q02",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "You know the optimal approach the moment you finish reading the problem. What is the strongest way to proceed?",
+      "options": [
+        "Code it immediately and silently, since speed is the best signal",
+        "Act as if you are discovering it step by step so it looks like problem solving",
+        "Implement the brute force first, then rewrite it into the optimal version",
+        "Name the brute force and its cost in a sentence, then the optimal approach, why it fits and its complexity, and confirm before coding"
+      ],
+      "answer": 3,
+      "explanation": "One sentence on the brute force shows you understand what is being improved, and stating the approach with its cost before coding gives the interviewer a chance to redirect you cheaply. Silent speed produces correct code with no evidence of reasoning. Pretending to struggle wastes time and is usually obvious. Coding the brute force in full burns the minutes you need for verification.",
+      "after": 5
+    },
+    {
+      "id": "interview-craft-q03",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Two minutes in, you have no idea how to beat the brute force and the room has gone quiet. What should you do?",
+      "options": [
+        "Stay quiet until you have the full solution, so you do not say anything wrong",
+        "Say what you have tried, where the cost comes from, and work a small example out loud",
+        "Ask the interviewer which algorithm they are looking for",
+        "Start coding the brute force without comment"
+      ],
+      "answer": 1,
+      "explanation": "Interviewers can only credit or steer thinking they can hear. Naming the bottleneck (for example the repeated inner scan) is often what triggers the insight, and it invites a targeted hint. Silence looks identical to being lost. Asking for the algorithm outright gives up the problem-solving signal, and silently coding the brute force hides that it is a deliberate fallback.",
+      "after": 9
+    },
+    {
+      "id": "interview-craft-q04",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The shared editor cannot compile or run code. How do you show that your solution works?",
+      "options": [
+        "Explain that it is a standard algorithm, so it is known to be correct",
+        "Add comments describing what each block is meant to do",
+        "Trace a small concrete input through the code line by line, tracking each variable",
+        "Ask the interviewer to paste it into their own IDE"
+      ],
+      "answer": 2,
+      "explanation": "A hand trace is the test run: it executes the code as written and exposes off-by-one errors and wrong updates. Saying the algorithm is standard proves nothing about your implementation of it. Comments describe intent, which is exactly what a bug diverges from. Verification is the candidate's job, and handing it to the interviewer signals that you ship untested code.",
+      "after": 7
+    },
+    {
+      "id": "interview-craft-q05",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "You type the last line with eight minutes left. What is the best use of the next few minutes?",
+      "options": [
+        "Say you are done and wait for the next question",
+        "Rename variables and tidy the formatting",
+        "Trace a small example and then an edge case through the code before calling it done",
+        "Rewrite the solution in a more compact style"
+      ],
+      "answer": 2,
+      "explanation": "Untraced code is unverified code, and interviewers commonly expect you to test your own work without being asked. A trace on a normal case plus an edge case such as empty input usually finds the one bug that would otherwise sink the round. Cosmetic clean-up and compact rewrites add risk without adding evidence, and announcing done before testing reads as careless.",
+      "after": 7
+    },
+    {
+      "id": "interview-craft-q06",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "While tracing, you notice your loop reads one element past the end of the array. The interviewer has not reacted. What do you do?",
+      "options": [
+        "Quietly correct the bound and keep talking about something else",
+        "Say that you found an off-by-one, fix the bound, and re-trace the affected iteration",
+        "Leave it, since they did not notice, and mention it only if asked",
+        "Start the function again from scratch to be safe"
+      ],
+      "answer": 1,
+      "explanation": "Finding and fixing your own bug out loud is one of the strongest signals in a round: it shows your verification works. A quiet fix forfeits that credit and can look like you got lucky. Leaving a known bug is the worst outcome if it is spotted later. A full rewrite throws away working code and time for a one-character fix.",
+      "after": 10
+    },
+    {
+      "id": "interview-craft-q07",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Midway through your hash-map solution the interviewer asks: what if the array were already sorted? How should you read that?",
+      "options": [
+        "As a new, separate question to answer after finishing the current code",
+        "As a challenge to defend why the hash map is still the right choice",
+        "As a steer: pause and explore aloud what sortedness buys, such as two pointers or binary search",
+        "As a sign you should sort the input and then keep the same hash-map code"
+      ],
+      "answer": 2,
+      "explanation": "A hint is the interviewer pointing at the solution they want to see, so the right move is to engage with it immediately and reason about what the new property enables. Deferring it or defending your approach ignores the steer. Sorting and then keeping the hash map (a `Dictionary`, see {{hash-tables}}) uses none of the advantage of sorted input and adds an O(n log n) step for nothing.",
+      "after": 12
+    },
+    {
+      "id": "interview-craft-q08",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "The problem is: return the k most frequent words in a list. Which clarifying questions are worth asking? Select all that apply.",
+      "options": [
+        "How should ties in frequency be ordered?",
+        "Can k be larger than the number of distinct words?",
+        "Is the comparison case-sensitive?",
+        "Should I use a heap or a sort?",
+        "Which sorting algorithm does the runtime use internally?"
+      ],
+      "answers": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Good clarifying questions pin down behaviour the problem statement leaves open: tie-breaking changes the comparer (the function that decides which of two items comes first), k beyond the distinct count is an edge case to handle, and case sensitivity changes how you build the counts. Choosing between a heap ({{heap}}) and a sort is the design decision you are being interviewed on, so asking it hands the problem back. The runtime's internal sort does not affect the solution.",
+      "after": 3
+    },
+    {
+      "id": "interview-craft-q09",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Fifteen minutes from the end you realise your sliding-window approach is wrong because the input can contain negative numbers. What now?",
+      "options": [
+        "Keep going and patch the failing cases with special-case checks",
+        "Stop, say what breaks and why, propose the corrected approach and its cost, then adapt the code",
+        "Delete everything without comment and start a different solution",
+        "Finish the current code so that at least something is complete"
+      ],
+      "answer": 1,
+      "explanation": "Naming the flaw precisely (negatives break the window's monotonic property: growing the window no longer always raises the sum, which {{sliding-window-longest}} relies on) shows real understanding, and proposing the fix with its complexity, such as prefix sums with a dictionary ({{prefix-sum}}), lets the interviewer confirm before you spend the remaining time. Special-case patches cannot repair a broken invariant (a rule the whole method depends on). Silently restarting hides your reasoning, and finishing code you know is wrong produces a complete but incorrect answer.",
+      "after": 10
+    },
+    {
+      "id": "interview-craft-q10",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "You are about to trace a flexible sliding-window solution. Which input makes the best first test?",
+      "options": [
+        "An empty array, because edge cases matter most",
+        "A random array of twenty elements, for good coverage",
+        "Four or five elements chosen so the window both grows and shrinks at least once",
+        "Only the example printed in the problem statement"
+      ],
+      "answer": 2,
+      "explanation": "A good trace input is small enough to finish in two minutes but deliberately exercises the interesting branch, here the shrink loop (the inner loop that moves the window's left edge, see {{sliding-window-longest}}). An empty array is worth checking afterwards but never enters the main logic. Twenty elements cannot be traced by hand in the time available. The provided example is a fine start but is often chosen to be simple and may never trigger the branch where bugs live.",
+      "after": 7
+    },
+    {
+      "id": "interview-craft-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Your solution sorts the array, then makes one pass adding values to a `HashSet<int>`. What should you say about its complexity?",
+      "options": [
+        "O(n) time because the main loop is a single pass, O(1) space",
+        "O(n log n) time dominated by the sort, O(n) extra space for the set",
+        "O(n log n) time, O(1) space because the sort is in place",
+        "O(n^2) time because hash lookups can degrade"
+      ],
+      "answer": 1,
+      "explanation": "State the cost of the code you wrote, not of the pattern you had in mind: the sort is O(n log n) and dominates the O(n) pass, and the set can hold up to n values. Calling it O(n) forgets the sort, a very common slip. O(1) space ignores the set. Quoting worst-case hash collisions (many keys landing in the same slot of the set, see {{hash-tables}}) as the headline figure is not how expected complexity is reported, though it can be mentioned as a caveat.",
+      "after": 8
+    },
+    {
+      "id": "interview-craft-q12",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "You present an O(n log n) solution and the interviewer asks: can you do better? You are not sure that you can. What is the best response?",
+      "options": [
+        "Say no, O(n log n) is optimal, and move on",
+        "Say yes, and start rewriting while you think of how",
+        "Identify what forces the log factor, consider whether a hash, heap of size k or counting approach removes it, and state the trade-off",
+        "Offer to reduce the constant factor by unrolling the loop"
+      ],
+      "answer": 2,
+      "explanation": "The question is an invitation to analyse the bottleneck, usually the sort, and ask what property of the problem might avoid it: bounded values allow counting (counting sort, in {{sorting-algorithms}}), needing only the top k allows a heap ({{heap}}), membership checks allow hashing ({{hash-tables}}). A flat no closes a door the interviewer has just opened, and a confident yes followed by flailing is worse. Constant-factor tweaks do not answer a question about asymptotic cost (how the work grows as n grows, see {{big-o}}).",
+      "after": 8
+    },
+    {
+      "id": "interview-craft-q13",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "When should you actually write out the brute-force solution in code?",
+      "options": [
+        "Always, before attempting anything faster",
+        "Never; mentioning it at all signals weakness",
+        "When you cannot find a better approach in a few minutes, saying that you will get it working and then optimise",
+        "Only when the interviewer stays silent after your explanation"
+      ],
+      "answer": 2,
+      "explanation": "Working code beats an unfinished clever idea, so the brute force is the right fallback when the better approach is not coming, provided you say that it is a deliberate first step. Always coding it wastes time when you already see the optimal solution. Never mentioning it loses the baseline that makes your optimisation meaningful. The interviewer's silence is not a signal about which approach to code.",
+      "after": 9
+    },
+    {
+      "id": "interview-craft-q14",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Your function takes an `int[]` and a window size `k` and returns the largest window sum. Which cases should you check before calling it done? Select all that apply.",
+      "options": [
+        "An empty array",
+        "k greater than the array length",
+        "k equal to the array length",
+        "Values large enough for the sum to overflow `int`",
+        "A hand trace of a 10,000-element array"
+      ],
+      "answers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "explanation": "Boundary sizes are where fixed-window code ({{sliding-window-fixed}}) breaks: an empty array and k beyond the length must not index out of range, and k equal to the length is the single-window case where the slide loop never runs. Summing ints can overflow, so say whether you need `long`. A 10,000-element input is a complexity discussion, not something to trace by hand.",
+      "after": 7
+    },
+    {
+      "id": "interview-craft-q15",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "The interviewer is quiet while you code. What kind of narration helps most?",
+      "options": [
+        "Reading each token aloud as you type it",
+        "Saying nothing, so you can type faster",
+        "Stating the intent of each block, such as: now I shrink the window while it is invalid",
+        "Explaining C# syntax rules as you go"
+      ],
+      "answer": 2,
+      "explanation": "Narrating intent lets the interviewer check your logic against your code and credit the reasoning even if a detail is off. Reading tokens aloud adds noise without meaning, and explaining language syntax is not what is being assessed. Silence makes the interviewer reverse-engineer your thinking and removes their chance to help early.",
+      "after": 6
+    },
+    {
+      "id": "interview-craft-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A candidate writes a correct solution in twenty minutes without saying a word, then announces \"done\". In terms of signal, what is the problem?",
+      "options": [
+        "Nothing is wrong: correct code is all that a coding round grades",
+        "They finished too early, and fast answers make interviewers wary",
+        "There is little evidence of how they understood, chose and checked",
+        "They never typed out the brute force in full before the real answer"
+      ],
+      "answer": 2,
+      "explanation": "A round is graded on signal: what the interviewer could observe about turning the problem into a precise one, choosing an approach on purpose and proving the code works. Silent correct code shows only the last line of that list, and without a trace not even that for certain. Speed is not the fault, and the brute force never has to be typed out to earn credit."
+    },
+    {
+      "id": "interview-craft-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A candidate asks good clarifying questions, writes correct code and traces it on an example. They never say why they used a dictionary and never mention time or space. Which two kinds of evidence are missing from the interviewer's write-up?",
+      "options": [
+        "That they understand the ask, and that they write working code",
+        "That they choose on purpose, and that they know what it costs",
+        "That they check their own work, and that they understand the ask",
+        "That they write working code, and that they check their own work"
+      ],
+      "answer": 1,
+      "explanation": "Each kind of evidence comes from one part of the script. Clarifying showed they understand the ask, the code showed they can write it, and the trace showed they check their own work. Choosing on purpose is shown by stating the approach and the reason for it, and knowing the cost by the wrap-up, and both were skipped."
+    },
+    {
+      "id": "interview-craft-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A 45-minute round began with four minutes of introductions. At minute 11 the candidate has clarified the problem, written two examples and is describing an approach. No code is written yet. How does that compare with the lesson's budget?",
+      "options": [
+        "Ahead of schedule: the approach is not due before minute 20",
+        "A little late: the first line of code belongs at minute 7",
+        "On schedule: the budget starts code at about minute 14",
+        "Badly late: switch to the brute force straight away"
+      ],
+      "answer": 2,
+      "explanation": "The budget spends minutes 4 to 14 on clarifying, examples and the approach (the ten minutes before the first line of code are counted from the end of the introductions), so no code at minute 11 is on plan, and it is not ahead either, because the approach is due by minute 14. It feels slow, but a misunderstanding caught now costs a sentence, and one caught at minute 30 costs the round. The switch to the brute force is for minute 25 with no approach you can finish, not for minute 11 with one in hand."
+    },
+    {
+      "id": "interview-craft-c04",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The agreed problem: return the index of the first negative number in an array, or -1 if there is none. Which set of examples follows the lesson's advice?",
+      "options": [
+        "`[4, -2, 7]` -> 1, `[3, 8]` -> -1, `[]` -> -1",
+        "`[-5, 2, 9]` -> 0, `[-1]` -> 0, `[-3, -4]` -> 0",
+        "`[4, -2, 7]` -> 1, `[6, -3, 1]` -> 1, `[9, -8, 2]` -> 1",
+        "One array of 50 random values, checked after coding"
+      ],
+      "answer": 0,
+      "explanation": "Good examples are chosen on purpose: a normal case whose answer is not at position 0, one for the special return value -1, and an empty input, all short enough to trace by hand later. Three cases that all answer 0 would not notice code that always returns 0, and three cases of the same shape never reach the -1 path. Fifty random values cannot be traced by hand in the time there is."
+    },
+    {
+      "id": "interview-craft-c05",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "In the first loop of `FirstUnique`, the character `c` is not in `count` yet. What is `n` right after the first of these two lines runs?",
+      "code": "count.TryGetValue(c, out int n);\ncount[c] = n + 1;",
+      "options": [
+        "0, the default value, so the next line stores 1",
+        "1, because `TryGetValue` adds the missing key",
+        "Nothing: `TryGetValue` throws for a missing key",
+        "Unknown: `n` keeps whatever value it had before"
+      ],
+      "answer": 0,
+      "explanation": "`TryGetValue` never throws. For a missing key it returns false and sets the `out` variable to the type's default, which is 0 for `int`, so `count[c] = n + 1` stores 1 for a new character and one more than before for a repeated one. It does not add the key by itself; the indexer assignment on the next line does that. It is the indexer read, `count[c]`, that throws for a missing key."
+    },
+    {
+      "id": "interview-craft-c06",
+      "after": 8,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "You have finished `FirstUnique` (count every character, then walk the string and return the first index whose count is 1) and stated its cost. The interviewer asks: \"What if I wanted the last character that does not repeat?\" You restate it. Which change and cost do you then give?",
+      "options": [
+        "Run the counting pass from the end instead; still O(n)",
+        "Walk the second pass from the end instead; still O(n)",
+        "Sort the string first, then take the last single; O(n log n)",
+        "No change: the first such character is also the last one"
+      ],
+      "answer": 1,
+      "explanation": "A changed constraint is a small new round: restate it, then name the change and its cost before touching the code. The counts do not depend on direction, so only the second pass changes: start at the last index and walk down, returning the first index whose count is 1. That is still two passes, O(n). Reversing the counting pass changes nothing, and sorting destroys the positions the answer is made of."
+    },
+    {
+      "id": "interview-craft-c07",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The interviewer points at your code and asks: \"What does it return for `\"aab\"`?\" You do not argue; you run their input through the code as written. What does the trace give?",
+      "code": "int FirstUnique(string s) {\n    var count = new Dictionary<char, int>();\n    foreach (char c in s) {\n        count.TryGetValue(c, out int n);\n        count[c] = n + 1;\n    }\n    for (int i = 0; i < s.Length; i++) {\n        if (count[s[i]] == 1) return i;\n    }\n    return -1;\n}",
+      "options": [
+        "-1",
+        "0",
+        "2",
+        "`'b'`"
+      ],
+      "answer": 2,
+      "explanation": "Run their input the same way as your own example and let the trace decide. Pass 1 gives the counts a:2 and b:1. Pass 2 skips indices 0 and 1, where the count is 2, and returns at index 2, where it is 1. The result is the index, not the character: returning `'b'` is the very bug this part of the lesson describes. -1 would need every character to repeat."
+    },
+    {
+      "id": "interview-craft-c08",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The lesson summarises anonymous candidate reports of senior loops. Which conclusion does it draw from them?",
+      "options": [
+        "The listed problems are the official list, so memorise their solutions",
+        "Every loop has the same four rounds, in the same order, in every team",
+        "Only algorithms were reported, so design and threading words can wait",
+        "Follow-ups were common, so practise saying what a changed constraint does"
+      ],
+      "answer": 3,
+      "explanation": "The reports are second-hand and nothing in them is official: loops differ by team and country, so they guide what to practise and are not a question list. What they agree on is that interviewers changed a constraint after the first answer, so the follow-up matters as much as the first solution. They also mention design rounds and direct questions about threads and SOLID, so that vocabulary is fair game."
+    },
+    {
+      "id": "interview-craft-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is Two Sum written the way the walkthrough describes it: one pass that looks up `target - a[i]` **before** it stores `a[i]`. What does it return for `[1, 5, 5]` with target 10?",
+      "code": "int[] TwoSum(int[] a, int target) {\n    var seen = new Dictionary<int, int>();\n    for (int i = 0; i < a.Length; i++) {\n        if (seen.TryGetValue(target - a[i],\n                             out int j)) {\n            return new[] { j, i };\n        }\n        seen[a[i]] = i;\n    }\n    return new int[0];\n}",
+      "options": [
+        "`[0, 1]`",
+        "`[1, 1]`",
+        "`[1, 2]`",
+        "An empty array"
+      ],
+      "answer": 2,
+      "explanation": "At index 0 the code needs 9, which is not in the map, so it stores 1. At index 1 it needs 5, and the map holds only the value 1, so it stores 5 at index 1. At index 2 it needs 5 again and finds it at index 1, so it returns `[1, 2]`. `[1, 1]` is what you would get by storing before looking up: the 5 at index 1 would pair with itself."
+    },
+    {
+      "id": "interview-craft-c10",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "You are writing the main loop and need to know whether a character is a vowel, which takes a fiddly condition. What does the script's \"name helpers first\" tell you to do?",
+      "options": [
+        "Write the whole vowel check first, then start on the main loop",
+        "Call `IsVowel(c)` now, finish the main loop, then write the helper",
+        "Type the full condition inline every time the loop needs it",
+        "Leave vowels out and hope that the examples do not need them"
+      ],
+      "answer": 1,
+      "explanation": "Calling a method that does not exist yet keeps you on the main logic, so the important part reaches the screen early, and the interviewer may even tell you to skip the helper. Writing the helper first spends early minutes on the least interesting code. Repeating the condition inline clutters the loop and invites a slip in one of the copies."
+    },
+    {
+      "id": "interview-craft-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Your loop runs once for each of the `n` start positions in a string. Each iteration calls `s.Substring(i, k)` and adds the result to a `HashSet<string>`. You are about to say \"one pass, so O(n)\". What is the cost of the code as written?",
+      "options": [
+        "O(n), because the loop body is a single statement",
+        "O(n * k), because every iteration copies k characters",
+        "O(n log n), because a set keeps its items in sorted order",
+        "O(k), because only k characters are looked at each time"
+      ],
+      "answer": 1,
+      "explanation": "State the cost of the code on the screen, not of the pattern you had in mind. `Substring` builds a new string of k characters, and hashing it for the set reads those k characters again, so each of the n iterations costs O(k). One line of code is not one step. A `HashSet` is not sorted, so no log factor comes from it."
+    },
+    {
+      "id": "interview-craft-c12",
+      "after": 14,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "There is no compiler, and halfway through a loop you are not sure whether the dictionary method is called `TryGetValue` and takes an `out` parameter. What is the best move?",
+      "options": [
+        "Stop and stay quiet until you are certain of the exact name",
+        "Say that you believe that is the name, write it, and move on",
+        "Rewrite the loop as two nested scans so no dictionary is needed",
+        "Write it without comment and hope the slip is not noticed"
+      ],
+      "answer": 1,
+      "explanation": "Without a compiler, a small API slip is usually forgiven when you flag it: say what you need and what you believe the method is called, then keep going. Going quiet spends minutes and gives the interviewer nothing to hear. Dropping the dictionary turns an O(n) solution into an O(n^2) one to avoid a detail nobody is grading, and an unflagged guess looks like a mistake if it turns out to be wrong."
+    }
+  ]
+}

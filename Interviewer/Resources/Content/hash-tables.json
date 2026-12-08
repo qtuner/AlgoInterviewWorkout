@@ -1,0 +1,1082 @@
+{
+  "id": "hash-tables",
+  "title": "Hash Tables and Hashing Patterns",
+  "tagline": "How a dictionary finds a key in O(1) on average, how to build one with chaining, and the lookups (seen, partner, count, group, index) that turn O(n^2) scans into O(n).",
+  "lesson": {
+    "idea": "A hash table finds a key without searching for it. It runs the key through a **hash function** to get a number, uses that number to pick one slot (a **bucket**) in an array, and looks only there. Storing and finding are the same computation, so both take about the same few steps whether the table holds ten keys or ten million: O(1) on average. `Dictionary<K, V>` and `HashSet<T>` are hash tables.\n\nTwo different keys can land in the same bucket: a **collision**. The simplest fix, **chaining**, lets each bucket hold a short list and compares keys inside it. When the table gets crowded it **resizes**: a bigger array, with every entry filed again. While keys spread evenly the lists stay short and the cost stays O(1); if many keys collide it degrades towards O(n).\n\nIn C# the table relies on two methods of the key: `GetHashCode` picks the bucket and `Equals` picks the entry. Keys that are equal must return the same hash code. Strings, numbers and tuples behave. Arrays and lists compare by reference, and a key that is changed after it was added gets lost.\n\nMost interview uses are one move: while scanning, remember what you have passed in a table, so that a question about the past (seen this value? seen its partner? how often? where?) costs O(1) instead of a rescan. That turns many O(n^2) searches into O(n), paid for with O(n) extra memory.",
+    "deepDive": [
+      {
+        "title": "The problem: find by key without scanning",
+        "blocks": [
+          {
+            "text": "You hold a million user records and keep getting asked \"is user 8841 here, and what is their score?\". With a plain list you compare against the records one by one: O(n) per question. Keeping the list sorted and binary searching (halving the range still to be searched at every step; see {{binary-search}}) brings that down to O(log n), but then every insert has to shift elements to keep the order.\n\nA **hash table** answers in O(1) on average: about the same handful of steps whether it holds ten keys or ten million. In C# it is `Dictionary<K, V>` (key to value) and `HashSet<T>` (keys only). The {{csharp-collections}} lesson covers how to call them. This lesson is about how they work inside, which is what an interviewer wants when they ask \"how does a hash map work, can you build one?\", and about the problem patterns that all rest on that one fast lookup."
+          },
+          {
+            "figure": "                find      add\nunsorted list   O(n)      O(1)\nsorted array    O(log n)  O(n)\nhash table      O(1)*     O(1)*\n\n* on average; explained below"
+          }
+        ]
+      },
+      {
+        "title": "The trick: compute where the key lives",
+        "blocks": [
+          {
+            "text": "An array can jump straight to slot `i`. So turn the key into an array index, and storing and finding both become one jump. That takes two steps.\n\nA **hash function** turns a key into an `int`, called its **hash code**. The same key always gives the same number, however often you ask. In C# every object has one: `key.GetHashCode()`.\n\nThe table is an array of slots called **buckets**, and its length is the **capacity**. The bucket for a key is `hash code % capacity`: the remainder after dividing by 8 is one of 0 to 7, so it always names a bucket."
+          },
+          {
+            "figure": "key \"cat\"\n  hash function   ->  98262\n  98262 % 8       ->  bucket 6"
+          },
+          {
+            "text": "A hash function for a string mixes every character with its position. This one multiplies by 31 at each step. It is here only to make the idea concrete: .NET uses a different, stronger function."
+          },
+          {
+            "code": "int Hash(string s) {\n    int h = 0;\n    foreach (char c in s) {\n        h = h * 31 + c;   // overflow just wraps\n    }\n    return h;\n}\n// Hash(\"cat\") is 98262\n// Hash(\"act\") is 96402"
+          },
+          {
+            "text": "Three things matter about a hash function: it is **deterministic** (same key, same code), it is fast, and it **spreads** keys evenly over the buckets. Adding up the character codes would also be a legal hash function, but a poor one: `cat` and `act` would both give 312 and always share a bucket.\n\nTwo C# details. Hash codes can be negative, and `%` keeps the sign of its left side (`-7 % 8` is -7, not an index). So the sign bit is cleared first: `(hash & 0x7fffffff) % capacity`, where `0x7fffffff` is the `int` with every bit set except the sign bit. And in modern .NET a string keeps its hash code only for one run of the program; the next run gives it a different one, on purpose. So never save hash codes, and never rely on the order in which a dictionary lists its keys."
+          }
+        ]
+      },
+      {
+        "title": "Collisions, and chaining",
+        "blocks": [
+          {
+            "text": "There are far more possible keys than buckets, so sooner or later two different keys land in the same bucket. That is a **collision**. It is normal, not an error, and every hash table needs a plan for it.\n\nPlan one is **chaining**: each bucket holds a small list (a chain) of all the entries that landed there. Below are four id-to-name entries in a table of capacity 8. An `int` key is its own hash code, so the index is `key % 8`."
+          },
+          {
+            "figure": "19 % 8 = 3     42 % 8 = 2\n11 % 8 = 3     27 % 8 = 3\n\n0:\n1:\n2: (42,Bo)\n3: (19,Ann) (11,Cy) (27,Di)\n4:\n5:\n6:\n7:"
+          },
+          {
+            "text": "To **find** key 27: compute bucket 3, then walk that chain comparing keys with `Equals`: 19 no, 11 no, 27 yes. To **add**: walk the chain first; if the key is already there replace its value, otherwise append a new entry. To **remove**: find the entry in its chain and take it out.\n\nTwo different checks are at work, and you should be able to say so: the hash code picks the bucket, then `Equals` picks the entry inside the bucket. Equal hash codes do not mean equal keys.\n\nThis is the version to write when asked to implement a hash map, and it is the lesson's template. Textbooks draw each chain as a linked list, a chain of nodes that each point at the next (see {{linked-list}}); a `List` per bucket is the same idea and shorter to write. `Dictionary` and `HashSet` in .NET use chaining too."
+          }
+        ]
+      },
+      {
+        "title": "The other plan: open addressing",
+        "blocks": [
+          {
+            "text": "**Open addressing** keeps no chains: every entry sits directly in the array. If the key's own slot (its home slot) is taken, try another. The simplest rule is **linear probing**: try the next slot, then the next, wrapping around at the end. The same four keys:"
+          },
+          {
+            "figure": "19: slot 3 is free          -> 3\n42: slot 2 is free          -> 2\n11: 3 taken, 4 free         -> 4\n27: 3 and 4 taken, 5 free   -> 5\n\nslot: 0  1  2  3  4  5  6  7\nkey:  .  .  42 19 11 27 .  ."
+          },
+          {
+            "text": "To find a key, start at its home slot and walk forward until you meet the key (found) or an **unused** slot (not there). Finding 27 checks slots 3, 4, 5. Looking for 35, whose home is also slot 3, checks 3, 4, 5, then reaches the unused slot 6 and stops.\n\nThat stopping rule makes removal awkward. Blank out slot 4 to remove 11, and a later search for 27 stops at the hole and wrongly reports it missing. So a removed slot is marked with a **tombstone**, a \"deleted\" marker: searches walk past it, inserts may reuse it.\n\nThe trade-off: chaining is simpler, removal is easy, and it copes with a crowded table. Open addressing keeps everything in one array, which is fast in practice, but it slows down sharply as the table fills, because taken slots clump into long runs (**clustering**). The fourth worked problem builds one."
+          }
+        ]
+      },
+      {
+        "title": "Load factor, resizing and the O(1) claim",
+        "blocks": [
+          {
+            "text": "The **load factor** is entries divided by capacity. With chaining and a hash function that spreads well, it is also the average chain length. Four entries in 8 buckets is 0.5. Put 4,000 entries in 8 buckets and every chain holds about 500: each lookup crawls.\n\nSo when the load factor passes a threshold (0.75 and 1 are common choices), the table **resizes**: it allocates a bigger array, usually double, and files every entry again. The index must be recomputed, because it depends on the capacity. This is called **rehashing**."
+          },
+          {
+            "figure": "capacity 8       capacity 16\n2: 42            3:  19      19 % 16\n3: 19 11 27      10: 42      42 % 16\n                 11: 11 27   11, 27 % 16"
+          },
+          {
+            "text": "Added to the template, resizing is a few lines. `Bucket` reads `buckets.Length`, so once the new array is in place it files entries by the new capacity:"
+          },
+          {
+            "code": "void Resize() {\n    var old = buckets;\n    buckets = new List<Entry>[old.Length * 2];\n    foreach (var b in old) {\n        if (b == null) continue;\n        foreach (var e in b) {\n            Bucket(e.key).Add(e);\n        }\n    }\n}"
+          },
+          {
+            "text": "A resize touches every entry: O(n). But doubling makes it rare. Growing from 16 to n entries re-files 16 + 32 + 64 + ... + n entries in total, which is less than 2n. Spread over the n inserts, that is a constant per insert. This is what **amortised O(1)** means: one insert can be slow, the average over a long run is constant. `List<T>.Add` grows the same way.\n\nNow the cost claim can be stated properly. One operation costs: compute the hash code, jump to the bucket, compare against the entries in that one chain. With keys spread evenly and the load factor held below 1, a chain holds one or two entries on average, whatever n is. That is the O(1).\n\n\"On average\" hides two conditions. First, the keys must spread. If every key had the same hash code, all n entries would sit in one chain, every operation would scan it, and the table would be a slow list: O(n) per operation, O(n^2) to insert n keys. Second, the insert that triggers a resize is O(n) by itself.\n\nThe spoken answer to \"how does a hash map work?\": \"It is an array of buckets. The key's hash code, modulo the array length, picks a bucket. Keys that collide share the bucket in a small list and are told apart with Equals. When the table gets too full it doubles the array and files everything again. So lookup, insert and remove are O(1) on average, amortised for inserts, and O(n) in the worst case, when many keys collide.\"\n\nHashing the key is not free either. An `int` hashes in O(1). A string of length L costs O(L) to hash, and O(L) again to compare with `Equals`, so n lookups with long string keys cost O(n * L)."
+          }
+        ]
+      },
+      {
+        "title": "What makes a good key in C#",
+        "blocks": [
+          {
+            "text": "A hash table calls two methods on a key: `GetHashCode()` to pick the bucket and `Equals()` to pick the entry. They must agree: **two keys that are equal must return the same hash code**. Otherwise an equal key is sent to a different bucket and never found. The reverse is not required: unequal keys may share a hash code, and that is just a collision."
+          },
+          {
+            "bullets": [
+              "`int`, `long`, `char`, `string`: compared by value. Safe keys.",
+              "Tuples such as `(int r, int c)`: compared item by item. Safe keys.",
+              "A `record`: the compiler writes value-based `Equals` and `GetHashCode` for you.",
+              "Arrays and `List<T>`: compared by **reference**. Two arrays with equal contents are different keys.",
+              "Your own `class`: by reference, unless you override **both** methods."
+            ]
+          },
+          {
+            "code": "class PtC { public int X, Y; }\nrecord PtR(int X, int Y);\n\nvar a = new HashSet<PtC>();\na.Add(new PtC { X = 1, Y = 2 });\nbool f1 = a.Contains(new PtC { X = 1, Y = 2 });\n// false: a class compares by reference\n\nvar b = new HashSet<PtR>();\nb.Add(new PtR(1, 2));\nbool f2 = b.Contains(new PtR(1, 2));\n// true: a record compares by value"
+          },
+          {
+            "text": "When a list of things has to be a key, build a string or a tuple from it: letter counts become `string.Join(\",\", counts)`, a grid cell becomes `(r, c)`.\n\nThe second trap is a **mutable key**: an object whose hash code depends on fields that can change. The table files an entry under the hash code the key had when it was added. Change a field afterwards and the same object hashes to a different place, so the lookup searches where the entry is not."
+          },
+          {
+            "code": "class Pt {\n    public int X, Y;\n    public override bool Equals(object o) =>\n        o is Pt p && p.X == X && p.Y == Y;\n    public override int GetHashCode() =>\n        X * 31 + Y;\n}\n\nvar set = new HashSet<Pt>();\nvar pt = new Pt { X = 1, Y = 2 };\nset.Add(pt);               // filed under 33\npt.X = 5;                  // now hashes to 157\nbool f3 = set.Contains(pt);\n// false: the entry is lost inside the set"
+          },
+          {
+            "text": "The rule: never change a key while it is in a table. Strings, numbers and tuples of them cannot go wrong this way, which is one more reason to prefer them."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: seen it, or seen its partner?",
+        "blocks": [
+          {
+            "text": "Every hashing pattern is the same move: while scanning, **remember what you have passed in a table, so that a question about the past costs O(1) instead of a rescan**.\n\nThe plainest form is a **seen set**. Does any value repeat? Walk the array; if the value is already in the set the answer is yes, otherwise add it."
+          },
+          {
+            "code": "var seen = new HashSet<int>();\nforeach (int x in nums) {\n    if (!seen.Add(x)) return true;\n}\nreturn false;"
+          },
+          {
+            "text": "`Add` returns `false` when the value was already present, so one call tests and inserts.\n\n**Complement lookup** asks about a partner instead of a twin. Two Sum: find two positions whose values add up to `target`. Standing on `x`, the only value that helps is `target - x`, so ask the table whether that value has gone by. Store value to index, so you can say where it was."
+          },
+          {
+            "figure": "nums = [8, 3, 11, 5, 6], target = 14\n\ni  x   need  map before    action\n0  8   6     {}            store 8:0\n1  3   11    {8:0}         store 3:1\n2  11  3     {8:0, 3:1}    found: 1, 2"
+          },
+          {
+            "text": "Look first, store second. Stored first, then with target 16 the 8 at index 0 would find **itself** as its own partner. One pass, O(n) time and O(n) extra space, against O(n^2) for trying every pair."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: counting",
+        "blocks": [
+          {
+            "text": "A **frequency map** is a dictionary from item to how many times it occurred. Build it in one pass, then answer from the counts: the most common item, whether two strings use the same letters, which items occur exactly once.\n\nFirst non-repeating character: count everything, then walk the **string** again and return the first position whose character has count 1."
+          },
+          {
+            "code": "int FirstUnique(string s) {\n    var cnt = new Dictionary<char, int>();\n    foreach (char c in s) {\n        cnt[c] = cnt.GetValueOrDefault(c) + 1;\n    }\n    for (int i = 0; i < s.Length; i++) {\n        if (cnt[s[i]] == 1) return i;\n    }\n    return -1;\n}"
+          },
+          {
+            "figure": "s = \"swiss\"\ncounts:  s:3  w:1  i:1\n\ni  char  count\n0  s     3      keep going\n1  w     1      return 1"
+          },
+          {
+            "text": "The second pass goes over the string, not over the dictionary, because the question is about position and a dictionary promises no order. Two O(n) passes are still O(n).\n\nWhen the keys are known to be lowercase letters, an `int[26]` indexed by `c - 'a'` does the same job with no hashing at all: every key has its own slot, so there are no collisions. The space is then O(1), because 26 does not grow with the input."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: grouping by a computed key",
+        "blocks": [
+          {
+            "text": "To collect items that belong together, invent a **key that is identical for every member of a group and different between groups**, and use it in a dictionary from key to list. All the thinking is in choosing the key.\n\nAnagrams are words made of the same letters. Sorting a word's letters gives the same string for every word in the group, so that string is the key."
+          },
+          {
+            "figure": "word  key (letters sorted)\ntea   aet\nate   aet\nbat   abt\neat   aet\ntab   abt\n\naet -> [tea, ate, eat]\nabt -> [bat, tab]"
+          },
+          {
+            "code": "var groups =\n    new Dictionary<string, List<string>>();\nforeach (string w in words) {\n    char[] cs = w.ToCharArray();\n    Array.Sort(cs);\n    string key = new string(cs);\n    if (!groups.TryGetValue(key, out var g)) {\n        g = new List<string>();\n        groups[key] = g;\n    }\n    g.Add(w);\n}"
+          },
+          {
+            "text": "Other keys built the same way: `r - c` for cells on one diagonal, `(r / 3, c / 3)` for the 3 by 3 box of a Sudoku cell, a word's length, a number's remainder when divided by k. The key has to be a type that compares by value, which is why the sorted letters are turned back into a `string` and not left as a `char[]`."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: where was it, and runs",
+        "blocks": [
+          {
+            "text": "Storing **value to index** instead of the bare value lets you ask how far back something was. Are there two equal values at most `k` positions apart? Keep each value's latest index."
+          },
+          {
+            "figure": "nums = [7, 2, 5, 7, 2, 2], k = 2\n\ni  x  last  gap  action\n0  7  -     -    store 7:0\n1  2  -     -    store 2:1\n2  5  -     -    store 5:2\n3  7  0     3    too far, store 7:3\n4  2  1     3    too far, store 2:4\n5  2  4     1    1 <= 2: true"
+          },
+          {
+            "text": "Overwrite the index every time. The latest occurrence is the closest one to whatever comes next, so an older index can never give a better answer.\n\n**Longest consecutive run**: in an unsorted array, how long is the longest run of values x, x + 1, x + 2 and so on? Sorting gets there in O(n log n). A set gets there in O(n): put every value in a `HashSet`, then count upward only from values that **start** a run, meaning `x - 1` is not in the set."
+          },
+          {
+            "figure": "nums = [9, 1, 4, 7, 3, 2, 8]\n\nx  x-1 there?  action\n9  yes         skip\n1  no          count 1 2 3 4: length 4\n4  yes         skip\n7  no          count 7 8 9: length 3\n3  yes         skip\n2  yes         skip\n8  yes         skip\n\nanswer: 4"
+          },
+          {
+            "text": "The skip is what keeps it linear. Without it every value would start its own count and a long run would be walked again and again: O(n^2). With it each run is walked once, from its first value."
+          }
+        ]
+      },
+      {
+        "title": "When hashing is the wrong tool",
+        "blocks": [
+          {
+            "bullets": [
+              "The input is **sorted** and you want a pair: two pointers, one index at each end moving inward ({{two-pointers-opposite}}), find it with O(1) extra space.",
+              "You need **order**: the smallest key, the nearest key above x, all keys in a range. A hash table has none. Use a sorted array with binary search, or `SortedSet<T>`, which is a balanced {{dfs-tree|binary search tree}}.",
+              "You need the k largest, or the minimum of a changing collection: that is a heap, a structure that always hands back its smallest or largest item ({{heap}}).",
+              "The keys are a small dense range (letters, digits, 0 to n - 1): a plain array is simpler and faster.",
+              "The question is about subarray **sums**: a set of values is not enough. Store running prefix sums, the totals from the start of the array up to each position, in a map (the {{prefix-sum}} lesson).",
+              "Memory is tight: a table costs O(n) extra space."
+            ]
+          },
+          {
+            "text": "The honest summary: hashing buys time with memory. Two Sum drops from O(n^2) to O(n) by spending O(n) space. When the interviewer follows up with \"now without the extra space\", the usual answer is to sort and use two pointers: O(n log n) time and no table. Say what that costs you: sorting loses the original positions."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "find, add, remove         O(1) average\nthe same, worst case      O(n)\none add that resizes      O(n), rare\nn adds, resizes included  O(n) total\nhash a string, length L   O(L)\nspace for n entries       O(n)\nseen set, two sum, counts O(n) time\nlongest consecutive run   O(n) time\ngroup n words of length L O(n L log L)"
+          },
+          {
+            "text": "Each \"average\" assumes a hash function that spreads the keys and a table that resizes. Name both when you claim O(1)."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "\"Has this appeared before?\": duplicates, a repeated state, visited items. A `HashSet` of what you have passed.",
+      "A partner defined by arithmetic (`target - x`, `x + k`): complement lookup in a set or a value-to-index map.",
+      "\"How many times\", \"most frequent\", \"exactly once\", \"same letters\": a frequency map.",
+      "\"Group the items that ...\": a dictionary of lists under a computed key (sorted letters, `r - c`, a remainder).",
+      "\"Where did I last see it\", or runs of consecutive values in unsorted data: a value-to-index map, or a set probed for `x - 1` and `x + 1`.",
+      "The interviewer asks how a `Dictionary` works, or asks you to build one: chaining, as in the template."
+    ],
+    "notWhen": [
+      "If the array is already sorted and you want a pair with a given sum, use two pointers ({{two-pointers-opposite}}) because they need no extra memory.",
+      "If you need the smallest key, the nearest key above or below a value, or the keys in order, use `SortedSet<T>` or a sorted array with binary search ({{binary-search}}), because a hash table keeps no order.",
+      "If the keys are a small dense range (lowercase letters, digits, 0 to n - 1), use an `int[]` or `bool[]` because indexing is simpler and faster than hashing.",
+      "If the question is about subarray sums, a set of values is not enough: use prefix sums stored in a map ({{prefix-sum}}), or a sliding window, a stretch of the array whose two ends only move forward ({{sliding-window-longest}}), when every value is positive."
+    ],
+    "template": "class HashMap<K, V> {\n    class Entry { public K key; public V val; }\n    List<Entry>[] buckets = new List<Entry>[16];\n    List<Entry> Bucket(K key) {\n        int h = key.GetHashCode() & 0x7fffffff;\n        int i = h % buckets.Length;\n        return buckets[i] ??= new List<Entry>();\n    }\n    Entry Find(List<Entry> b, K key) {\n        foreach (var e in b) {\n            if (e.key.Equals(key)) return e;\n        }\n        return null;\n    }\n    public void Put(K key, V val) {\n        var b = Bucket(key);\n        var e = Find(b, key);\n        if (e != null) e.val = val;\n        else b.Add(\n            new Entry { key = key, val = val });\n    }\n    public bool TryGet(K key, out V val) {\n        var e = Find(Bucket(key), key);\n        val = e != null ? e.val : default;\n        return e != null;\n    }\n    public bool Remove(K key) {\n        var b = Bucket(key);\n        return b.Remove(Find(b, key));\n    }\n}",
+    "templateNotes": [
+      "`Bucket` is the whole idea: take the hash code, clear the sign bit with `& 0x7fffffff` (hash codes can be negative and `%` would keep the sign), then `% buckets.Length`. A chain is created the first time its bucket is used.",
+      "`Find` walks one chain comparing keys with `Equals`. The hash code only chose the chain; it never proves that two keys are equal.",
+      "`Put` looks before it adds: an existing key gets its value replaced. Adding blindly would leave the key in the chain twice.",
+      "`TryGet` mirrors `Dictionary.TryGetValue`: the bool says whether the key was found and the value comes back through `out` (`default` when it was not).",
+      "`Remove` leans on `List.Remove` returning `false` when handed `null`, which is what `Find` returns for a missing key.",
+      "Left out to stay minimal: a count of entries and resizing. Say so, then add a `Resize` that doubles the array and files every entry again through `Bucket` once the load factor passes about 0.75."
+    ],
+    "walkthrough": "Use a `HashMap<int, string>`. An `int` is its own hash code and there are 16 buckets. The table under the steps shows bucket 5 after each call.\n`Put(5, ann)`: 5 % 16 = 5. The chain for bucket 5 is created, `Find` returns null, the entry is appended.\n`Put(21, bo)`: 21 % 16 = 5, a collision. `Find` walks the chain, sees only key 5 and returns null, so the entry is appended behind it.\n`Put(-11, cy)`: `-11 & 0x7fffffff` is 2147483637, and 2147483637 % 16 is 5 again. Without the mask the index would be -11 % 16 = -11 and the array access would throw.\n`Put(21, di)`: `Find` returns the existing entry for 21, so its value is replaced. The chain still holds three entries.\n`TryGet(-11, out v)`: walks 5, 21, -11 and returns true with `cy`.\n`TryGet(37, out v)`: 37 % 16 = 5, but no entry in the chain has key 37, so it returns false.\n`Remove(5)`: `Find` returns the entry and `List.Remove` takes it out: true. A second `Remove(5)` finds nothing, passes null to `List.Remove` and returns false.",
+    "walkthroughTrace": "16 buckets, int key = its hash code\n\ncall          bucket 5 afterwards\nPut(5, ann)   5:ann\nPut(21, bo)   5:ann 21:bo\nPut(-11, cy)  5:ann 21:bo -11:cy\nPut(21, di)   5:ann 21:di -11:cy\nRemove(5)     21:di -11:cy",
+    "time": "O(1) average per operation",
+    "space": "O(n)",
+    "complexityWhy": "Each operation hashes the key (O(1) for an `int`, O(L) for a string of length L), jumps to one bucket and walks one chain. With a hash function that spreads the keys and a load factor held below about 1 by resizing, a chain holds a constant number of entries on average, so the operation is O(1). The worst case is every key in one chain: O(n) per operation. A resize costs O(n), but doubling makes resizes rare enough that n inserts cost O(n) in total (amortised O(1) each). The template as written never resizes, so beyond a few dozen keys its chains grow as n / 16: still correct, but O(n) per operation until you add `Resize`. The table stores every entry, so the space is O(n).",
+    "pitfalls": [
+      "Indexing with `hash % capacity` directly: a negative hash code gives a negative index. `Math.Abs` is not the fix, because `Math.Abs(int.MinValue)` throws. Mask with `& 0x7fffffff`.",
+      "Adding without looking for the key first, so a second `Put` of the same key leaves two entries and lookups return the old value.",
+      "Keeping an entry in its old bucket after a resize. The index depends on the capacity and must be computed again.",
+      "Arrays or lists as keys (`Dictionary<int[], V>`, `HashSet<List<int>>`): they compare by reference, so equal contents never match. Build a string or a tuple.",
+      "Overriding `Equals` without `GetHashCode`, or changing a key's fields while it is in a table: the entry is still stored but can no longer be found.",
+      "In complement lookup, storing the current value before looking for its partner, which lets an element pair with itself."
+    ],
+    "csharpTips": [
+      "`Dictionary` and `HashSet` accept an `IEqualityComparer<T>`: `new HashSet<string>(StringComparer.OrdinalIgnoreCase)` treats `Cat` and `cat` as one key without changing the strings.",
+      "`HashCode.Combine(a, b)` builds a hash code from several fields when you override `GetHashCode`. A `record` or a tuple does it for you.",
+      "The real `Dictionary` compares keys through `EqualityComparer<K>.Default`, which avoids boxing value types (wrapping each one in a separate heap object; see {{memory-model}}); `a.Equals(b)` is fine on a whiteboard.",
+      "`new Dictionary<K, V>(capacity)` sizes the table up front and avoids the resizes when you know how many keys are coming. A `null` key is rejected with `ArgumentNullException`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "hash-tables-p1",
+      "title": "Two Sum",
+      "difficulty": "Easy",
+      "prompt": "Given an integer array `nums` and a number `target`, return the indices of two different positions whose values add up to `target`, or an empty array when no such pair exists. Example: nums = [4, 9, 4, 1, 6] and target = 8 gives [0, 2].",
+      "insight": "**Key insight:** Standing on `nums[i]`, only one value can complete the pair, `need = target - nums[i]`, so ask a dictionary of values already passed whether it has been seen instead of rescanning the array. Looking up before storing means an element never pairs with itself, and `seen` holds indices because positions are the answer.\n\nTrying every pair is O(n^2). Standing on a value `x`, only one value can complete the pair: `target - x`. So keep a dictionary from each value already passed to its index, and ask it for that one value. This is **complement lookup**, and the dictionary is a **value-to-index map** because the answer wants positions, not values.\n\nThe order inside the loop matters: look for the partner first, store the current value second. That way an element can never be paired with itself, and two equal values still work, as the example shows: the second 4 finds the first.\n\nEach row of the trace is one pass of the loop: the index, the value `x`, the partner it needs, the map before the lookup, and what happens.",
+      "trace": "nums = [4, 9, 4, 1, 6], target = 8\n\ni  x  need  seen before  action\n0  4  4     {}           store 4:0\n1  9  -1    {4:0}        store 9:1\n2  4  4     {4:0, 9:1}   return [0, 2]",
+      "code": "int[] TwoSum(int[] nums, int target) {\n    var seen = new Dictionary<int, int>();\n    for (int i = 0; i < nums.Length; i++) {\n        int need = target - nums[i];\n        if (seen.TryGetValue(need, out int j)) {\n            return new[] { j, i };\n        }\n        seen[nums[i]] = i;\n    }\n    return new int[0];\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of `nums`. The loop runs at most n times and does one dictionary lookup and one insert per pass, each O(1) on average. In the worst case no pair exists and the dictionary ends up holding all n values, so the extra space is O(n). Sorting and using two pointers would need no dictionary but costs O(n log n) and loses the original indices."
+    },
+    {
+      "id": "hash-tables-p2",
+      "title": "Longest consecutive run",
+      "difficulty": "Medium",
+      "prompt": "Given an unsorted integer array (duplicates allowed), return the length of the longest run of consecutive integers x, x + 1, x + 2, ... that can be formed from its values, in O(n) expected time. Example: [6, 2, 100, 3, 5, 2, 4, 101] gives 5, for the run 2, 3, 4, 5, 6.",
+      "insight": "**Key insight:** A value `x` starts a run exactly when `x - 1` is not in the set, so only true starts are walked and every run is counted once, from its first value; every other value is skipped in O(1). Building the `HashSet` first makes each `Contains` step of the walk constant time, so the nested loop is still linear overall.\n\nSorting would line the runs up but costs O(n log n). A `HashSet` answers \"is `v` among the values?\" in O(1), which is all a run needs: from `x`, keep asking for `x + 1`, `x + 2`, and so on.\n\nThe trick that keeps it linear: only count from the **first** value of a run. `x` starts a run exactly when `x - 1` is not in the set. Every other value is skipped at once, so each run is walked one time, from its start. Looping over the set instead of the array also means a repeated value such as the second 2 is handled once.\n\nEach row of the trace is one value taken from the set (shown in input order; a set promises no order and none is needed), whether `x - 1` is present, and the run walked from it. The arithmetic assumes values are not at the very ends of the `int` range.",
+      "trace": "set = {6, 2, 100, 3, 5, 4, 101}\n\nx    x-1 there?  walk       length\n6    yes         skip\n2    no          2 3 4 5 6  5\n100  no          100 101    2\n3    yes         skip\n5    yes         skip\n4    yes         skip\n101  yes         skip\n\nbest = 5",
+      "code": "int LongestRun(int[] nums) {\n    var set = new HashSet<int>(nums);\n    int best = 0;\n    foreach (int x in set) {\n        if (set.Contains(x - 1)) continue;\n        int y = x;\n        while (set.Contains(y + 1)) y++;\n        best = Math.Max(best, y - x + 1);\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of `nums`. Building the set is n inserts at O(1) average each. The outer loop visits each distinct value once. The inner `while` only runs from the start of a run and every value belongs to exactly one run, so across the whole method it advances at most n times: nested loops, but O(n) work in total. The set holds up to n values: O(n) space. Without the `x - 1` check the input 1, 2, ..., n would cost O(n^2)."
+    },
+    {
+      "id": "hash-tables-p3",
+      "title": "Insert, remove and pick at random in O(1)",
+      "difficulty": "Medium",
+      "prompt": "Design a set of integers with three operations, each O(1) on average. `Insert(x)` adds x and returns false if it was already present. `Remove(x)` removes x and returns false if it was absent. `GetRandom()` returns one of the current items, each with the same probability, and is only called when the set is not empty. Example: after Insert(7), Insert(4), Insert(9) and Remove(7), GetRandom returns 4 or 9 with probability 1/2 each.",
+      "insight": "**Key insight:** A list gives an O(1) random pick by index and a dictionary gives O(1) lookup, and `pos` maps each value to its slot in `vals` so the two stay in step. Removing from the middle is O(1) because you copy the **last** item into the hole, update `pos[last]`, and drop the final slot, the one place a list removes for free.\n\nNeither structure can do it alone. A `HashSet` adds and removes in O(1) but has no \"item number i\" to pick at random. A `List` picks index `rng.Next(Count)` in O(1) but needs O(n) to find a value and O(n) to remove from the middle.\n\nSo use both: `vals` holds the items, and `pos` is a **value-to-index map** that says where each item sits in `vals`. Removal from the middle becomes O(1) with one trick: copy the **last** item into the hole, record its new index, then drop the last slot, which is the one place a list removes from for free.\n\nThe order of the two dictionary updates matters. `pos[last] = i` comes before `pos.Remove(x)`: when `x` happens to be the last item itself, the first statement writes an entry for `x` and the second then deletes it. Reversed, `x` would stay in `pos` forever.\n\nThe trace shows `vals` and `pos` after each call, then `Remove(7)` one statement at a time.",
+      "trace": "call        vals       pos\nInsert(7)   [7]        7:0\nInsert(4)   [7, 4]     7:0 4:1\nInsert(9)   [7, 4, 9]  7:0 4:1 9:2\nRemove(7)   [9, 4]     9:0 4:1\n\nRemove(7): i = 0, last = 9\nvals[0] = 9     [9, 4, 9]\npos[9] = 0      7:0 4:1 9:0\nRemoveAt(2)     [9, 4]\npos.Remove(7)   4:1 9:0",
+      "code": "class RandomizedSet {\n    List<int> vals = new();\n    Dictionary<int, int> pos = new();\n    Random rng = new();\n\n    public bool Insert(int x) {\n        if (pos.ContainsKey(x)) return false;\n        pos[x] = vals.Count;\n        vals.Add(x);\n        return true;\n    }\n\n    public bool Remove(int x) {\n        if (!pos.TryGetValue(x, out int i)) {\n            return false;\n        }\n        int last = vals[vals.Count - 1];\n        vals[i] = last;\n        pos[last] = i;\n        vals.RemoveAt(vals.Count - 1);\n        pos.Remove(x);\n        return true;\n    }\n\n    public int GetRandom() {\n        return vals[rng.Next(vals.Count)];\n    }\n}",
+      "time": "O(1) average per operation",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of items stored. `Insert` is one dictionary lookup, one dictionary write and one `List.Add` (amortised O(1)). `Remove` is a lookup, two array writes, a `RemoveAt` on the last index (O(1), nothing shifts) and a dictionary removal. `GetRandom` is one random number and one index. The dictionary operations are O(1) on average, not in the worst case. Every item is stored once in the list and once in the dictionary: O(n) space."
+    },
+    {
+      "id": "hash-tables-p4",
+      "title": "A hash set with linear probing that grows",
+      "difficulty": "Hard",
+      "prompt": "Build a set of `int` values without `HashSet` and without chains: keep the values directly in an array and resolve collisions by linear probing. Support `Add(x)`, which returns false if x was already present, and `Contains(x)`. Double the array whenever it becomes more than half full. Example with 8 slots: 3, 11 and 19 all have home slot 3, so adding them in that order puts them in slots 3, 4 and 5.",
+      "insight": "**Key insight:** `Probe(x)` walks forward from the home slot `x % n` until it meets either `x` or an unused slot, and that one loop serves both operations: a used slot means present, an unused one is exactly where `x` belongs. Growing once more than half full guarantees an empty slot so probing stops and keeps runs of taken slots short; home slots depend on `n`, so `Grow` re-probes every value.\n\nThis is **open addressing**. `Probe(x)` starts at the home slot `x % length` and steps forward, wrapping around, until it reaches either the slot that holds `x` or an unused slot. Both operations are built on it: if the slot it returns is used, `x` is present; if not, that slot is exactly where `x` belongs. A separate `used` array is needed because 0 is a legal value and cannot double as the \"empty\" marker.\n\nKeeping the table at most half full does two jobs. It guarantees that an unused slot exists, so `Probe` always stops. And it keeps probe sequences short: taken slots clump into runs (clustering), and as the table fills the runs merge and grow quickly.\n\n`Grow` cannot copy the arrays across. A value's home slot depends on the length, so every value is probed again in the new, larger arrays. `Probe` reads the fields `slots` and `used`, which already point at the new arrays by then.\n\nThe trace lists the slots probed by each `Add`. The fifth value makes the table more than half full, and the second half shows where the same five values land in 16 slots. There is no `Remove`: emptying a slot would cut the probe path of values stored beyond it, so real tables leave a tombstone marker instead.",
+      "trace": "8 slots, home slot = x % 8\n\nAdd  slots probed  lands in\n3    3             3\n11   3 4           4\n19   3 4 5         5\n4    4 5 6         6\n27   3 4 5 6 7     7\n\n5 of 8 used: grow to 16 slots,\nre-adding in slot order\n\nx    slots probed  lands in\n3    3             3\n11   11            11\n19   3 4           4\n4    4 5           5\n27   11 12         12",
+      "code": "class IntSet {\n    int[] slots = new int[8];\n    bool[] used = new bool[8];\n    int count;\n\n    int Probe(int x) {\n        int n = slots.Length;\n        int i = (x & 0x7fffffff) % n;\n        while (used[i] && slots[i] != x) {\n            i = (i + 1) % n;\n        }\n        return i;\n    }\n\n    public bool Contains(int x) =>\n        used[Probe(x)];\n\n    public bool Add(int x) {\n        int i = Probe(x);\n        if (used[i]) return false;\n        slots[i] = x;\n        used[i] = true;\n        count++;\n        if (count * 2 > slots.Length) Grow();\n        return true;\n    }\n\n    void Grow() {\n        int[] old = slots;\n        bool[] was = used;\n        slots = new int[old.Length * 2];\n        used = new bool[old.Length * 2];\n        for (int j = 0; j < old.Length; j++) {\n            if (!was[j]) continue;\n            int i = Probe(old[j]);\n            slots[i] = old[j];\n            used[i] = true;\n        }\n    }\n}",
+      "time": "O(1) average per operation",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of values stored. With the table at most half full and values that spread, a probe sequence visits a constant number of slots on average, so `Add` and `Contains` are O(1) on average. Values that share a home slot, such as multiples of the length, pile into one run, and then a single operation can walk O(n) slots. `Grow` probes every value again, O(n), but doubling means the total over n adds is O(n): amortised O(1) per `Add`. The two arrays have between 2n and 4n slots: O(n) space."
+    }
+  ],
+  "questions": [
+    {
+      "id": "hash-tables-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An unsorted `int[]` of a million order ids arrives. You must answer one question in O(n) expected time: does any id occur more than once? Which approach fits?",
+      "options": [
+        "Sort the ids, then compare each with its neighbour",
+        "Add each id to a `HashSet`; stop if it is already there",
+        "Two pointers moving inward from both ends",
+        "Binary search for every id in the array"
+      ],
+      "answer": 1,
+      "explanation": "A set remembers every id already passed, so \"seen before?\" is one O(1) lookup and the whole scan is O(n) expected, with O(n) extra space. Sorting and comparing neighbours is correct but costs O(n log n), which misses the stated bound. Two pointers from the ends ({{two-pointers-opposite}}) and binary search ({{binary-search}}) both need sorted data before they mean anything.",
+      "after": 7
+    },
+    {
+      "id": "hash-tables-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given an `int[]` that may contain negative numbers, count the contiguous subarrays whose sum is exactly `k`, in O(n). Which technique fits?",
+      "options": [
+        "Sliding window that shrinks when the sum passes `k`",
+        "A `HashSet` holding every value of the array",
+        "Sort the array, then two pointers from both ends",
+        "Running prefix sum, plus a map counting earlier sums"
+      ],
+      "answer": 3,
+      "explanation": "A subarray ending here sums to `k` exactly when some earlier prefix sum equals the current prefix sum minus `k`, so a map from prefix sum to how often it has occurred settles each position in O(1) (the {{prefix-sum}} lesson builds this up). The sliding window ({{sliding-window-longest}}) is the look-alike: with negative numbers, growing the window can lower the sum, so there is no rule for when to shrink. A set of the values knows nothing about contiguous sums, and sorting destroys the contiguity the question is about.",
+      "after": 13,
+      "uses": "prefix-sum"
+    },
+    {
+      "id": "hash-tables-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An `int[]` is already sorted in ascending order. Return whether two of its elements add up to `target`, using O(1) extra space. Which approach fits best?",
+      "options": [
+        "Two pointers, one at each end, moving inward",
+        "A `HashSet` of the values passed so far",
+        "A dictionary from each value to its index",
+        "Prefix sums with a map of earlier sums"
+      ],
+      "answer": 0,
+      "explanation": "On sorted data two pointers ({{two-pointers-opposite}}) settle it in one pass with no extra memory: when the sum is too small move the left pointer up, when it is too large move the right pointer down. The hash set and the value-to-index dictionary also run in O(n), but both spend O(n) extra space, which the question rules out, and neither uses the order you were handed for free. Prefix sums ({{prefix-sum}}) are for contiguous ranges, not for pairs.",
+      "after": 11,
+      "uses": "two-pointers-opposite"
+    },
+    {
+      "id": "hash-tables-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A scheduler stores booked start times. For each request at time `t` it must find the earliest booked time that is >= `t`, while bookings are added and cancelled all the time. Which structure fits?",
+      "options": [
+        "`HashSet<int>`, probing `t`, `t + 1`, `t + 2`, ... for a hit",
+        "`Dictionary<int, int>` from each time to the next one",
+        "`SortedSet<int>`, which keeps the times in order",
+        "An unsorted `List<int>`, scanned on every request"
+      ],
+      "answer": 2,
+      "explanation": "\"The nearest key at or above `t`\" is a question about **order**, and a hash table has none: it can only say whether exactly this key is present. A `SortedSet` (see {{csharp-collections}}) keeps the times in sorted order, so adding and cancelling are O(log n) and the answer is `GetViewBetween(t, int.MaxValue).Min`. Probing `t`, `t + 1`, ... in a hash set costs as many lookups as the gap is wide. A time-to-next-time dictionary has to be rewritten on every add and cancel, and scanning a list is O(n) per request.",
+      "after": 11,
+      "uses": "csharp-collections"
+    },
+    {
+      "id": "hash-tables-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`n` bishops (n up to 200,000) stand on a huge chessboard at given `(r, c)` cells. Count the pairs of bishops that share a diagonal. Which approach fits?",
+      "options": [
+        "Test every pair with `|r1 - r2| == |c1 - c2|`",
+        "Sort by row, then sweep with two pointers",
+        "Count bishops per `r - c` and per `r + c` in dictionaries",
+        "BFS along the diagonals out of every bishop"
+      ],
+      "answer": 2,
+      "explanation": "All cells on one down-right diagonal share the same `r - c`, and all cells on one down-left diagonal share the same `r + c`. Grouping by those two computed keys gives the number m of bishops on every diagonal in O(n), and each diagonal contributes m * (m - 1) / 2 pairs. Testing every pair is correct but is about 2 * 10^10 checks at this size. Sorting by row does not put bishops of one diagonal next to each other, and walking diagonals cell by cell depends on the size of the board, not on n.",
+      "after": 9
+    },
+    {
+      "id": "hash-tables-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A **sorted** `int[]` contains many repeated values. Remove the duplicates in place, keeping one copy of each in order, and return the new length. Only O(1) extra space is allowed. Which approach fits?",
+      "options": [
+        "A `HashSet` of values seen, copying unseen ones forward",
+        "A frequency dictionary, then rewrite the array from its keys",
+        "Pointers at both ends, swapping duplicates to the back",
+        "A read pointer and a write pointer moving the same way"
+      ],
+      "answer": 3,
+      "explanation": "Because the array is sorted, equal values sit next to each other, so \"is this a duplicate?\" needs only a comparison with the last value written. A read pointer scans while a write pointer marks the next free position (the pattern taught in {{two-pointers-same}}): O(n) time, O(1) space. A seen set or a frequency dictionary answers the same question with O(n) extra memory, which the task forbids and the sorted order makes unnecessary; a dictionary would not even return the keys in order. Swapping from both ends scrambles the order that must be kept.",
+      "after": 13,
+      "uses": "two-pointers-same"
+    },
+    {
+      "id": "hash-tables-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A hash table that resizes as it grows holds `n` entries. What does one lookup cost?",
+      "options": [
+        "O(1) on average and O(1) in the worst case",
+        "O(log n) on average, O(n) in the worst case",
+        "O(1) on average, O(n) in the worst case",
+        "O(1) on average, O(log n) in the worst case"
+      ],
+      "answer": 2,
+      "explanation": "A lookup hashes the key, jumps to one bucket and compares against the entries there. With keys spread evenly and the load factor kept low by resizing, a bucket holds a constant number of entries on average: O(1). Nothing forbids every key from landing in the same bucket, and then the lookup walks all n entries: O(n). O(log n) is the cost of a structure that keeps its keys sorted, such as `SortedSet` (a balanced {{dfs-tree|binary search tree}}, in which a lookup walks one short path), not of a hash table.",
+      "after": 5
+    },
+    {
+      "id": "hash-tables-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A log file has `n` lines, each about `L` characters long. You add every line to a `HashSet<string>` to count the distinct lines. What is the expected running time?",
+      "options": [
+        "O(n)",
+        "O(n * L)",
+        "O(n log n)",
+        "O(n * L log n)"
+      ],
+      "answer": 1,
+      "explanation": "Each `Add` has to compute the hash code of the line, which reads all L characters, and when an equal line is already in the bucket `Equals` reads them again. So one operation is O(L), not O(1), and the total is O(n * L). O(n) treats a string as if it were an `int`. Nothing is sorted and no tree is involved, so there is no log factor; O(n * L log n) is what sorting the lines would cost.",
+      "after": 5
+    },
+    {
+      "id": "hash-tables-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A key class overrides `GetHashCode` as shown, and its `Equals` compares all fields correctly. What does inserting `n` distinct keys into a `Dictionary` cost in total?",
+      "code": "public override int GetHashCode() {\n    return 42;\n}",
+      "options": [
+        "O(n), because each insert is still O(1)",
+        "O(n log n), because the buckets are searched",
+        "O(n^2), because all keys share one bucket",
+        "It throws on the second key: duplicate hash code"
+      ],
+      "answer": 2,
+      "explanation": "The override is legal: equal keys do return equal hash codes. But every key goes to the same bucket, so each insert first compares the new key with all the entries already there to make sure it is not a duplicate. That is 0 + 1 + ... + (n - 1) comparisons: O(n^2) in total. The dictionary still gives correct answers; it has just turned into a list. Nothing throws, because a shared hash code is only a collision, and `Equals` still tells the keys apart.",
+      "after": 6
+    },
+    {
+      "id": "hash-tables-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This version of longest consecutive run leaves out the usual `if (set.Contains(x - 1)) continue;` line. What is its worst-case running time on `n` distinct values, counting every set operation as O(1)?",
+      "code": "var set = new HashSet<int>(nums);\nint best = 0;\nforeach (int x in set) {\n    int y = x;\n    while (set.Contains(y + 1)) y++;\n    best = Math.Max(best, y - x + 1);\n}\nreturn best;",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n sqrt(n))",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "Take the values 1 to n. Without the check every value starts its own count: 1 walks n values, 2 walks n - 1, and so on, about n^2 / 2 steps in all. The result is still correct, only slow. The missing line is what makes the standard version O(n): counting starts only where `x - 1` is absent, so each run is walked exactly once. O(n) is the tempting answer because the code still looks like one loop of O(1) set lookups.",
+      "after": 10
+    },
+    {
+      "id": "hash-tables-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A hand-written hash table starts with 16 buckets. Whenever it is full it allocates an array with **16 more** buckets (not double) and files every entry again. What is the total cost of inserting `n` keys?",
+      "options": [
+        "O(n): amortised O(1) per insert",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n sqrt(n))"
+      ],
+      "answer": 2,
+      "explanation": "A resize files every entry currently in the table. Growing by a fixed 16 means a resize after every 16 inserts, at sizes 16, 32, 48, ..., n. Those add up to about n^2 / 32, which is O(n^2). Doubling is what makes resizing cheap: then the resizes happen at sizes 16, 32, 64, ..., n, which add up to less than 2n, so n inserts cost O(n) and each is amortised O(1). O(n log n) would need about log n resizes of n entries each, but fixed steps give n / 16 resizes, not log n.",
+      "after": 5
+    },
+    {
+      "id": "hash-tables-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`s` consists of `n` lowercase letters. You count the letters into an `int[26]`, then scan `s` again and return the first index whose letter has count 1. What are the time and the extra space?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n) time, O(1) space",
+        "O(n^2) time, O(1) space",
+        "O(n log n) time, O(n) space"
+      ],
+      "answer": 1,
+      "explanation": "Two passes over the string are 2n steps, which is O(n). The counting array has 26 slots however long the string is, so the extra space is O(1). O(n) space would be right for a dictionary over an unbounded set of keys, but here the alphabet is fixed. O(n^2) describes the approach without counts: for each character, rescan the string to see whether it occurs again.",
+      "after": 8
+    },
+    {
+      "id": "hash-tables-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete Two Sum: return the indices of two different positions whose values add up to `target`.",
+      "code": "int[] TwoSum(int[] nums, int target) {\n    var seen = new Dictionary<int, int>();\n    for (int i = 0; i < nums.Length; i++) {\n        int need = [[1]];\n        if (seen.TryGetValue(need, out int j)) {\n            return new[] { j, i };\n        }\n        [[2]];\n    }\n    return new int[0];\n}",
+      "blanks": [
+        {
+          "options": [
+            "nums[i] - target",
+            "target - nums[i]",
+            "target + nums[i]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "seen[need] = i",
+            "seen[i] = nums[i]",
+            "seen[nums[i]] = i"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The partner of `nums[i]` is the value that brings the sum up to the target: `target - nums[i]`. The map must be keyed by **value** and hold the **index**, because the lookup asks \"has this value gone by, and where?\": `seen[nums[i]] = i`. `seen[i] = nums[i]` has key and value the wrong way round, so the lookup compares a needed value with indices. `seen[need] = i` files the index under the partner's value, so a later lookup only matches another element equal to this one.",
+      "after": 16
+    },
+    {
+      "id": "hash-tables-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the method that returns the chain for `key` in a chained hash map, where `buckets` is a `List<Entry>[]`. It must work for every possible hash code.",
+      "code": "List<Entry> Bucket(K key) {\n    int h = key.GetHashCode() [[1]];\n    int i = h [[2]];\n    return buckets[i] ??= new List<Entry>();\n}",
+      "blanks": [
+        {
+          "options": [
+            "% 0x7fffffff",
+            "& 0x7fffffff",
+            "^ 0x7fffffff"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "/ buckets.Length",
+            "& buckets.Length",
+            "% buckets.Length"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`GetHashCode` can return a negative number. `& 0x7fffffff` keeps the low 31 bits and clears the sign bit, so `h` is never negative; `%` would keep a negative sign and `^` only flips the lower bits, so both leave negative values negative. Then `% buckets.Length` maps `h` into the range 0 to Length - 1. Dividing does not: a large `h` gives an index far past the end. `& buckets.Length` yields only values such as 0 or the length itself, and the length is already out of range.",
+      "after": 14
+    },
+    {
+      "id": "hash-tables-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the O(n) longest consecutive run: the length of the longest sequence x, x + 1, x + 2, ... whose values all occur in `nums`.",
+      "code": "int LongestRun(int[] nums) {\n    var set = new HashSet<int>(nums);\n    int best = 0;\n    foreach (int x in set) {\n        if ([[1]]) continue;\n        int y = x;\n        while ([[2]]) y++;\n        best = Math.Max(best, [[3]]);\n    }\n    return best;\n}",
+      "blanks": [
+        {
+          "options": [
+            "set.Contains(x + 1)",
+            "!set.Contains(x - 1)",
+            "set.Contains(x - 1)"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "set.Contains(y + 1)",
+            "set.Contains(y - 1)",
+            "set.Contains(x + 1)"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "y - x",
+            "y - x + 1",
+            "y + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Counting may start only at the first value of a run, so a value is skipped when its predecessor exists: `set.Contains(x - 1)`. With the `!` the run starts are the ones skipped, and every run is measured one short or not at all. From a start, `y` climbs while the next value `y + 1` is present; testing `y - 1` or `x + 1` either never moves or never stops. When the loop ends the run covers x to y inclusive, which is `y - x + 1` values; `y - x` forgets to count `x` itself.",
+      "after": 17
+    },
+    {
+      "id": "hash-tables-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the method: return true if two equal values are at most `k` positions apart, that is `nums[i] == nums[j]` with `0 < i - j <= k`. Assume `k >= 0`.",
+      "code": "bool NearbyDup(int[] nums, int k) {\n    var last = new Dictionary<int, int>();\n    for (int i = 0; i < nums.Length; i++) {\n        if (last.TryGetValue(nums[i], out int j)\n                && [[1]]) {\n            return true;\n        }\n        [[2]];\n    }\n    return false;\n}",
+      "blanks": [
+        {
+          "options": [
+            "i - j < k",
+            "j - i <= k",
+            "i - j <= k"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "last.TryAdd(nums[i], i)",
+            "last[nums[i]] = i",
+            "last.Add(nums[i], i)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`j` is an earlier index, so the gap is `i - j` and it must be at most `k`. `j - i` is negative and passes for every duplicate; `< k` rejects a pair exactly `k` apart. The map must always hold the **latest** index of each value, because the latest occurrence is the nearest one to whatever follows: `last[nums[i]] = i` overwrites. `TryAdd` keeps the first index, so in [1, 2, 3, 1, 1] with k = 1 the last 1 is measured from index 0 instead of index 3, and the pair is missed. `Add` throws as soon as a value repeats too far apart, because the key already exists.",
+      "after": 10
+    },
+    {
+      "id": "hash-tables-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "A set keeps its items in `List<int> vals` and each item's index in `Dictionary<int, int> pos`. Complete the O(1) `Remove`, which moves the last item into the place of the removed one.",
+      "code": "bool Remove(int x) {\n    if (!pos.TryGetValue(x, out int i)) {\n        return false;\n    }\n    int last = vals[vals.Count - 1];\n    vals[i] = last;\n    [[1]];\n    vals.RemoveAt(vals.Count - 1);\n    [[2]];\n    return true;\n}",
+      "blanks": [
+        {
+          "options": [
+            "pos[x] = i",
+            "pos[last] = i",
+            "pos[last] = x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pos.Remove(last)",
+            "pos.Remove(i)",
+            "pos.Remove(x)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "After `vals[i] = last` the last item lives at index `i`, so the map must be told: `pos[last] = i`. Then the duplicate at the end is dropped and the removed key leaves the map: `pos.Remove(x)`. `pos[x] = i` changes nothing and leaves `last` pointing at an index that no longer exists. `pos[last] = x` stores a value where an index belongs. `pos.Remove(last)` deletes the item that should stay, and `pos.Remove(i)` treats an index as a key. The order shown also handles `x` being the last item: its entry is rewritten and then removed.",
+      "after": 18
+    },
+    {
+      "id": "hash-tables-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`cnt` is an empty `Dictionary<char, int>`. Arrange the lines so that the code returns the index of the first character of `s` that occurs exactly once, or -1 if there is none.",
+      "lines": [
+        "foreach (char c in s) {",
+        "    cnt[c] = cnt.GetValueOrDefault(c) + 1;",
+        "}",
+        "for (int i = 0; i < s.Length; i++) {",
+        "    if (cnt[s[i]] == 1) return i;",
+        "}",
+        "return -1;"
+      ],
+      "explanation": "Two passes. The first counts every character, and only when all counts are final can the second pass walk the string in order and return the first index whose character has count 1. Testing counts before the first pass has finished would accept a character whose repeat has not been reached yet: for `aab` it would return 0. The second pass walks the string, not the dictionary, because the answer is a position. `return -1` is reached only when no character is unique.",
+      "after": 8
+    },
+    {
+      "id": "hash-tables-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "The lesson's chained map keeps `List<Entry>[] buckets`, and `Bucket(key)` returns the chain for a key in the **current** `buckets` array, creating it if needed. Arrange the body of `Resize()`, which doubles the capacity.",
+      "lines": [
+        "var old = buckets;",
+        "buckets = new List<Entry>[old.Length * 2];",
+        "foreach (var b in old) {",
+        "    if (b == null) continue;",
+        "    foreach (var e in b) Bucket(e.key).Add(e);",
+        "}"
+      ],
+      "explanation": "Keep a reference to the old array, then install the new, larger one **before** moving anything, because `Bucket` computes the index from `buckets.Length` and must already see the new capacity. Then walk the old buckets, skipping the ones that were never created, and file each entry through `Bucket`. If the new array were installed after the loop, `Bucket` would hand back the very chain being enumerated and the `Add` would fail. Enumerating a null bucket would throw, so the null check comes first.",
+      "after": 5
+    },
+    {
+      "id": "hash-tables-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "An open-addressing set keeps `int[] slots`, `bool[] used` and `int count`, and always has at least one unused slot. Arrange the body of `bool Add(int x)`: return false if `x` is already stored, otherwise store it by linear probing and return true.",
+      "lines": [
+        "int i = (x & 0x7fffffff) % slots.Length;",
+        "while (used[i] && slots[i] != x) {",
+        "    i = (i + 1) % slots.Length;",
+        "}",
+        "if (used[i]) return false;",
+        "slots[i] = x; used[i] = true; count++;",
+        "return true;"
+      ],
+      "explanation": "Start at the home slot and step forward, wrapping around, while the slot is taken by a **different** value. The loop can stop for two reasons, and only afterwards can you tell which: a used slot means it holds `x` already, so return false; an unused slot is where `x` belongs. Testing `used[i]` before or inside the loop would reject `x` as soon as any other value sat in its way. Writing to the slot before that test would make every call return false.",
+      "after": 19
+    },
+    {
+      "id": "hash-tables-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`buckets` is a `List<Entry>[]` of length `cap` in which every bucket has been created. This should return true when `key` is stored in the map, for any key. Tap the buggy line.",
+      "code": "bool ContainsKey(K key) {\n    int i = key.GetHashCode() % cap;\n    List<Entry> b = buckets[i];\n    foreach (Entry e in b) {\n        if (e.key.Equals(key)) return true;\n    }\n    return false;\n}",
+      "bugLine": 2,
+      "fix": "    int i = (key.GetHashCode() & 0x7fffffff) % cap;",
+      "explanation": "`GetHashCode` may return a negative number, and in C# `%` keeps the sign of its left operand, so `i` can be negative and `buckets[i]` throws `IndexOutOfRangeException`. Masking with `0x7fffffff` clears the sign bit first. It passes every test that uses small positive `int` keys, which is why it survives. The rest is right: the hash code selects one chain, and `Equals` on the keys, not a comparison of hash codes, decides whether the entry is there.",
+      "after": 3
+    },
+    {
+      "id": "hash-tables-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return true exactly when `t` is a rearrangement of the characters of `s` (the same characters, each the same number of times). Tap the buggy line.",
+      "code": "bool IsAnagram(string s, string t) {\n    if (s.Length != t.Length) return false;\n    var cnt = new Dictionary<char, int>();\n    foreach (char c in s) {\n        cnt[c] = cnt.GetValueOrDefault(c) + 1;\n    }\n    foreach (char c in t) {\n        int left = cnt.GetValueOrDefault(c);\n        if (left < 0) return false;\n        cnt[c] = left - 1;\n    }\n    return true;\n}",
+      "bugLine": 9,
+      "fix": "        if (left == 0) return false;",
+      "explanation": "`left` is how many copies of `c` from `s` are still unmatched. When it is 0, `t` is using a character that `s` cannot supply, and that is the moment to fail. The test `left < 0` is one step late: it lets the count drop to -1 and only notices if the same character turns up yet again. For `aab` and `abb` the second `b` sees `left == 0`, passes, and the method returns true. The length check and the counting loop are correct, and `GetValueOrDefault` gives 0 for characters that never occurred in `s`.",
+      "after": 8
+    },
+    {
+      "id": "hash-tables-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "A chained hash map keeps `List<Entry>[] buckets`, and `Index(key, cap)` returns `(key.GetHashCode() & 0x7fffffff) % cap`. Lookups search bucket `Index(key, buckets.Length)`. This should double the capacity and keep every entry findable. Tap the buggy line.",
+      "code": "void Resize() {\n    var old = buckets;\n    buckets = new List<Entry>[old.Length * 2];\n    for (int i = 0; i < old.Length; i++) {\n        if (old[i] == null) continue;\n        foreach (Entry e in old[i]) {\n            int j = Index(e.key, old.Length);\n            buckets[j] ??= new List<Entry>();\n            buckets[j].Add(e);\n        }\n    }\n}",
+      "bugLine": 7,
+      "fix": "            int j = Index(e.key, buckets.Length);",
+      "explanation": "A bucket index depends on the capacity, so after the array has grown every entry must be filed by the **new** length. Computing it with `old.Length` puts each entry back at its old index. A later lookup uses `buckets.Length`, and for about half of the keys that is a different bucket: with capacity 8 going to 16, key 27 is stored in bucket 3 but searched for in bucket 11, and is reported missing. The other lines are fine: the old array is saved before being replaced, null buckets are skipped, and new chains are created on demand.",
+      "after": 5
+    },
+    {
+      "id": "hash-tables-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "In the lesson's chained map, `Bucket(key)` returns the chain (a `List<Entry>`) for a key and `Find(b, key)` returns the entry with that key in chain `b`, or null. Select the correct body of `Put(key, val)`, which adds the key or replaces its value.",
+      "optionsAreCode": true,
+      "options": [
+        "var b = Bucket(key);\nb.Add(new Entry { key = key, val = val });",
+        "var b = Bucket(key);\nvar e = Find(b, key);\nif (e != null) e.val = val;\nb.Add(new Entry { key = key, val = val });",
+        "var b = Bucket(key);\nvar e = Find(b, key);\nif (e != null) e.val = val;\nelse b.Add(new Entry { key = key, val = val });",
+        "var b = Bucket(key);\nvar e = Find(b, key);\nif (e == null) return;\ne.val = val;"
+      ],
+      "answer": 2,
+      "explanation": "`Put` has two cases that must exclude each other: the key is already in the chain, so its value is replaced, or it is not, so a new entry is appended. Adding without looking leaves the key in the chain twice; `Find` returns the first, older entry, so the new value is never seen. Updating and then adding anyway has the same flaw, only one line later. Returning when the key is missing means the map can never gain a key.",
+      "after": 14
+    },
+    {
+      "id": "hash-tables-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`class Pt` has `int` fields `X` and `Y` and a `string` field `Label`; none of them change after construction. Two points with the same `X` and `Y` must count as the same key in a `HashSet<Pt>`, whatever their labels. Select the pair of overrides that guarantees it.",
+      "optionsAreCode": true,
+      "options": [
+        "public override bool Equals(object o) =>\n    o is Pt p && p.X == X && p.Y == Y;\npublic override int GetHashCode() =>\n    HashCode.Combine(X, Y);",
+        "public override bool Equals(object o) =>\n    o is Pt p && p.X == X && p.Y == Y;\npublic override int GetHashCode() =>\n    base.GetHashCode();",
+        "public override bool Equals(object o) =>\n    o is Pt p && p.X == X && p.Y == Y;\npublic override int GetHashCode() =>\n    HashCode.Combine(X, Y, Label);",
+        "public override bool Equals(object o) =>\n    ReferenceEquals(this, o);\npublic override int GetHashCode() =>\n    HashCode.Combine(X, Y);"
+      ],
+      "answer": 0,
+      "explanation": "The set needs both halves to agree: `Equals` must say the two points are equal, and equal points must produce the same hash code so that they are sent to the same bucket. Comparing `X` and `Y` and hashing exactly `X` and `Y` does that. `base.GetHashCode()` is tied to the object's identity, not its fields, so two equal points almost always get different hash codes and `Equals` is never even asked. Mixing `Label` into the hash code separates points that `Equals` calls equal. With `ReferenceEquals` the two points do meet in one bucket, but are then judged different and both stored.",
+      "after": 15
+    },
+    {
+      "id": "hash-tables-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Select the snippet that leaves in `res` the number of pairs of positions `i < j` with `nums[i] + nums[j] == k`. Equal values at different positions form different pairs.",
+      "optionsAreCode": true,
+      "options": [
+        "var cnt = new Dictionary<int, int>();\nlong res = 0;\nforeach (int x in nums) {\n    cnt[x] = cnt.GetValueOrDefault(x) + 1;\n    res += cnt.GetValueOrDefault(k - x);\n}",
+        "var cnt = new Dictionary<int, int>();\nlong res = 0;\nforeach (int x in nums) {\n    res += cnt.GetValueOrDefault(k - x);\n    cnt[x] = cnt.GetValueOrDefault(x) + 1;\n}",
+        "var seen = new HashSet<int>();\nlong res = 0;\nforeach (int x in nums) {\n    if (seen.Contains(k - x)) res++;\n    seen.Add(x);\n}",
+        "var cnt = new Dictionary<int, int>();\nlong res = 0;\nforeach (int x in nums) {\n    res += cnt.GetValueOrDefault(x - k);\n    cnt[x] = cnt.GetValueOrDefault(x) + 1;\n}"
+      ],
+      "answer": 1,
+      "explanation": "For each `x`, every **earlier** occurrence of `k - x` is one pair, so add the number of partners seen so far and only then count `x` itself. Counting `x` first lets it pair with itself whenever `k - x == x`: for [3] and k = 6 that reports one pair from a single element. A `HashSet` only knows whether a partner exists, not how many, so [1, 1, 5] with k = 6 gives 1 where the answer is 2. Looking up `x - k` finds values that differ by `k`, not values that sum to it.",
+      "after": 8
+    },
+    {
+      "id": "hash-tables-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An open-addressing table has 7 slots. A key's home slot is `key % 7`, and collisions use linear probing (the next slot, wrapping from 6 to 0). Starting empty, the keys 10, 17, 5, 24, 12 are inserted in that order. In which slot does 12 end up?",
+      "options": [
+        "Slot 5",
+        "Slot 6",
+        "Slot 0",
+        "Slot 1"
+      ],
+      "answer": 2,
+      "explanation": "10 goes home to slot 3. 17 also has home 3, finds it taken and moves to 4. 5 goes home to slot 5. 24 has home 3 and walks past 3, 4 and 5 into slot 6. 12 has home 5: slot 5 is taken, slot 6 is taken, and the probe wraps around to slot 0, which is free. Slot 5 is only its home slot, slot 6 forgets that 24 was pushed there, and slot 1 skips the free slot 0.",
+      "after": 4
+    },
+    {
+      "id": "hash-tables-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What is `best` after this code runs?",
+      "code": "string s = \"abcbad\";\nvar last = new Dictionary<char, int>();\nint best = 0, start = 0;\nfor (int i = 0; i < s.Length; i++) {\n    if (last.TryGetValue(s[i], out int j)\n            && j >= start) {\n        start = j + 1;\n    }\n    last[s[i]] = i;\n    best = Math.Max(best, i - start + 1);\n}",
+      "options": [
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "answer": 1,
+      "explanation": "`last` maps each character to its latest index and `start` is the left end of a window with no repeats. The window grows to `abc` (length 3). At index 3 the `b` was last seen at index 1, inside the window, so `start` becomes 2. At index 4 the `a` was last seen at index 0, which is **before** `start`, so `j >= start` is false and the window keeps growing: `cba`, then `cbad`, length 4. Answering 5 comes from letting that stale index pull `start` back to 1; 3 stops at the first repeat.",
+      "after": 10
+    },
+    {
+      "id": "hash-tables-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about hash tables and their keys in C# are true? Select all that apply.",
+      "options": [
+        "Two keys that are equal under `Equals` must return the same `GetHashCode`",
+        "Two keys with the same `GetHashCode` must be equal under `Equals`",
+        "Two separate `int[]` arrays with equal contents are the same `Dictionary` key",
+        "Two `(int, int)` tuples with equal items are the same `Dictionary` key",
+        "Because the table resizes, every single insert is O(1), even in the worst case",
+        "With chaining, a lookup compares the key only with entries of one bucket"
+      ],
+      "answers": [
+        0,
+        3,
+        5
+      ],
+      "explanation": "Equal keys must hash alike, or an equal key would be sent to another bucket and missed. The reverse does not hold: different keys may share a hash code, which is an ordinary collision resolved by `Equals`. Arrays compare by reference, so two arrays with the same numbers are different keys, while tuples compare item by item. Resizing gives O(1) **amortised**: the insert that triggers a resize is O(n), and a bucket full of collisions is O(n) too. A lookup hashes to one bucket and never looks at the others.",
+      "after": 6
+    },
+    {
+      "id": "hash-tables-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "The class `Pt` overrides `Equals` (it compares `X` and `Y`) and `GetHashCode` (it returns `X * 31 + Y`). What does `found` hold at the end, and why?",
+      "code": "var set = new HashSet<Pt>();\nvar p = new Pt { X = 1, Y = 2 };\nset.Add(p);\np.X = 5;\nbool found = set.Contains(p);",
+      "options": [
+        "true: it is the same object, and references are compared first",
+        "true: the set files an entry again when its key changes",
+        "false: it was filed under the old hash code, not the new one",
+        "Neither: `Contains` throws because the key was modified"
+      ],
+      "answer": 2,
+      "explanation": "The set computed the hash code once, when `p` was added: 1 * 31 + 2 = 33. After `p.X = 5` the same object hashes to 157, so `Contains` looks where a key with hash code 157 would be and finds nothing, although the very object is sitting in the set. A hash set does not compare references before hashing, and it cannot notice that a field changed, so it neither files the entry again nor throws. The entry still counts in `Count` and still appears when enumerating; it just cannot be looked up. Never change a key while it is in a table.",
+      "after": 6
+    },
+    {
+      "id": "hash-tables-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A hash table holds ten million keys. When you look up one key, how many buckets does it examine?",
+      "options": [
+        "About 23, halving the range at each step",
+        "One: the bucket its hash function picks",
+        "Up to ten million, one after another",
+        "Every bucket that comes before the key's own"
+      ],
+      "answer": 1,
+      "explanation": "The table runs the key through the hash function, gets a number, and that number names one bucket; it looks only there. That is why the cost is about the same for ten keys or ten million: O(1) on average. Halving a range is how a sorted array is searched, and checking the buckets one after another is the scan that a hash table exists to avoid."
+    },
+    {
+      "id": "hash-tables-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You keep `n` user ids in a sorted array so that binary search finds any id in O(log n). What does adding one new id cost?",
+      "options": [
+        "O(1): write it in the next free slot",
+        "O(log n): binary search finds its place",
+        "O(n): later ids must shift to make room",
+        "O(n log n): the array is sorted again"
+      ],
+      "answer": 2,
+      "explanation": "Binary search does find the place in O(log n), but the array must stay sorted, so every id after that place moves one slot along: O(n) in the worst case. Appending at the end would be O(1) but breaks the order that binary search relies on. This is the gap a hash table fills: O(1) on average for both finding and adding."
+    },
+    {
+      "id": "hash-tables-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A table has 8 buckets. Two keys have the hash codes 21 and 37. Which buckets do they go to?",
+      "options": [
+        "2 and 4",
+        "5 and 4",
+        "21 and 37",
+        "5 and 5"
+      ],
+      "answer": 3,
+      "explanation": "The bucket is `hash code % capacity`, the remainder after dividing by 8: 21 = 2 * 8 + 5 and 37 = 4 * 8 + 5, so both keys go to bucket 5. 2 and 4 are the quotients, not the remainders. The hash codes themselves cannot be used as indices, because an array of 8 buckets has no slot 21 or 37."
+    },
+    {
+      "id": "hash-tables-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these could **not** be used as the hash function of a table with string keys?",
+      "options": [
+        "The length of the string",
+        "A new random number on every call",
+        "The code of its first character",
+        "The sum of all its character codes"
+      ],
+      "answer": 1,
+      "explanation": "A hash function must be deterministic: the same key has to give the same number every time, or a key stored under one number would be looked for under another and never found. A random number breaks that. The other three are legal but poor: they always give the same answer for the same string, yet they send many different strings to the same bucket."
+    },
+    {
+      "id": "hash-tables-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A chained table has 8 buckets, an `int` key is its own hash code, and each new entry is appended to the end of its chain. The keys 5, 13, 8 and 21 are added in that order. A lookup of 21 then walks its chain from the front. How many stored keys does it compare with 21, counting the one that matches?",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "5, 13 and 21 all leave remainder 5 when divided by 8, so they share the chain of bucket 5 in the order they were added, while 8 goes to bucket 0. The lookup jumps to bucket 5 and walks the chain: 5 no, 13 no, 21 yes, three comparisons. It is not 1, because the hash code only picks the bucket, and not 4, because other buckets are never looked at."
+    },
+    {
+      "id": "hash-tables-c06",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An open-addressing table has 5 slots, a key's home slot is `key % 5`, and it uses linear probing. The keys 7, 12 and 17 are inserted in that order. Then 12 is removed by blanking its slot, with no tombstone. What does a search for 17 report?",
+      "options": [
+        "Found, in slot 4",
+        "Found, in slot 3",
+        "Not found: it checks all 5 slots first",
+        "Not found: it stops at the blank slot 3"
+      ],
+      "answer": 3,
+      "explanation": "7 takes its home slot 2, 12 is pushed on to slot 3 and 17 to slot 4. A search walks forward from the home slot and stops at the first unused slot, so with slot 3 blanked it sees 7 in slot 2, then the hole, and reports 17 missing although it is still in slot 4. A tombstone in slot 3 would tell the search to keep walking, which is why removal needs one."
+    },
+    {
+      "id": "hash-tables-c07",
+      "after": 9,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Each event has a time `t`, a non-negative `int` counting seconds since midnight. You want a dictionary of lists that puts events from the same hour of the day together. Which key does that?",
+      "options": [
+        "`t % 3600`",
+        "`t / 3600`",
+        "`t / 60`",
+        "`t`"
+      ],
+      "answer": 1,
+      "explanation": "A grouping key must be identical for every member of a group and different between groups. Integer division by 3600 gives the hour number, which is the same for every second of that hour. `t % 3600` is the position inside the hour, so it would put 01:00:05 and 02:00:05 together; `t / 60` groups by minute, and `t` itself puts nearly every event in a group of its own."
+    },
+    {
+      "id": "hash-tables-c08",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Longest consecutive run on `nums = [10, 5, 11, 6, 12, 7]`: from which values does the algorithm start counting upward?",
+      "options": [
+        "From every value, one count each",
+        "From 5 only, the smallest value",
+        "From 5 and 10, which have no `x - 1`",
+        "From 7 and 12, the ends of the runs"
+      ],
+      "answer": 2,
+      "explanation": "Counting starts only where `x - 1` is not in the set: 4 is absent, so 5 starts a run (5, 6, 7), and 9 is absent, so 10 starts one (10, 11, 12). The other four values each have their predecessor in the set and are skipped at once. Starting from every value is the O(n^2) version, and the smallest value is not the only start, because there are two separate runs."
+    },
+    {
+      "id": "hash-tables-c09",
+      "after": 12,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You add `n` different keys, one at a time, to an empty `HashSet<int>`. The keys spread evenly over the buckets, and the set doubles its array whenever it gets too full. Which pair of costs is right?",
+      "options": [
+        "Slowest single add O(1); all n adds O(n)",
+        "Slowest single add O(n); all n adds O(n^2)",
+        "Slowest single add O(n); all n adds O(n)",
+        "Slowest single add O(log n); all n adds O(n log n)"
+      ],
+      "answer": 2,
+      "explanation": "An add that triggers a resize files every entry again, so that one call is O(n). Because the array doubles, resizes are rare and their costs add up to less than 2n, so all n adds together are O(n): amortised O(1) each. O(n^2) in total would need a resize on almost every add, and saying that no add is slower than O(1) forgets the resizes."
+    },
+    {
+      "id": "hash-tables-c10",
+      "after": 15,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The template's map never resizes: it always has 16 buckets. It now holds 1,600 keys that spread evenly. About how many entries does one lookup walk through at most?",
+      "options": [
+        "1",
+        "16",
+        "100",
+        "1,600"
+      ],
+      "answer": 2,
+      "explanation": "1,600 entries over 16 buckets is about 100 per chain, and a lookup walks one chain. With a fixed number of buckets the chains grow in step with n, so every operation is O(n) until a `Resize` is added. One entry per bucket is what resizing keeps true, and 1,600 would need every key in a single bucket."
+    },
+    {
+      "id": "hash-tables-c11",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `a` and `n` after this code runs?",
+      "code": "var set = new HashSet<string>(\n    StringComparer.OrdinalIgnoreCase);\nset.Add(\"Cat\");\nbool a = set.Add(\"cat\");\nint n = set.Count;",
+      "options": [
+        "`a` is true, `n` is 2",
+        "`a` is false, `n` is 1",
+        "`a` is true, `n` is 1",
+        "`a` is false, `n` is 2"
+      ],
+      "answer": 1,
+      "explanation": "The comparer passed to the constructor decides which keys are equal, and `OrdinalIgnoreCase` treats `Cat` and `cat` as the same key. The second `Add` therefore finds the key already present, returns false and leaves the count at 1. Without the comparer the two strings differ in their first character and both would be stored."
+    },
+    {
+      "id": "hash-tables-c12",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A `RandomizedSet` has `vals = [3, 8, 5]` and `pos` holding 3:0, 8:1 and 5:2. What do `vals` and `pos` hold after `Remove(3)`?",
+      "options": [
+        "`vals` [8, 5]; `pos` 8:0, 5:1",
+        "`vals` [5, 8]; `pos` 5:0, 8:1",
+        "`vals` [5, 8]; `pos` 8:1, 5:2",
+        "`vals` [5, 8, 5]; `pos` 5:0, 8:1"
+      ],
+      "answer": 1,
+      "explanation": "`i` is 0 and `last` is 5. The 5 is copied into the hole at index 0, `pos[5]` is set to 0, the last slot is dropped and 3 leaves the map: `vals` is [5, 8] and `pos` is 5:0, 8:1. [8, 5] is what shifting everything left would give, which costs O(n). Leaving `pos` at 5:2 forgets to record the moved item's new index, which would point past the end of the list."
+    },
+    {
+      "id": "hash-tables-c13",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "An `IntSet` has 8 slots and holds only two values: 5, in slot 5, and 13, in slot 6. Suppose `Grow` runs now and moves to 16 slots. In which slots are 5 and 13 afterwards?",
+      "options": [
+        "5 and 6",
+        "5 and 13",
+        "10 and 12",
+        "5 and 14"
+      ],
+      "answer": 1,
+      "explanation": "`Grow` probes every value again in the new arrays, and the home slot is now `x % 16`: 5 goes to slot 5 and 13 to slot 13, its own home, so the collision is gone. Copying the arrays across would leave 13 in slot 6, where a search starting at slot 13 would never find it. Doubling the slot numbers has nothing to do with where a value hashes."
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Lets the app compile on macOS and Linux too (it only runs on Windows). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>AlgoReps</AssemblyName>
+    <Version>1.1.0</Version>
+    <RootNamespace>AlgoReps.Windows</RootNamespace>
+    <!-- Taskbar, title bar and Explorer icon (WPF windows use the exe's icon by default). -->
+    <ApplicationIcon>AlgoInterviewWorkout.ico</ApplicationIcon>
+    <!-- WPF's Fluent theme (light and dark, follows Windows) is marked experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AlgoReps.Core\AlgoReps.Core.csproj" />
+  </ItemGroup>
+
+  <!-- The same lessons and problems the iOS and Mac app use: one copy, in the Swift app's folder. -->
+  <ItemGroup>
+    <None Include="..\..\..\Interviewer\Resources\Content\*.json" Link="Content\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,995 @@
+{
+  "id": "sliding-window-fixed",
+  "title": "Sliding Window (Fixed Size)",
+  "tagline": "Keep a window of exactly k elements and update its summary in O(1) per step, turning O(n * k) rescans into O(n).",
+  "lesson": {
+    "idea": "Many problems ask about **every block of exactly k consecutive elements**: the best sum, the number of vowels, whether the letters match a pattern. Recomputing each block from scratch costs O(k) per block, O(n * k) overall.\n\nTwo neighbouring windows share k - 1 elements. When the right edge moves to index `r`, exactly one element enters (`a[r]`) and exactly one leaves (`a[r - k]`). If the window's summary can be updated for one entering and one leaving element in O(1), the whole scan is O(n).\n\nThe invariant (the fact that stays true after every step): after the add and the remove at step `r`, the state describes exactly the k elements from `a[r - k + 1]` to `a[r]`, both included. The first full window ends at `r == k - 1`; before that the state covers fewer than k elements and must not be read as an answer.\n\nThis works when a removal can be **undone cheaply**: a sum (subtract), a count array or a dictionary of counts (decrement). A maximum cannot be undone with one variable, which is why the maximum of every window needs a different structure: a monotonic deque, a queue that keeps only the values that could still become the maximum, taught in the {{mono-stack}} lesson.",
+    "deepDive": [
+      {
+        "title": "The problem: every block of k",
+        "blocks": [
+          {
+            "text": "You have a list of numbers, say one per day, and want the best total over any 4 days in a row. A block of consecutive elements is called a **window**. An array of n elements has n - k + 1 windows of length k.\n\nThe obvious approach adds up each window from scratch: k additions per window, (n - k + 1) * k in total. For 7 days and k = 4 that is 4 windows and 16 additions. For n = 100,000 and k = 50,000 it is about 2.5 billion. That is O(n * k), and it becomes O(n^2) when k grows with n.\n\nThe waste is easy to see once you look at two windows side by side."
+          }
+        ]
+      },
+      {
+        "title": "Neighbours share almost everything",
+        "blocks": [
+          {
+            "figure": "index:   0  1  2  3  4  5  6\nvalue:   6  2  9  1  4  8  3\n\na[0..3]  6  2  9  1            = 18\na[1..4]     2  9  1  4         = 16"
+          },
+          {
+            "text": "The two windows share 2, 9 and 1. Moving one step to the right changes exactly two things: 4 **enters** on the right and 6 **leaves** on the left. So the new sum is the old sum plus 4 minus 6: 18 + 4 - 6 = 16. Two operations, whatever k is.\n\nThat is the whole technique. Keep a small summary of the current window, called the **state** (here, the sum). At each step update it for the one element that enters and the one that leaves. Never look again at the k - 1 elements the two windows share."
+          }
+        ]
+      },
+      {
+        "title": "The slide, step by step",
+        "blocks": [
+          {
+            "text": "One index `r` walks the array. It is the **right edge**: the newest element in the window."
+          },
+          {
+            "figure": "a = [6, 2, 9, 1, 4, 8, 3], k = 4\n\nr  in  out  sum  window    best\n0  6        6    not full\n1  2        8    not full\n2  9        17   not full\n3  1        18   a[0..3]   18\n4  4   6    16   a[1..4]   18\n5  8   2    22   a[2..5]   22\n6  3   9    16   a[3..6]   22"
+          },
+          {
+            "text": "Seven additions and three subtractions replaced 16 additions, and the gap widens as n and k grow.\n\nFor the first k - 1 steps the window is still filling up. Its sum is a partial sum and must not be read as an answer. From `r = k - 1` on, the sum describes exactly the last k elements, ending at `r`."
+          }
+        ]
+      },
+      {
+        "title": "The index arithmetic",
+        "blocks": [
+          {
+            "text": "There is no left pointer variable. The left edge is always computed from `r`, and this is where the off-by-one bugs live."
+          },
+          {
+            "figure": "k = 4, r = 5\n\nindex:   0  1  2  3  4  5  6\n              [----------]\n\nright edge       r          = 5\nleft edge        r - k + 1  = 2\nleaving index    r - k      = 1\nfirst full at    r = k - 1  = 3\nwindows in all   n - k + 1  = 4"
+          },
+          {
+            "text": "Check the left edge by counting: from `r - k + 1` to `r` inclusive is k elements. The element that leaves is the one just **outside** the new window, `a[r - k]`. Subtracting `a[r - k + 1]` instead removes an element that is still inside.\n\nThe first full window ends at index `k - 1`, not `k`, because indices start at 0. Testing `r >= k` before reading an answer silently skips the first window."
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "text": "The same skeleton with a different state: the most vowels in any k consecutive letters. The state is a counter."
+          },
+          {
+            "code": "int MaxVowels(string s, int k) {\n    int cnt = 0, best = 0;\n    for (int r = 0; r < s.Length; r++) {\n        if (IsVowel(s[r])) cnt++;\n        if (r >= k && IsVowel(s[r - k])) cnt--;\n        if (r >= k - 1) {\n            best = Math.Max(best, cnt);\n        }\n    }\n    return best;\n}\n\nbool IsVowel(char c) {\n    return \"aeiou\".IndexOf(c) >= 0;\n}"
+          },
+          {
+            "text": "Three lines carry the pattern: **enter** (`s[r]`), **leave** (`s[r - k]`, only once something exists to leave), **read** (only when the window is full). For `queueing` with k = 4 the count reaches 4 at the window `ueue`.\n\nThere is no inner loop: each step does one enter and at most one leave, so the scan is O(n) however large k is. The lesson's template is this loop with a sum. Some solutions build the first window in its own loop and slide from `r = k`; that is the same idea in two loops."
+          }
+        ]
+      },
+      {
+        "title": "State 2: a table of counts",
+        "blocks": [
+          {
+            "text": "When the question is about **which** values are in the window (how many distinct, do the letters match), one number is not enough. Keep a count per value."
+          },
+          {
+            "code": "var cnt = new Dictionary<int, int>();\ncnt[7] = cnt.GetValueOrDefault(7) + 1; // 7:1\ncnt[7] = cnt.GetValueOrDefault(7) + 1; // 7:2\ncnt[5] = cnt.GetValueOrDefault(5) + 1; // 5:1\nint distinct = cnt.Count;              // 2\nif (--cnt[5] == 0) cnt.Remove(5);\ndistinct = cnt.Count;                  // 1"
+          },
+          {
+            "text": "`GetValueOrDefault(x)` returns 0 for a missing key, where `cnt[x]` would throw. Removing a key when its count hits 0 keeps `cnt.Count` equal to the number of distinct values inside the window.\n\nWhy counts and not a `HashSet`? When a 7 leaves the window, another 7 may still be inside. A set cannot tell; a count of 2 dropping to 1 can. For lowercase letters an `int[26]` indexed by `c - 'a'` does the same job faster."
+          }
+        ]
+      },
+      {
+        "title": "State 3: need and missing",
+        "blocks": [
+          {
+            "text": "Finding every anagram of `p` inside `s` is a fixed window of length `p.Length`. Comparing two count tables at every step works but costs 26 operations each time. Two small pieces of state avoid that.\n\n`need[c]` is how many more copies of `c` the window still requires. It goes **negative** for letters the window has too many of. `missing` is how many required letters are still absent in total."
+          },
+          {
+            "code": "// the letter at s[r] enters\nint c = s[r] - 'a';\nif (need[c] > 0) missing--;\nneed[c]--;\n\n// the letter at s[r - m] leaves\nint d = s[r - m] - 'a';\nneed[d]++;\nif (need[d] > 0) missing++;"
+          },
+          {
+            "text": "Here `need` is an `int[26]` and `m` is `p.Length`. The lesson's anagram problem folds each pair into one line, such as `if (need[c]-- > 0) missing--;`, where the comparison sees the value **before** the decrement."
+          },
+          {
+            "figure": "p = \"aab\", s = \"caabab\"\nstart: need a:2 b:1 c:0, missing 3\n\nr  in out  need a  b  c  missing\n0  c            2  1 -1  3\n1  a            1  1 -1  2\n2  a            0  1 -1  1\n3  b  c         0  0  0  0  match at 1\n4  a  a         0  0  0  0  match at 2\n5  b  a         1 -1  0  1"
+          },
+          {
+            "text": "At `r = 0` the `c` is not wanted, so `need` goes to -1 and `missing` does not move. At `r = 5` a second `b` enters as surplus (-1) while a needed `a` leaves, so one letter is missing again. `missing == 0` means the window is an anagram, and its start is `r - p.Length + 1`."
+          }
+        ]
+      },
+      {
+        "title": "What cannot slide",
+        "blocks": [
+          {
+            "text": "The trick depends on **undoing** the element that leaves. A sum undoes by subtracting, a count by decrementing.\n\nA maximum cannot be undone. The window `[9, 2, 3]` has max 9. When 9 leaves, the new max is somewhere among the survivors, and a single variable holding 9 does not say where. Rescanning the window costs O(k) per step and brings back O(n * k).\n\nWindow maximum or minimum needs a **monotonic deque**: a queue, open at both ends, that keeps only the values that could still become the maximum. The {{mono-stack}} lesson teaches it. Window median needs two heaps, one holding the smaller half of the window and one the larger half (see {{heap}}), or a structure that keeps the window sorted. The test to apply: can I update my state in O(1) when one element leaves?"
+          }
+        ]
+      },
+      {
+        "title": "Telling it apart from its siblings",
+        "blocks": [
+          {
+            "text": "The cue for this variant: **the window length is known before the scan starts**. It is stated (\"k consecutive\", \"of size k\"), implied by another input (an anagram of `p` has length `p.Length`), or counted from the data first (a block holding all the 1s)."
+          },
+          {
+            "bullets": [
+              "**Fixed window** (this one): one index `r`, the left edge is `r - k + 1`, no `while` loop.",
+              "**Longest window**: the length is the unknown and you want it large. The left edge is its own variable, moved by a `while` when the window breaks a limit. See {{sliding-window-longest}}.",
+              "**Shortest window**: the length is the unknown and you want it small. The left edge moves while the window still meets the goal. See {{sliding-window-shortest}}.",
+              "**Two pointers**: the answer is a pair of positions ({{two-pointers-opposite}}) or an in-place rewrite ({{two-pointers-same}}), and no summary of the elements in between is kept."
+            ]
+          },
+          {
+            "text": "A concrete trio: \"largest sum of any 3 consecutive values\" is fixed. \"Longest subarray with sum at most 10\" is the longest window. \"Shortest subarray with sum at least 10\" is the shortest window."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "state               time      space\nsum or counter      O(n)      O(1)\nint[26] counts      O(n)      O(1)\ndictionary counts   O(n)      O(k)\nSubstring per step  O(n * k)  O(k)\nbrute force         O(n * k)  O(1)"
+          },
+          {
+            "text": "Each index enters once and leaves at most once, with O(1) work each time: that is the O(n). With zero counts removed, a dictionary holds at most k keys once each step is done. Anything that touches the whole window at each step, such as `Substring`, a sort or a fresh scan, puts the factor k back. Comparing two 26-entry count arrays at each step stays O(n), but with a constant of 26."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The statement fixes the length: 'k consecutive', 'subarray of size k', 'substring of length k'.",
+      "The length is fixed implicitly: every anagram or permutation of `p` is a window of length `p.Length`.",
+      "You need an answer for every window, or the best window, and each answer is a sum, a count or a frequency table.",
+      "The brute force is O(n * k) because it rescans blocks that overlap almost entirely.",
+      "The window length is derived from the data first: 'group all the 1s together' means a window as long as the number of 1s.",
+      "A circular array with a fixed block length: let `r` run past the end and index with `r % n`."
+    ],
+    "notWhen": [
+      "If the window length is the unknown (longest or shortest subarray meeting a condition), use a **flexible sliding window**, whose left edge is a variable of its own, because the left edge must move by a data-dependent amount. See {{sliding-window-longest}} and {{sliding-window-shortest}}.",
+      "If queries ask for sums of many arbitrary ranges `[l, r]` of different lengths, use **prefix sums** (running totals stored once, so that any range sum is one subtraction; see {{prefix-sum}}) because one pass of a window cannot serve unrelated lengths.",
+      "If each window needs its maximum or minimum, use a **monotonic deque** (a queue of the values that could still become the maximum, taught in {{mono-stack}}) because a maximum cannot be 'subtracted' when it leaves.",
+      "If each window needs its median or k-th largest, use **two heaps** (one for the smaller half of the window and one for the larger half, as the {{heap}} lesson does for a running median) or a structure that keeps the window sorted, because the middle or k-th value depends on the order of the elements, not on a running total."
+    ],
+    "template": "int MaxSumOfK(int[] a, int k) {\n    int sum = 0;\n    int best = int.MinValue;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        if (r >= k) sum -= a[r - k];\n        if (r >= k - 1) {\n            best = Math.Max(best, sum);\n        }\n    }\n    return best;\n}",
+    "templateNotes": [
+      "`sum += a[r]` is the enter step; it runs for every `r`.",
+      "`if (r >= k) sum -= a[r - k]` is the leave step. The element leaving is `a[r - k]`, the one just left of the new window start `r - k + 1`.",
+      "`r >= k - 1` means the window is full and starts at `r - k + 1`. Read answers only inside this check.",
+      "`best` starts at `int.MinValue`, not 0, so all-negative arrays work. The code assumes `1 <= k <= a.Length`; otherwise no window is ever full.",
+      "To customise, swap the three state lines: what to add, what to remove, what to record. For counts use an `int[26]` or a `Dictionary<int, int>`."
+    ],
+    "walkthrough": "Take `a = [2, 1, 5, 1, 3, 2]`, `k = 3`.\n\nr=0: add 2, sum 2. Not full yet.\nr=1: add 1, sum 3. Not full yet.\nr=2: add 5, sum 8. `r >= k - 1`, so the window `a[0..2]` is full: best 8.\nr=3: add 1 (sum 9), remove `a[0]` = 2 (sum 7). Window `a[1..3]`, best stays 8.\nr=4: add 3 (sum 10), remove `a[1]` = 1 (sum 9). Window `a[2..4]`, best 9.\nr=5: add 2 (sum 11), remove `a[2]` = 5 (sum 6). Window `a[3..5]`, best stays 9.\n\nReturn 9, from the window `[5, 1, 3]`.",
+    "time": "O(n)",
+    "space": "O(1)",
+    "complexityWhy": "Each index enters once and leaves at most once, and each step does O(1) work, so the scan is O(n) no matter how large k is. Space is O(1) for a sum or a fixed-size count array; a dictionary of counts holds at most k keys, so O(k). The bound breaks if the per-step work is not O(1): comparing two 26-entry arrays costs 26 operations per step, and calling `Substring` or re-sorting the window costs O(k) or more per step.",
+    "pitfalls": [
+      "Removing `a[r - k + 1]` instead of `a[r - k]`: that element is the new window's first element and is still inside.",
+      "Recording when `r >= k` instead of `r >= k - 1`, which silently skips the first window.",
+      "Starting `best` at 0 when sums can be negative.",
+      "With a dictionary of counts, forgetting to remove a key when its count hits 0, so `Count` no longer equals the number of distinct values.",
+      "Integer division when computing an average: `sum / k` truncates unless one side is a `double`.",
+      "Sizing the result as `n - k` instead of `n - k + 1`, or not handling `k > a.Length` (no window exists)."
+    ],
+    "csharpTips": [
+      "`cnt[x] = cnt.GetValueOrDefault(x) + 1;` increments a `Dictionary<int, int>` count without a `ContainsKey` branch.",
+      "`if (--cnt[x] == 0) cnt.Remove(x);` keeps `cnt.Count` equal to the number of distinct values in the window.",
+      "For lowercase letters use `int[] cnt = new int[26]` indexed by `c - 'a'`; it is faster and simpler than a dictionary.",
+      "Use `long` for the running sum when values can reach 10^9, and cast before dividing: `(double)sum / k`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "sliding-window-fixed-p1",
+      "title": "Maximum average of k consecutive elements",
+      "difficulty": "Easy",
+      "prompt": "Given `int[] a` and `k` with `1 <= k <= a.Length`, return the largest average of any `k` consecutive elements as a `double`. Example: `a = [3, -1, 4, 10, -2]`, `k = 2` gives 7.0, from the window `[4, 10]`.",
+      "insight": "**Key insight:** Every window has the same length, so the window with the largest sum also has the largest average, and you only divide once at the end. Keep the first `k` elements' sum, then slide by adding `a[r]` and subtracting `a[r - k]`, so each step is O(1) instead of re-summing the window.\n\nEvery window has the same length, so the largest average is just the largest sum divided by `k`. Build the first window's sum, then slide: add the entering element and subtract the one `k` positions behind it. Compare sums as integers and divide once at the end, casting to `double` so the division does not truncate.",
+      "code": "double FindMaxAverage(int[] a, int k) {\n    int sum = 0;\n    for (int i = 0; i < k; i++) sum += a[i];\n    int best = sum;\n    for (int r = k; r < a.Length; r++) {\n        sum += a[r] - a[r - k];\n        best = Math.Max(best, sum);\n    }\n    return (double)best / k;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. The first loop does k additions and the second does n - k steps of O(1), so n steps in total regardless of k. Only `sum` and `best` are stored."
+    },
+    {
+      "id": "sliding-window-fixed-p2",
+      "title": "Find all anagrams of p in s",
+      "difficulty": "Medium",
+      "prompt": "Given lowercase strings `s` and `p` (`p` non-empty), return every start index in `s` of a substring that is an anagram of `p`. Example: `s = \"bacdcab\"`, `p = \"abc\"` gives `[0, 4]` (the substrings `bac` and `cab`).",
+      "insight": "**Key insight:** Every anagram of `p` has length `m`, so the window never grows or shrinks; `need` is decremented as letters enter and incremented as they leave. `missing` is the number of letters still required: an entering letter lowers it only when `need` was positive, a leaving letter raises it only when `need` was not negative. A match is just `missing == 0`, with no 26-way compare.\n\nEvery anagram of `p` has length `p.Length`, so slide a window of exactly that length. `need[c]` holds how many more copies of `c` the window still requires (negative means surplus), and `missing` counts required letters not yet covered.\n\nAn entering letter reduces `missing` only if it was still needed (`need > 0` before the decrement). A leaving letter increases it only if it was not surplus (`need >= 0` before the increment). `missing == 0` means the window matches, with no 26-way comparison per step.\n\nThere is no `r >= m - 1` check before recording: `missing` starts at m and each entering letter lowers it by at most 1, so it cannot reach 0 until m letters are inside.",
+      "code": "IList<int> FindAnagrams(string s, string p) {\n    var res = new List<int>();\n    int m = p.Length, missing = m;\n    int[] need = new int[26];\n    foreach (char c in p) need[c - 'a']++;\n    for (int r = 0; r < s.Length; r++) {\n        if (need[s[r] - 'a']-- > 0) missing--;\n        if (r >= m) {\n            int old = s[r - m] - 'a';\n            if (need[old]++ >= 0) missing++;\n        }\n        if (missing == 0) res.Add(r - m + 1);\n    }\n    return res;\n}",
+      "time": "O(n + m)",
+      "space": "O(1)",
+      "complexityWhy": "n is `s.Length`, m is `p.Length`. Building `need` is O(m); the scan is n steps of O(1) because `missing` replaces the per-window comparison of two count arrays. `need` has a fixed 26 entries, so extra space is O(1) besides the output list."
+    },
+    {
+      "id": "sliding-window-fixed-p3",
+      "title": "Distinct values in every window",
+      "difficulty": "Medium",
+      "prompt": "Given `int[] a` and `k` with `1 <= k <= a.Length`, return an array whose i-th entry is the number of distinct values in `a[i .. i + k - 1]`. Example: `a = [1, 2, 1, 3, 3]`, `k = 3` gives `[2, 3, 2]`.",
+      "insight": "**Key insight:** A set cannot tell when the last copy of a value has left, so keep a count per value instead. Increment for the entering element, decrement for the leaving one, and remove the key when its count hits 0; then `cnt.Count` is exactly the number of distinct values in the window at every step.\n\nA set is not enough, because when a value leaves the window another copy of it may still be inside. Keep a count per value: increment for the entering element, decrement for the leaving one, and delete the key when its count reaches 0. Then `cnt.Count` is exactly the number of distinct values in the current window.\n\nThe table runs the example: `in` and `out` are the entering and leaving values, and `counts` is the dictionary (value:count) after the step. At `r = 3` a 1 leaves while another 1 is still inside, so its count drops to 1 and the key stays.",
+      "code": "int[] DistinctPerWindow(int[] a, int k) {\n    int n = a.Length;\n    int[] res = new int[n - k + 1];\n    var cnt = new Dictionary<int, int>();\n    for (int r = 0; r < n; r++) {\n        int x = a[r];\n        cnt[x] = cnt.GetValueOrDefault(x) + 1;\n        if (r >= k) {\n            int old = a[r - k];\n            if (--cnt[old] == 0) cnt.Remove(old);\n        }\n        if (r >= k - 1) {\n            res[r - k + 1] = cnt.Count;\n        }\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(k)",
+      "complexityWhy": "n is `a.Length`. Each step does a constant number of dictionary operations, each O(1) on average. Because zero-count keys are removed, the dictionary never holds more than k keys, so extra space is O(k) plus the n - k + 1 output entries.",
+      "trace": "a = [1, 2, 1, 3, 3], k = 3\n\nr in out counts         distinct\n0 1      1:1            not full\n1 2      1:1 2:1        not full\n2 1      1:2 2:1        2\n3 3  1   1:1 2:1 3:1    3\n4 3  2   1:1 3:2        2\n\nresult: [2, 3, 2]"
+    },
+    {
+      "id": "sliding-window-fixed-p4",
+      "title": "Minimum swaps to group all 1s (circular)",
+      "difficulty": "Medium",
+      "prompt": "A binary array `a` is **circular** (the last element is adjacent to the first). A swap exchanges the values at any two positions. Return the minimum number of swaps needed so that all the 1s sit in one contiguous block. Example: `[0, 1, 0, 1, 1, 0, 0]` gives 1; `[1, 1, 0, 0, 1]` gives 0 because the block may wrap around.",
+      "insight": "**Key insight:** The final block must be exactly `k` long, where `k` is the number of 1s, and each 0 inside it costs one swap, so the answer is `k` minus the most 1s any `k`-window already holds; the window size comes from the data. For wrap-around, run `r` up to `n + k - 2` and index with `r % n`, which visits every circular window once.\n\nThe final block must be exactly `k` long, where `k` is the number of 1s, so the window size comes from the data. For a chosen block position, every 0 inside it needs one swap with a 1 outside, so the cost is `k` minus the 1s already inside: maximise the 1s in a window of size `k`. In the first example k = 3 and the best window holds two 1s, so the answer is 3 - 2 = 1.\n\nFor the wrap-around, let `r` run up to `n + k - 2` and index with `r % n`, which visits each of the n circular windows exactly once. (The leaving index `r - k` never actually reaches n here; its `% n` is just a uniform habit.)\n\nThe table runs the second example. `r%n` is the index actually read, `ones` is the count after the step, and `window` lists the indices covered. From `r = 5` the window wraps past the end, and the last one (indices 4, 0, 1) already holds all three 1s.",
+      "code": "int MinSwaps(int[] a) {\n    int n = a.Length, k = 0;\n    foreach (int x in a) k += x;\n    int ones = 0, best = 0;\n    for (int r = 0; r < n + k - 1; r++) {\n        ones += a[r % n];\n        if (r >= k) ones -= a[(r - k) % n];\n        if (r >= k - 1) {\n            best = Math.Max(best, ones);\n        }\n    }\n    return k - best;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length` and k is the number of 1s (k <= n). Counting the 1s is one pass; the sliding loop runs n + k - 1 < 2n steps of O(1). Only a few integers are stored.",
+      "trace": "a = [1, 1, 0, 0, 1], n = 5, k = 3\n\nr r%n in out ones window    best\n0 0   1      1    not full\n1 1   1      2    not full\n2 2   0      2    0,1,2     2\n3 3   0  1   1    1,2,3     2\n4 4   1  1   1    2,3,4     2\n5 0   1  0   2    3,4,0     2\n6 1   1  0   3    4,0,1     3\n\nswaps = k - best = 3 - 3 = 0"
+    }
+  ],
+  "questions": [
+    {
+      "id": "sliding-window-fixed-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given `int[] sales` (one entry per day) and `k`, return the largest total over any `k` consecutive days. Which approach fits best?",
+      "options": [
+        "Flexible window that shrinks while invalid",
+        "Fixed-size window with a running sum",
+        "Sort descending and add the first k values",
+        "Max-heap holding the k largest values"
+      ],
+      "answer": 1,
+      "explanation": "The length is fixed at `k` and the answer is a sum, so slide one window: add the entering day, subtract the day that left, O(n). A flexible window, whose left edge moves on its own (the {{sliding-window-longest|longest}} and {{sliding-window-shortest|shortest}} window lessons), is for when the length is the unknown. Sorting or a heap (a structure that hands back its largest item first; see {{heap}}) picks the k largest values anywhere in the array and ignores the word **consecutive**.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-fixed-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Return true if `s2` contains some permutation of `s1` as a contiguous substring. Both are lowercase and up to 10^4 long. Which approach fits best?",
+      "options": [
+        "Backtracking over every permutation of s1",
+        "Fixed window comparing sums of char codes",
+        "Fixed window of s1.Length with letter counts",
+        "Sort both strings, then compare them"
+      ],
+      "answer": 2,
+      "explanation": "Every permutation of `s1` has length `s1.Length` and the same letter counts, so slide a window of that length over `s2` and maintain counts in O(1) per step. Comparing sums of character codes is a tempting shortcut but gives false positives: `ad` and `bc` have the same sum. Backtracking (building every ordering one choice at a time; see {{backtracking-basic}}) enumerates up to m! permutations, and sorting the whole strings tests whether they are anagrams of each other, not whether one hides inside the other.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-fixed-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given an array of positive integers and a `target`, return the length of the shortest contiguous subarray whose sum is at least `target`. Which approach fits best?",
+      "options": [
+        "Flexible window: grow right, shrink left while valid",
+        "Fixed-size window with a running sum",
+        "Sort descending and take values until the sum fits",
+        "Monotonic deque of window maximums"
+      ],
+      "answer": 0,
+      "explanation": "The window **length is what you are solving for**, so it cannot be fixed. Because the values are positive, growing the window only increases the sum and shrinking only decreases it, which is exactly what a flexible window needs (the {{sliding-window-shortest}} lesson): O(n). A fixed window would have to be rerun for every candidate length. Sorting destroys contiguity, and a monotonic deque (a queue that tracks the largest value of each window; see {{mono-stack}}) answers a different question.",
+      "after": 9,
+      "uses": "sliding-window-shortest"
+    },
+    {
+      "id": "sliding-window-fixed-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "For every window of `k` consecutive elements, output the window's maximum. Both `n` and `k` can be 10^5. Which approach runs in O(n)?",
+      "options": [
+        "Fixed window with one `max` variable updated on entry",
+        "Max-heap of the window with lazy deletion",
+        "Prefix maximum array, subtracting at the left edge",
+        "Monotonic deque of indices, values decreasing"
+      ],
+      "answer": 3,
+      "explanation": "A sum can be repaired when an element leaves (subtract it); a maximum cannot. If the element leaving is the current max, a single `max` variable has no idea what the runner-up is. A monotonic deque (a queue you can remove from at both ends, taught in {{mono-stack}}) keeps exactly the candidates that could still become the maximum, each index entering and leaving once, for O(n). A max-heap (a structure that always hands back its largest entry; see {{heap}}) with lazy deletion (out-of-date entries stay inside and are skipped when they reach the top) works but is O(n log n), and prefix maximums (the largest value among the first i elements, for each i) cannot be 'subtracted' at the left edge.",
+      "after": 8,
+      "uses": "mono-stack"
+    },
+    {
+      "id": "sliding-window-fixed-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An array of 10^5 integers never changes. You must answer 10^5 queries, each asking for the sum of `a[l..r]` for an arbitrary `l` and `r`. Which approach fits best?",
+      "options": [
+        "Prefix sums: build once, one subtraction per query",
+        "Fixed window with a running sum, restarted per query",
+        "Flexible window that grows and shrinks per query",
+        "Monotonic deque holding candidates per query"
+      ],
+      "answer": 0,
+      "explanation": "The queries have unrelated positions and lengths, so there is no single window to slide. Prefix sums (an array `pre` of running totals; see {{prefix-sum}}) pay O(n) once and then answer any range as `pre[r + 1] - pre[l]` in O(1). Restarting a window per query costs O(r - l) each, up to O(n * q) in total. A fixed window only helps when every range has the same length and the ranges are visited in order.",
+      "after": 11,
+      "uses": "prefix-sum"
+    },
+    {
+      "id": "sliding-window-fixed-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A row of `n` cards has point values. You must take exactly `k` cards, each time from the left end or the right end of what remains. Maximise the total. Which approach is correct and O(n)?",
+      "options": [
+        "Greedy: always take the larger of the two end cards",
+        "Fixed window of size n - k: minimise the sum left behind",
+        "Interval DP over every (left, right) pair",
+        "Sort the values and add up the k largest"
+      ],
+      "answer": 1,
+      "explanation": "Whatever you take, the cards left behind form one contiguous block of length `n - k`. So the best total is the array sum minus the smallest sum of any window of size `n - k`: a fixed window in disguise. Greedy fails on `[2, 100, 1, 1, 3]` with `k = 2`: it takes 3 then 2 for 5, but taking 2 then 100 gives 102. Interval DP, which fills a table with one answer for every (left, right) pair of cards still on the table (dynamic programming is introduced in {{dp-1d}}), is correct but quadratic, and sorting ignores that only end cards can be taken.",
+      "after": 11
+    },
+    {
+      "id": "sliding-window-fixed-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The template adds `a[r]`, subtracts `a[r - k]` and updates `best` once per index. What is its running time for an array of length `n` and window size `k`?",
+      "options": [
+        "O(n * k)",
+        "O(n log k)",
+        "O(n)",
+        "O(n log n)"
+      ],
+      "answer": 2,
+      "explanation": "Each index is added once and subtracted at most once, and every step is O(1), so the total is O(n) and does not depend on `k` at all. O(n * k) is the brute force that re-adds all k elements of every window. Nothing is sorted or kept in a heap (a structure whose inserts cost O(log n) each; see {{heap}}), so no log factor appears.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-fixed-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Find All Anagrams: `s` has length `n`, `p` has length `m`, and the alphabet has `S` symbols (treat `S` as a variable). The solution keeps two count arrays and compares them with a loop at every window position. Running time?",
+      "options": [
+        "O(n * m)",
+        "O(m + n * S)",
+        "O(n + m)",
+        "O(n * m * S)"
+      ],
+      "answer": 1,
+      "explanation": "Counting `p` costs O(m). Sliding costs O(1) per step to update the counts, but the comparison loop touches all `S` entries at each of the n positions, giving O(m + n * S). The n * S term disappears only after replacing the comparison with a running `missing` or `matches` counter. O(n * m) describes rebuilding the counts of every window from scratch.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-fixed-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A brute-force anagram finder takes each of the `n - m + 1` substrings of length `m`, copies it to a `char[]`, sorts it with `Array.Sort`, and compares it to the sorted pattern. Running time?",
+      "options": [
+        "O(n log n)",
+        "O(n * m)",
+        "O(n + m log m)",
+        "O(n * m log m)"
+      ],
+      "answer": 3,
+      "explanation": "Each window costs O(m) to copy, O(m log m) to sort and O(m) to compare, so the sort dominates: O(m log m) per window, across about n windows. O(n * m) forgets the sort. O(n + m log m) would be true only if the pattern were sorted once and each window were then handled in O(1), which is what the count-array sliding window achieves without sorting at all.",
+      "after": 13
+    },
+    {
+      "id": "sliding-window-fixed-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Distinct values per window of size `k` over `n` elements. A solution keeps a `Dictionary<int, int> cnt` plus a separate `distinct` counter, and decrements counts for leaving elements but **never removes keys** whose count reaches 0. Worst-case size of the dictionary?",
+      "options": [
+        "O(k): at most one key per window slot",
+        "O(1): counts are updated in place",
+        "O(n): one key per distinct value ever seen",
+        "O(log n): keys are reused as counts hit 0"
+      ],
+      "answer": 2,
+      "explanation": "A key is created the first time a value appears and is never deleted, so the dictionary grows to the number of distinct values in the **whole array**, up to n. The O(k) bound holds only when zero-count keys are removed, because then every key corresponds to a value currently inside the window. The answers stay correct here thanks to the separate counter, but the space guarantee is lost.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-fixed-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Sliding window maximum over `n` elements with window `k`. A solution pushes every (value, index) pair into a max-heap and, before reading the top, pops while the top's index is outside the window. Nothing else is ever removed. Worst-case running time?",
+      "options": [
+        "O(n log k)",
+        "O(n log n)",
+        "O(n * k)",
+        "O(n)"
+      ],
+      "answer": 1,
+      "explanation": "Stale entries are removed only when they reach the top. On an increasing array the newest element is always the top, so nothing is ever popped and the heap grows to n entries: each push is O(log n) (the {{heap}} lesson shows why), total O(n log n). O(n log k) would need the heap to stay at size k, which requires deleting the exact element that leaves the window. O(n) is what a monotonic deque achieves, the window-maximum structure taught in {{mono-stack}}.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-fixed-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "To count distinct substrings of length `k` in a string of length `n`, a solution runs a fixed window and calls `set.Add(s.Substring(r - k + 1, k))` on a `HashSet<string>` at each full window. Running time?",
+      "options": [
+        "O(n)",
+        "O(n + k)",
+        "O(n log n)",
+        "O(n * k)"
+      ],
+      "answer": 3,
+      "explanation": "The loop has about n iterations, but each one is not O(1): `Substring` copies k characters and the set must hash (and on a hash match, compare) all k of them; hashing means computing from the characters where the string is stored, as {{hash-tables}} explains. That hidden factor makes it O(n * k) time, and up to O(n * k) memory for the stored strings. Getting to O(n) needs a rolling hash (one number that stands for the window's k characters and is updated by arithmetic when one character enters and one leaves, the way a running sum is) or another encoding that is updated in O(1) per step.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-fixed-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the single-loop template: the max sum of `k` consecutive elements (`1 <= k <= a.Length`).",
+      "code": "int sum = 0, best = int.MinValue;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[[[1]]];\n    if (r >= [[2]]) best = Math.Max(best, sum);\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "r - k + 1",
+            "r - k",
+            "r - k - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "k",
+            "k + 1",
+            "k - 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "After adding `a[r]`, the window should be `a[r - k + 1 .. r]`, so the element that no longer belongs is the one just before its start: `a[r - k]`. Removing `a[r - k + 1]` throws away the window's own first element. The window first holds k elements when `r == k - 1` (indices 0 to k - 1), so recording from `r >= k` would skip the very first window.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the code that returns the sum of every window of size `k`, exactly one entry per window (`1 <= k <= a.Length`).",
+      "code": "int[] res = new int[[[1]]];\nint sum = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[r - k];\n    if (r >= k - 1) res[[[2]]] = sum;\n}\nreturn res;",
+      "blanks": [
+        {
+          "options": [
+            "a.Length - k",
+            "a.Length - k + 1",
+            "a.Length - k - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "r - k + 1",
+            "r - k",
+            "r"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Window starts run from 0 to `n - k` inclusive, which is `n - k + 1` windows; sizing the array `n - k` makes the last store throw. The window that ends at `r` starts at `r - k + 1`, and that start index is the window's position in the result. `r - k` is the index of the element that just left, and it is -1 for the first full window.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Find All Anagrams. `need[c]` is how many more copies of letter `c` the window still requires (negative = surplus) and `missing` is the number of required letters not yet covered. Complete the two tests.",
+      "code": "int m = p.Length, missing = m;\nint[] need = new int[26];\nforeach (char c in p) need[c - 'a']++;\nfor (int r = 0; r < s.Length; r++) {\n    if (need[s[r] - 'a']-- [[1]]) missing--;\n    if (r >= m) {\n        int old = s[r - m] - 'a';\n        if (need[old]++ [[2]]) missing++;\n    }\n    if (missing == 0) res.Add(r - m + 1);\n}",
+      "blanks": [
+        {
+          "options": [
+            "> 0",
+            ">= 0",
+            "== 0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "> 0",
+            "< 0",
+            ">= 0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The post-decrement and post-increment compare the value **before** the update. An entering letter helps only if the window still needed it, i.e. `need` was positive: `> 0`. A leaving letter hurts only if it was not surplus; surplus letters have a negative `need` before they leave, so the test is `>= 0`. Using `>= 0` on entry counts a surplus letter as progress, and `> 0` on exit forgets that a letter with `need == 0` was exactly filling a requirement.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-fixed-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the code that appends the number of distinct values in each window of size `k` to `res`.",
+      "code": "var cnt = new Dictionary<int, int>();\nfor (int r = 0; r < a.Length; r++) {\n    cnt[a[r]] = cnt.GetValueOrDefault(a[r]) + 1;\n    if (r >= k) {\n        int old = a[r - k];\n        if ([[1]]) cnt.Remove(old);\n    }\n    if (r >= k - 1) res.Add([[2]]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "cnt[old]-- == 0",
+            "--cnt[old] == 1",
+            "--cnt[old] == 0"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "cnt[a[r]]",
+            "cnt.Count",
+            "r - k + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The pre-decrement `--cnt[old]` lowers the count and tests the **new** value, so the key is removed exactly when no copy of `old` remains. The post-decrement form compares the old value, which is at least 1, so nothing is ever removed and `cnt.Count` keeps counting values that already left. Testing `== 1` deletes a key while one copy is still inside. With zero-count keys removed, `cnt.Count` is the number of distinct values; `cnt[a[r]]` is only the multiplicity of the newest element.",
+      "after": 6
+    },
+    {
+      "id": "sliding-window-fixed-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Return the start index of the **leftmost** window of size `k` with the maximum sum (`1 <= k <= a.Length`).",
+      "code": "long sum = 0, best = long.MinValue;\nint start = -1;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[r - k];\n    if (r >= k - 1 && sum [[1]] best) {\n        best = sum;\n        start = [[2]];\n    }\n}\nreturn start;",
+      "blanks": [
+        {
+          "options": [
+            ">=",
+            ">",
+            "<"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "r - k",
+            "r",
+            "r - k + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Scanning left to right, a strict `>` replaces the answer only when a later window is truly better, so ties keep the earliest window; `>=` would return the rightmost of the tied windows. The window ending at `r` holds `a[r - k + 1 .. r]`, so its start is `r - k + 1`. `r - k` is the index that just left the window, one position too far left.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the 'build the first window, then slide' version that leaves the max sum of `k` consecutive elements in `best`.",
+      "lines": [
+        "int sum = 0;",
+        "for (int i = 0; i < k; i++) sum += a[i];",
+        "int best = sum;",
+        "for (int r = k; r < a.Length; r++) {",
+        "    sum += a[r] - a[r - k];",
+        "    best = Math.Max(best, sum);",
+        "}"
+      ],
+      "explanation": "The first loop sums `a[0..k-1]`, and only then can `best` be seeded with that sum, which is how the first window gets counted. The slide starts at `r = k`: one statement adds the entering element and subtracts `a[r - k]`, and `best` must be updated after it so that it sees the new window. Updating `best` before the slide statement would never record the final window.",
+      "after": 14
+    },
+    {
+      "id": "sliding-window-fixed-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the code that counts windows of size `k` whose average is at least `t` (it compares the sum against `t * k`). `sum` and `count` start at 0.",
+      "lines": [
+        "for (int r = 0; r < a.Length; r++) {",
+        "    sum += a[r];",
+        "    if (r < k - 1) continue;",
+        "    if (sum >= t * k) count++;",
+        "    sum -= a[r - k + 1];",
+        "}"
+      ],
+      "explanation": "This variant removes the left element **after** using the window, so the element to drop is the window's own first element `a[r - k + 1]`, not `a[r - k]`. The add must come before the `continue`, otherwise the first k - 1 elements are never included. The test must come before the removal, or it would see only k - 1 elements, and the removal must come after the `continue` because `r - k + 1` is negative until the window is full.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "A binary array `a` (not circular): arrange the code that leaves in `min` the fewest swaps needed to make all the 1s contiguous.",
+      "lines": [
+        "int k = 0;",
+        "foreach (int x in a) k += x;",
+        "int ones = 0, min = k;",
+        "for (int r = 0; r < a.Length; r++) {",
+        "    ones += a[r] - (r >= k ? a[r - k] : 0);",
+        "    if (r >= k - 1) min = Math.Min(min, k - ones);",
+        "}"
+      ],
+      "explanation": "The block of 1s must have length `k`, the number of 1s, so `k` has to be counted before anything else, and `min` can only be seeded with `k` (the worst case: a window with no 1s) after that count is finished. Inside the loop the window's count of 1s is updated first and read second; reading before updating would evaluate a stale window. A window of size `k` holding `ones` 1s needs `k - ones` swaps, one per 0 inside it.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-fixed-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the maximum average of `k` consecutive elements as a `double` (`1 <= k <= a.Length`). Tap the buggy line.",
+      "code": "double MaxAvg(int[] a, int k) {\n    int sum = 0;\n    for (int i = 0; i < k; i++) sum += a[i];\n    int best = sum;\n    for (int r = k; r < a.Length; r++) {\n        sum += a[r] - a[r - k];\n        best = Math.Max(best, sum);\n    }\n    return best / k;\n}",
+      "bugLine": 9,
+      "fix": "    return (double)best / k;",
+      "explanation": "`best` and `k` are both `int`, so `best / k` is integer division: it truncates before the result is converted to `double`, turning 12.75 into 12. Casting one operand first forces floating-point division. The window logic is fine: the first loop builds `a[0..k-1]`, the slide starts at `r = k`, and `a[r - k]` is the element that leaves.",
+      "after": 14
+    },
+    {
+      "id": "sliding-window-fixed-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should return the largest sum of `k` consecutive elements. Values may be negative and `1 <= k <= a.Length`. Tap the buggy line.",
+      "code": "int sum = 0, best = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[r - k];\n    if (r >= k - 1) best = Math.Max(best, sum);\n}\nreturn best;",
+      "bugLine": 1,
+      "fix": "int sum = 0, best = int.MinValue;",
+      "explanation": "With `best` starting at 0, an array whose every window sum is negative (for example `[-3, -1, -2]` with `k = 2`) returns 0, a sum that no window has. Seeding with `int.MinValue` (or with the first window's sum) fixes it. The other lines are the standard template: remove `a[r - k]` once `r >= k`, and record from `r >= k - 1`.",
+      "after": 12
+    },
+    {
+      "id": "sliding-window-fixed-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the largest sum of a window of size `k` whose elements are all distinct, or 0 if there is no such window. Values are positive. Tap the buggy line.",
+      "code": "var cnt = new Dictionary<int, int>();\nlong sum = 0, res = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    cnt[a[r]] = cnt.GetValueOrDefault(a[r]) + 1;\n    if (r >= k) {\n        int old = a[r - k];\n        sum -= old;\n        cnt.Remove(old);\n    }\n    if (cnt.Count == k) res = Math.Max(res, sum);\n}\nreturn res;",
+      "bugLine": 9,
+      "fix": "        if (--cnt[old] == 0) cnt.Remove(old);",
+      "explanation": "`cnt.Remove(old)` deletes the key even when another copy of `old` is still inside the window, so `cnt.Count` undercounts and valid windows are skipped: on `[1, 1, 2, 3]` with `k = 3` the window `[1, 2, 3]` is missed. The count must be decremented and the key removed only when it reaches 0. `cnt.Count == k` is a correct test: k distinct keys in a window of at most k elements means the window is full and has no duplicates.",
+      "after": 6
+    },
+    {
+      "id": "sliding-window-fixed-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Inside `for (int r = 0; r < s.Length; r++)`, which body keeps `cnt` equal to the number of vowels in the current window of size `k` and tracks the best full window in `best`?",
+      "optionsAreCode": true,
+      "options": [
+        "if (IsVowel(s[r])) cnt++;\nif (r > k && IsVowel(s[r - k])) cnt--;\nif (r >= k - 1) best = Math.Max(best, cnt);",
+        "if (IsVowel(s[r])) cnt++;\nif (r >= k && IsVowel(s[r - k + 1])) cnt--;\nif (r >= k - 1) best = Math.Max(best, cnt);",
+        "if (IsVowel(s[r])) cnt++;\nif (r >= k && IsVowel(s[r - k])) cnt--;\nif (r >= k - 1) best = Math.Max(best, cnt);",
+        "if (IsVowel(s[r])) cnt++;\nif (r >= k && IsVowel(s[r - k])) cnt--;\nif (r >= k) best = Math.Max(best, cnt);"
+      ],
+      "answer": 2,
+      "explanation": "The element to drop is `s[r - k]`, starting at the first step where the window would otherwise hold k + 1 characters, which is `r == k`. Using `r > k` leaves `s[0]` counted forever; using `s[r - k + 1]` removes a character that is still inside the window. The window is first full at `r == k - 1`, so recording only from `r >= k` skips the first window (and returns 0 when `k == s.Length`).",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`need` and `have` are `int[26]` letter counts (`need` is filled from `p`, and `m = p.Length`). Which loop correctly returns whether `s` contains a permutation of `p`?",
+      "optionsAreCode": true,
+      "options": [
+        "for (int r = 0; r < s.Length; r++) {\n    have[s[r] - 'a']++;\n    if (r >= m) have[s[r - m] - 'a']--;\n    if (have.SequenceEqual(need)) return true;\n}\nreturn false;",
+        "for (int r = 0; r < s.Length; r++) {\n    have[s[r] - 'a']++;\n    if (r >= m - 1) have[s[r - m + 1] - 'a']--;\n    if (have.SequenceEqual(need)) return true;\n}\nreturn false;",
+        "for (int r = 0; r < s.Length; r++) {\n    have[s[r] - 'a']++;\n    if (r > m) have[s[r - m] - 'a']--;\n    if (have.SequenceEqual(need)) return true;\n}\nreturn false;",
+        "for (int r = 0; r < s.Length; r++) {\n    have[s[r] - 'a']++;\n    if (have.SequenceEqual(need)) return true;\n    if (r >= m) have[s[r - m] - 'a']--;\n}\nreturn false;"
+      ],
+      "answer": 0,
+      "explanation": "After adding `s[r]` the window must shrink back to m characters by dropping `s[r - m]`, and only then is it compared. Dropping `s[r - m + 1]` from `r >= m - 1` leaves just m - 1 characters, so the arrays can never be equal. `r > m` skips the removal at `r == m`, leaving `s[0]` counted forever. Comparing before the removal tests m + 1 characters at every step after the first window, so only a match at index 0 is ever found.",
+      "after": 7
+    },
+    {
+      "id": "sliding-window-fixed-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` is circular with `n = a.Length` and `1 <= k <= n`. Which snippet leaves in `best` the largest sum of `k` consecutive elements, where a window may wrap past the end? Before it runs, `sum = 0` and `best = int.MinValue`.",
+      "optionsAreCode": true,
+      "options": [
+        "for (int r = 0; r < n; r++) {\n    sum += a[r % n];\n    if (r >= k) sum -= a[(r - k) % n];\n    if (r >= k - 1) best = Math.Max(best, sum);\n}",
+        "for (int r = 0; r < n + k - 1; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[(r - k) % n];\n    if (r >= k - 1) best = Math.Max(best, sum);\n}",
+        "for (int r = 0; r < n + k - 1; r++) {\n    sum += a[r % n];\n    if (r >= k) sum -= a[(r - k) % n];\n    if (r >= k) best = Math.Max(best, sum);\n}",
+        "for (int r = 0; r < n + k - 1; r++) {\n    sum += a[r % n];\n    if (r >= k) sum -= a[(r - k) % n];\n    if (r >= k - 1) best = Math.Max(best, sum);\n}"
+      ],
+      "answer": 3,
+      "explanation": "A circular array has n windows of size k, one per start index 0..n-1, so the right edge must run to `n + k - 2` with `r % n` for the entering element. Stopping at `r < n` only covers the windows that do not wrap. Indexing `a[r]` without the modulo throws once `r` reaches n. Recording from `r >= k` instead of `r >= k - 1` drops the window that starts at index 0.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-fixed-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `a = [4, -1, 2, 7, -5]` and `k = 2`?",
+      "code": "int sum = 0, best = int.MinValue;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    if (r >= k) sum -= a[r - k];\n    if (r >= k - 1) best = Math.Max(best, sum);\n}\nreturn best;",
+      "options": [
+        "3",
+        "9",
+        "12",
+        "7"
+      ],
+      "answer": 1,
+      "explanation": "The window sums are 4 + (-1) = 3, (-1) + 2 = 1, 2 + 7 = 9 and 7 + (-5) = 2, so the maximum is 9. 12 is what you get if nothing is ever removed (the running prefix goes 4, 3, 5, 12, 7), 3 is just the first window, and 7 is the largest single element rather than a window of two.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-fixed-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this add to `res` for `a = [1, 2, 1, 3, 3]` and `k = 3`?",
+      "code": "var cnt = new Dictionary<int, int>();\nvar res = new List<int>();\nfor (int r = 0; r < a.Length; r++) {\n    cnt[a[r]] = cnt.GetValueOrDefault(a[r]) + 1;\n    if (r >= k) cnt[a[r - k]]--;\n    if (r >= k - 1) res.Add(cnt.Count);\n}",
+      "options": [
+        "2, 3, 3",
+        "2, 3, 2",
+        "2, 2, 2",
+        "3, 3, 3"
+      ],
+      "answer": 0,
+      "explanation": "The code decrements the leaving value's count but never removes the key. Windows `[1, 2, 1]` and `[2, 1, 3]` give 2 and 3 correctly. At `r = 4` the value 2 leaves and its count drops to 0, but the key stays, so `cnt.Count` is still 3 even though the window `[1, 3, 3]` has only 2 distinct values. `2, 3, 2` is what a correct version (remove the key at count 0) would produce.",
+      "after": 16
+    },
+    {
+      "id": "sliding-window-fixed-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A fixed window of size `k` ends at index `r` (inclusive) in an array of length `n >= k`. Which statements are true? Select all that apply.",
+      "options": [
+        "The window's first index is r - k + 1",
+        "The first full window is reached when r == k - 1",
+        "The element that left when a[r] entered is a[r - k + 1]",
+        "There are n - k + 1 windows in total",
+        "The running-sum update is only valid for non-negative values"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "A window of k elements ending at `r` covers `r - k + 1 .. r`, so the first full one ends at `r = k - 1` and the element that just fell out is `a[r - k]`, not `a[r - k + 1]` (that one is the current first element). Starts range over 0..n-k, giving n - k + 1 windows. Adding and subtracting works for any integers; the non-negativity requirement belongs to the flexible window (see {{sliding-window-longest}}), where shrinking must be guaranteed to reduce the sum.",
+      "after": 4
+    },
+    {
+      "id": "sliding-window-fixed-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "A window of size `k` over arbitrary `int` values slides one step. Which summaries can be updated in O(1) (average, for hash operations) from the entering and leaving elements alone, using only scalars or a table of counts, with no deque, heap or rescan? Select all that apply.",
+      "options": [
+        "Sum of the window",
+        "Maximum of the window",
+        "Number of distinct values (with a count per value)",
+        "XOR of all elements in the window",
+        "Median of the window",
+        "How many elements equal a given x"
+      ],
+      "answers": [
+        0,
+        2,
+        3,
+        5
+      ],
+      "explanation": "Sum and XOR are invertible: subtracting or XOR-ing the leaving element exactly undoes its contribution. Counts are invertible too, which covers both 'how many equal x' and the number of distinct values (decrement, and drop the key at zero). Maximum and median are not: when the current maximum leaves, nothing in a scalar or a count table over arbitrary ints tells you the runner-up, so they need an ordered structure: a monotonic deque for the maximum (see {{mono-stack}}) or two heaps for the median (see {{heap}}).",
+      "after": 8
+    },
+    {
+      "id": "sliding-window-fixed-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A window of 50 consecutive readings moves one position to the right. How does the sliding technique get the new window's sum from the old one?",
+      "options": [
+        "Add up all 50 readings of the new window again",
+        "Add the 1 reading that entered, subtract the 1 that left",
+        "Add up the 49 shared readings, then the new one",
+        "Subtract the old sum from the total of all readings"
+      ],
+      "answer": 1,
+      "explanation": "Neighbouring windows share 49 of their 50 readings, so only two things change: one reading enters on the right and one leaves on the left. Updating the sum for those two is O(1) per step, which is what makes the whole scan O(n). Adding the 50 readings again, or the 49 shared ones, is the O(n * k) brute force the technique exists to avoid."
+    },
+    {
+      "id": "sliding-window-fixed-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "An array has `n = 10` elements and `k = 3`. Each window is summed from scratch, starting at 0 and adding its elements one at a time. How many windows of length `k` are there, and how many additions is that in total?",
+      "options": [
+        "7 windows, 21 additions",
+        "10 windows, 30 additions",
+        "8 windows, 10 additions",
+        "8 windows, 24 additions"
+      ],
+      "answer": 3,
+      "explanation": "There are n - k + 1 = 10 - 3 + 1 = 8 windows, starting at indices 0 to 7, and summing each from scratch costs k = 3 additions: 8 * 3 = 24. Seven comes from n - k, which forgets that start index 0 counts too. Ten would need a window starting at every index, but the last two starts do not have 3 elements left."
+    },
+    {
+      "id": "sliding-window-fixed-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [3, 8, 1, 5, 2, 7]`. The window `a[2..4]` has sum 8. Which update gives the sum of the next window, `a[3..5]`?",
+      "options": [
+        "8 + 7 - 1 = 14",
+        "8 + 7 - 5 = 10",
+        "8 + 7 = 15",
+        "8 + 2 - 1 = 9"
+      ],
+      "answer": 0,
+      "explanation": "Moving one step right, `a[5]` = 7 enters and `a[2]` = 1, the old window's first element, leaves: 8 + 7 - 1 = 14, which is 5 + 2 + 7. Subtracting 5 removes an element that is still inside the new window. Adding 7 without subtracting leaves four elements in the sum, and 2 was already inside, so it does not enter."
+    },
+    {
+      "id": "sliding-window-fixed-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A window slides one step to the right and its sum goes from 20 to 23. The value that entered is 9. What value left?",
+      "options": [
+        "3",
+        "12",
+        "6",
+        "14"
+      ],
+      "answer": 2,
+      "explanation": "The new sum is the old sum plus the entering value minus the leaving value: 20 + 9 - x = 23, so x = 6. Answering 3 takes the change in the sum as the leaving value and ignores the 9 that entered. Nothing else changes, because the elements the two windows share are never touched."
+    },
+    {
+      "id": "sliding-window-fixed-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A sum-of-`k` window slides over `a = [3, 1, 4, 1, 5]` with `k = 3`. Which sums are read as answers, in order?",
+      "options": [
+        "3, 4, 8, 6, 10",
+        "8, 9, 14",
+        "8, 6, 10",
+        "6, 10"
+      ],
+      "answer": 2,
+      "explanation": "The window is still filling at r = 0 and r = 1, so the partial sums 3 and 4 are not answers. The first full window ends at r = k - 1 = 2 with sum 8, then 8 + 1 - 3 = 6 and 6 + 5 - 1 = 10. `8, 9, 14` adds each entering element but never subtracts the one that leaves, and `6, 10` skips the first full window."
+    },
+    {
+      "id": "sliding-window-fixed-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [10, -4, -5, 2]` and `k = 3`. What is the largest sum of 3 consecutive values?",
+      "options": [
+        "10",
+        "1",
+        "6",
+        "-7"
+      ],
+      "answer": 1,
+      "explanation": "The only full windows are `a[0..2]` with sum 1 and `a[1..3]` with sum -7, so the answer is 1. 10 and 6 are the partial sums at r = 0 and r = 1, while the window is still filling up; reading them as answers reports a block of fewer than 3 values. A sum counts only from r = k - 1 = 2 onwards."
+    },
+    {
+      "id": "sliding-window-fixed-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A fixed window has `k = 5` and its right edge is at `r = 11`. Which index is the window's left edge, and which index just left the window?",
+      "options": [
+        "Left edge 6, leaving index 5",
+        "Left edge 7, leaving index 7",
+        "Left edge 7, leaving index 6",
+        "Left edge 6, leaving index 6"
+      ],
+      "answer": 2,
+      "explanation": "The left edge is r - k + 1 = 11 - 5 + 1 = 7: counting 7, 8, 9, 10, 11 gives 5 elements. The element that left is the one just outside, at r - k = 6. Taking 6 as the left edge makes the window 6 elements long, and treating index 7 as the one that left removes an element that is still inside."
+    },
+    {
+      "id": "sliding-window-fixed-c08",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`p = \"ab\"`, so `need` starts as a:1, b:1 and `missing` as 2. The letters `b`, `b` enter the window (nothing leaves yet). What are the need count for `b` and `missing` afterwards?",
+      "options": [
+        "need for `b` is -1, `missing` is 0",
+        "need for `b` is 0, `missing` is 1",
+        "need for `b` is -1, `missing` is 1",
+        "need for `b` is 0, `missing` is 0"
+      ],
+      "answer": 2,
+      "explanation": "The first `b` was needed (need 1, above 0), so `missing` drops to 1 and the need count to 0. The second `b` is surplus: its need is not above 0, so `missing` does not move, and the count goes negative, to -1. Lowering `missing` for the surplus copy would give 0 and report a match while an `a` is still absent."
+    },
+    {
+      "id": "sliding-window-fixed-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The window `[7, 4, 5]` has sum 16 and max 7, each kept in one variable. It slides one step: 7 leaves and 2 enters. What happens to the two summaries?",
+      "options": [
+        "The sum becomes 11 in one step; the max stays 7, as 2 is smaller",
+        "The sum becomes 11 in one step; the max becomes 2, the entering value",
+        "The sum becomes 11 in one step; the new max, 5, needs the survivors",
+        "Both need a rescan, since the largest element has left the window"
+      ],
+      "answer": 2,
+      "explanation": "The sum undoes the leaving element by subtraction: 16 - 7 + 2 = 11. The max cannot be undone: once 7 leaves, the variable holding 7 says nothing about where the next largest value is, so finding 5 means looking at the surviving elements. Keeping 7 reports a value that is no longer in the window."
+    },
+    {
+      "id": "sliding-window-fixed-c10",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does the template return for `a = [4, 2]` and `k = 3`?",
+      "code": "int MaxSumOfK(int[] a, int k) {\n    int sum = 0;\n    int best = int.MinValue;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        if (r >= k) sum -= a[r - k];\n        if (r >= k - 1) {\n            best = Math.Max(best, sum);\n        }\n    }\n    return best;\n}",
+      "options": [
+        "6, the sum of the whole array",
+        "0, because `best` is never updated",
+        "It throws when it reads `a[r - k]`",
+        "`int.MinValue`, because no window is ever full"
+      ],
+      "answer": 3,
+      "explanation": "With `k` larger than `a.Length`, `r` never reaches `k - 1` = 2, so the read step never runs and `best` keeps its starting value, `int.MinValue`. The sum does reach 6, but that is a partial sum of a window that never filled. Nothing throws, because the leave step is guarded by `r >= k`; the template simply assumes `1 <= k <= a.Length`."
+    },
+    {
+      "id": "sliding-window-fixed-c11",
+      "after": 15,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "In `FindAnagrams`, a letter leaves the window while its `need` count is -1 (the window holds one surplus copy of it). What does `if (need[old]++ >= 0) missing++;` do?",
+      "options": [
+        "`need` becomes 0 and `missing` is unchanged",
+        "`need` becomes 0 and `missing` goes up by 1",
+        "`need` stays -1 and `missing` is unchanged",
+        "`need` becomes 0 and `missing` goes down by 1"
+      ],
+      "answer": 0,
+      "explanation": "The post-increment compares the value before the update: -1 >= 0 is false, so `missing` does not move, and `need` then rises to 0. That is right: a surplus copy left, so the window now has exactly as many as `p` requires and nothing is missing. `missing` goes up only when the count was 0 or more before the letter left, meaning the window had no copy to spare."
+    },
+    {
+      "id": "sliding-window-fixed-c12",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`DistinctPerWindow` runs on `a = [4, 4, 7, 4]` with `k = 3`. What does it return?",
+      "options": [
+        "[2, 1]",
+        "[2, 2]",
+        "[3, 3]",
+        "[1, 2]"
+      ],
+      "answer": 1,
+      "explanation": "The windows are `[4, 4, 7]` and `[4, 7, 4]`, each with two distinct values. When the first 4 leaves at r = 3, its count drops from 3 to 2, so the key stays and `cnt.Count` is still 2. `[2, 1]` is what a `HashSet` would report: removing the leaving 4 would also wipe out the two copies that are still inside."
+    },
+    {
+      "id": "sliding-window-fixed-c13",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`a = [1, 0, 0, 1, 1]` is circular. What does `MinSwaps` return, and which window of indices gives it?",
+      "options": [
+        "1: the best window, indices 2, 3, 4, holds two 1s",
+        "0: the window at indices 3, 4, 0 holds all three 1s",
+        "2: one swap for each 0 in the array",
+        "3: one swap for each 1 in the array"
+      ],
+      "answer": 1,
+      "explanation": "There are k = 3 ones, so the block is 3 long, and the cost of a block position is 3 minus the 1s already inside it. Because the array is circular, the window covering indices 3, 4 and 0 counts too, and it already holds all three 1s: 0 swaps. Stopping at the end of the array would find at most two 1s (indices 2, 3, 4) and answer 1."
+    }
+  ]
+}

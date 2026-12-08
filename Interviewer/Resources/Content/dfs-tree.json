@@ -1,0 +1,1132 @@
+{
+  "id": "dfs-tree",
+  "title": "DFS on Tree",
+  "tagline": "Recursive depth-first traversal: answer any subtree or root-to-leaf question in O(n) time with only O(h) stack space.",
+  "lesson": {
+    "idea": "A binary tree is recursive: every node is the root of a smaller tree. Depth-first search (DFS) exploits that by writing a function that handles **one node** and trusts the recursive calls to handle its two subtrees. The base case is almost always `if (node == null)`, which removes every child null check from the rest of the code.\n\nInformation moves in two directions. **Up**: a call returns a value about its subtree (height, sum, whether it is balanced) and the parent combines the two answers after both calls return. Work placed after the calls is called **postorder**. **Down**: the parent passes state as a parameter (depth so far, remaining sum, an allowed range of values) and the node uses it before recursing. Work placed before the calls is called **preorder**.\n\nBefore writing code, ask two questions: what does a node need **from its children**, and what does it need **from its ancestors**? Max depth needs only the children. Checking that a binary search tree (smaller values to the left of every node, larger to the right) is valid needs limits handed down by the ancestors. Diameter, the longest path between any two nodes, needs a returned height and a side result, so the function returns the height and updates a field with the best path seen so far.\n\nEvery node is visited once, so time is O(n). The call stack holds one frame per node on the current root-to-node path, so space is O(h): O(log n) for a balanced tree (the two sides of every node have similar heights), O(n) for a skewed one (a chain in which every node has one child).",
+    "deepDive": [
+      {
+        "title": "Trees and the words used for them",
+        "blocks": [
+          {
+            "text": "A **binary tree** is a set of nodes. Each node holds a value and up to two links, `left` and `right`, to other nodes. The node at the top is the **root**. The nodes a node links to are its **children**, and it is their **parent**. A node with no children is a **leaf**."
+          },
+          {
+            "figure": "        8\n       / \\\n      3   10\n     / \\    \\\n    1   6    14"
+          },
+          {
+            "text": "Here 8 is the root, and 1, 6 and 14 are leaves. Any node together with everything below it is a **subtree**: 3 with 1 and 6 is a complete small tree of its own. The **height** of a tree is the number of nodes on its longest path from the root down to a leaf: 3 here. A missing child is `null`.\n\nThe **depth** of a node is the same count from the root down to it, so \"maximum depth\" is the height. Some problems count links (**edges**) instead of nodes, which gives one less."
+          },
+          {
+            "code": "class TreeNode {\n    public int val;\n    public TreeNode left, right;\n}"
+          },
+          {
+            "text": "**Depth-first search** (DFS) visits a tree by going as far down one branch as it can, then coming back and taking the next branch. It is written with recursion."
+          }
+        ]
+      },
+      {
+        "title": "Recursion: one function, one node",
+        "blocks": [
+          {
+            "text": "The trick that keeps tree code short is to write a function that deals with **one node only** and let it call itself for the two children. This one counts nodes:"
+          },
+          {
+            "code": "int Count(TreeNode node) {\n    if (node == null) return 0;\n    int l = Count(node.left);\n    int r = Count(node.right);\n    return l + r + 1;\n}"
+          },
+          {
+            "text": "Read it as a promise: \"give me any node and I return how many nodes are in its subtree\". To keep the promise for one node, **trust** it for the children: the left count, plus the right count, plus 1 for the node itself. You do not trace into the children. You assume the two calls work and check only this one node's arithmetic.\n\nThe first line is the **base case**: the input that is answered without recursing, which is what makes the calls stop. An empty subtree has 0 nodes. Using `null` as the base case, not \"is this a leaf\", removes every special case: a leaf is 0 + 0 + 1, a node with one child works, and so does an empty tree."
+          }
+        ]
+      },
+      {
+        "title": "The call stack, step by step",
+        "blocks": [
+          {
+            "text": "How can one function be busy with several nodes at once? Every call gets its own **frame**: a private copy of its parameter `node` and its locals `l` and `r`. When a call calls a child, it pauses on that line and its frame waits. The waiting frames are the **call stack**, newest on top. When the top call returns, its frame is thrown away and the one below continues with the returned value."
+          },
+          {
+            "figure": "call stack    what happens\n[8]           8 starts, goes left\n[8, 3]        3 starts, goes left\n[8, 3, 1]     1: both sides null\n[8, 3]        1 returned 1, so l = 1\n[8, 3, 6]     6: both sides null\n[8, 3]        6 returned 1, so r = 1\n[8]           3 returned 3, so l = 3\n[8, 10]       10: left is null, l = 0\n[8, 10, 14]   14: both sides null\n[8, 10]       14 returned 1, so r = 1\n[8]           10 returned 2, so r = 2\n[]            8 returned 6"
+          },
+          {
+            "text": "Calls on `null` are left out: each one returns 0 at once.\n\nTwo things to notice. The stack always holds exactly **one path** from the root to the node being worked on, so it never grows beyond the height of the tree (plus one frame for a `null` call). That is why DFS needs O(h) memory, not O(n). And when 1 returns, the frame for 3 is exactly as it was left: it knows it was waiting for its left side and moves on to the right."
+          }
+        ]
+      },
+      {
+        "title": "Returning up: answers from the children",
+        "blocks": [
+          {
+            "text": "`Count` shows the first direction in which information moves: **up**. Each call returns one fact about its own subtree, and the parent combines the two facts it receives. The combining can only happen **after** both calls have returned."
+          },
+          {
+            "figure": "node  from left  from right  returns\n1     0          0           1\n6     0          0           1\n3     1          1           3\n14    0          0           1\n10    0          1           2\n8     3          2           6"
+          },
+          {
+            "text": "The rows are in the order the calls finish: children always before their parent.\n\nTo design one of these, ask: what single value does my parent need from me? Only the base value and the return line change. Height is `1 + Math.Max(l, r)` with base 0. A sum is `l + r + node.val` with base 0. \"Is every node valid\" is `l && r` plus a check on this node, with base `true`.\n\nOne trap: what the parent needs is not always the final answer. The longest path between any two nodes bends at some node and uses the left height plus the right height. But a parent can extend only **one** side of a child, so the function still returns the height and records `l + r` in a field."
+          }
+        ]
+      },
+      {
+        "title": "Height or a failure signal in one pass",
+        "blocks": [
+          {
+            "text": "A tree is **height-balanced** when, at **every** node, the heights of the two subtrees differ by at most 1. The direct check calls a separate height function at every node, which walks the same subtrees again and again: O(n^2) on a chain.\n\nOne pass is enough, because a postorder call already holds both heights when it finishes. Let the function return either the height of its subtree or -1, meaning \"something below me is unbalanced\". A real height is never negative, so -1 cannot be mistaken for one. A special value used as a signal like this is a **sentinel**."
+          },
+          {
+            "code": "int Check(TreeNode node) {\n    if (node == null) return 0;\n    int l = Check(node.left);\n    if (l == -1) return -1;\n    int r = Check(node.right);\n    if (r == -1) return -1;\n    if (Math.Abs(l - r) > 1) return -1;\n    return 1 + Math.Max(l, r);\n}"
+          },
+          {
+            "text": "The tree is balanced when `Check(root) != -1`. Here is the example tree with one more node, 15, added as the right child of 14:"
+          },
+          {
+            "figure": "node  l   r    returns\n1     0   0    1\n6     0   0    1\n3     1   1    2\n15    0   0    1\n14    0   1    2\n10    0   2    -1  differ by 2\n8     2   -1   -1  passed up"
+          },
+          {
+            "text": "Node 10 has no left child (height 0) and a right subtree of height 2, so it fails. The root does not compare anything: it sees the -1 and hands it on.\n\nThe two early returns are what carry a failure to the top. Leave them out and -1 goes into the arithmetic as if it were a height. Take a chain 1, 2, 3, 4 that only goes left. Node 2 sees heights 2 and 0 and returns -1. The root then computes `Math.Abs(-1 - 0)`, which is 1, passes its own test and returns 1: \"balanced\". The early returns also save work, because after a failure on the left the right side is never visited.\n\nBalanced does not mean that all leaves are at nearly the same depth. A balanced tree of 12 nodes can have leaves at depth 3 and at depth 5. That is why the test compares two heights at every node and not the depths of the leaves."
+          }
+        ]
+      },
+      {
+        "title": "Passing down: knowledge from ancestors",
+        "blocks": [
+          {
+            "text": "The second direction is **down**. A node cannot see its ancestors, so when the answer depends on them, the parent hands the child what it needs as a **parameter**. Example: collect the sum of every root-to-leaf path."
+          },
+          {
+            "code": "void PathSums(TreeNode node, int sum,\n              List<int> res) {\n    if (node == null) return;\n    sum += node.val;\n    if (node.left == null\n        && node.right == null) {\n        res.Add(sum);\n        return;\n    }\n    PathSums(node.left, sum, res);\n    PathSums(node.right, sum, res);\n}"
+          },
+          {
+            "figure": "call              sum after +=\nPathSums(8, 0)    8\nPathSums(3, 8)    11\nPathSums(1, 11)   12   leaf: record\nPathSums(6, 11)   17   leaf: record\nPathSums(10, 8)   18\nPathSums(14, 18)  32   leaf: record\n\nres = [12, 17, 32]"
+          },
+          {
+            "text": "Each frame has its **own copy** of `sum`, because an `int` is passed by value. The call for node 1 raises its copy to 12 and returns, but the frame for 3 still holds 11 and hands that same 11 to node 6. Nothing has to be undone. `res` is the opposite case: a `List` is a reference, so every frame adds to the one shared list, which is what collecting needs.\n\nHere the work happens **before** the recursive calls, the reverse of `Count`. Note the leaf test: both children `null`. Node 10 has one child, so it is not a leaf and records nothing."
+          }
+        ]
+      },
+      {
+        "title": "The three visit orders",
+        "blocks": [
+          {
+            "text": "A call touches its node at three moments: before going left, between left and right, and after right. Where you put the work gives the three classic orders."
+          },
+          {
+            "code": "void Visit(TreeNode node, List<int> res) {\n    if (node == null) return;\n    // preorder: res.Add(node.val) here\n    Visit(node.left, res);\n    // inorder: res.Add(node.val) here\n    Visit(node.right, res);\n    // postorder: res.Add(node.val) here\n}"
+          },
+          {
+            "figure": "preorder   8 3 1 6 10 14   node first\ninorder    1 3 6 8 10 14   node between\npostorder  1 6 3 14 10 8   node last"
+          },
+          {
+            "bullets": [
+              "**Preorder**: every parent before its children. The order for passing state down, for copying a tree, and for serialising it (writing it out as text from which it can be rebuilt later).",
+              "**Postorder**: every child before its parent. The order whenever a node needs its children's answers, as in `Count`.",
+              "**Inorder**: left subtree, node, right subtree. Its main use is the binary search tree."
+            ]
+          },
+          {
+            "text": "A binary search tree (BST) keeps every value in a node's left subtree smaller than the node and every value in its right subtree larger. The example tree is one, which is why its inorder came out sorted. BSTs get their own section below."
+          }
+        ]
+      },
+      {
+        "title": "The same walk with your own stack",
+        "blocks": [
+          {
+            "text": "Recursion borrows the runtime's call stack, and that stack is small. A tree shaped like a chain hundreds of thousands of nodes deep can overflow it, and in .NET a stack overflow cannot be caught: the process dies. The fix is to hold the pending nodes yourself in a `Stack<TreeNode>`."
+          },
+          {
+            "code": "List<int> Preorder(TreeNode root) {\n    var res = new List<int>();\n    if (root == null) return res;\n    var st = new Stack<TreeNode>();\n    st.Push(root);\n    while (st.Count > 0) {\n        TreeNode node = st.Pop();\n        res.Add(node.val);\n        if (node.right != null) {\n            st.Push(node.right);\n        }\n        if (node.left != null) {\n            st.Push(node.left);\n        }\n    }\n    return res;\n}"
+          },
+          {
+            "text": "The right child is pushed **first**. A stack hands back the newest item, so the left child comes out first, as preorder requires."
+          },
+          {
+            "figure": "stack, top on right   pop   push\n[8]                   8     10, 3\n[10, 3]               3     6, 1\n[10, 6, 1]            1     nothing\n[10, 6]               6     nothing\n[10]                  10    14\n[14]                  14    nothing\n\noutput: 8 3 1 6 10 14"
+          },
+          {
+            "text": "Inorder needs a different loop, because a node must wait on the stack until its left side is done. Push everything down the left edge, pop a node, visit it, then repeat from its right child."
+          },
+          {
+            "code": "var st = new Stack<TreeNode>();\nTreeNode cur = root;\nwhile (cur != null || st.Count > 0) {\n    while (cur != null) {\n        st.Push(cur);\n        cur = cur.left;\n    }\n    cur = st.Pop();\n    res.Add(cur.val);\n    cur = cur.right;\n}"
+          },
+          {
+            "text": "On the example this pushes 8, 3, 1, pops 1 and 3, pushes 6, and ends with 1 3 6 8 10 14. The test needs both parts: at the start only `cur` is set, and after a node with no right child only the stack has work. The BST section below stops this loop early to find the k-th smallest value."
+          }
+        ]
+      },
+      {
+        "title": "Binary search trees",
+        "blocks": [
+          {
+            "text": "A **binary search tree** (BST) is a binary tree with one rule about its values. At **every** node, everything in its left subtree is smaller than the node and everything in its right subtree is larger. The rule covers whole subtrees, not just the two children. The example tree obeys it:"
+          },
+          {
+            "figure": "        8\n       / \\\n      3   10\n     / \\    \\\n    1   6    14\n\nunder 8, left:   1 3 6    all < 8\nunder 8, right:  10 14    all > 8\nunder 3:   1 on the left, 6 on the right"
+          },
+          {
+            "text": "The rule turns a lookup into a walk down **one path**. Compare the target with the node: equal means found, smaller means it can only be on the left, larger only on the right. Each step throws away a whole subtree, the way {{binary-search}} throws away half an array. Inserting is the same walk: the new value becomes a leaf at the spot where the search for it runs off the tree."
+          },
+          {
+            "code": "bool Contains(TreeNode node, int x) {\n    while (node != null) {\n        if (x == node.val) return true;\n        node = x < node.val\n            ? node.left : node.right;\n    }\n    return false;\n}\n\nTreeNode Insert(TreeNode node, int x) {\n    if (node == null) {\n        return new TreeNode { val = x };\n    }\n    if (x < node.val) {\n        node.left = Insert(node.left, x);\n    } else if (x > node.val) {\n        node.right = Insert(node.right, x);\n    }\n    return node;\n}"
+          },
+          {
+            "figure": "Contains 6   8: smaller, go left\n             3: larger, go right\n             6: found\nContains 9   8: larger, go right\n             10: smaller, go left\n             null: not there\nInsert 9     same walk as Contains 9;\n             the null becomes node 9,\n             the left child of 10"
+          },
+          {
+            "text": "Both read one node per level, so they cost O(h), where h is the height. `Insert` returns the root of the subtree it was given, so the call is `root = Insert(root, 9)`, which also covers an empty tree. A value that is already there is left alone: a BST normally holds each value once.\n\n**Inorder gives sorted order.** Inorder visits the whole left subtree, then the node, then the whole right subtree. In a BST that reads: everything smaller, the node, everything larger, and the same is true inside each subtree. So the values come out ascending. After the insert the inorder is 1 3 6 8 9 10 14. That also gives the **k-th smallest** value: run the stack-based inorder loop from the previous section and stop at the k-th pop."
+          },
+          {
+            "code": "cur = st.Pop();\nif (--k == 0) return cur.val;\ncur = cur.right;"
+          },
+          {
+            "text": "**Checking that a tree is a BST.** Comparing each node with its two children is not enough. Below, 9 is a correct right child of 3, yet it sits in the left subtree of 8:"
+          },
+          {
+            "figure": "        8\n       / \\\n      3   10\n     / \\\n    1   9\n\ncall                    result\nInRange(8, -inf, +inf)  passes\nInRange(3, -inf, 8)     passes\nInRange(1, -inf, 3)     passes\nInRange(9, 3, 8)        9 >= 8: false"
+          },
+          {
+            "text": "The rule involves every ancestor, so each node has to be told the range its ancestors allow. That is the pass-down flow, and it is `InRange(node, lo, hi)` in the lesson's template: going left, the node's value becomes the new upper bound; going right, the new lower bound. Node 9 inherits \"above 3\" from its parent and \"below 8\" from the root, and fails the second.\n\nNode 10 is never visited, because `&&` stops at the first `false`. The other test for a BST is that its inorder is strictly increasing; here it reads 1 3 9 8 10."
+          }
+        ]
+      },
+      {
+        "title": "Balanced trees and C#'s sorted types",
+        "blocks": [
+          {
+            "text": "O(h) is only as good as the height, and the height depends on the order in which the values arrived:"
+          },
+          {
+            "figure": "insert 1 2 3 4 5    insert 3 1 4 2 5\n\n1                       3\n \\                     / \\\n  2                   1   4\n   \\                   \\   \\\n    3                   2   5\n     \\\n      4             height 3\n       \\\n        5\nheight 5"
+          },
+          {
+            "text": "Sorted input is the worst case: every value goes to the right of the one before, the tree is a chain with h = n, and a search is a scan of a linked list. Insert 1,000 values in ascending order and the height is 1,000.\n\nA tree is **balanced** when, at every node, the two subtrees have nearly the same height, as in the section on the failure signal. Then each step down discards about half of what is left, and the height is about log2(n). The count behind that: h full levels hold 1 + 2 + 4 + ... = 2^h - 1 nodes, so 10 levels hold 1,023 values and 20 levels hold over a million."
+          },
+          {
+            "figure": "BST with n values   balanced      chain\nheight h            about log n   n\nsearch, insert      O(log n)      O(n)\nk-th smallest       O(log n + k)  O(n)\ninorder, all        O(n)          O(n)"
+          },
+          {
+            "text": "A **balanced search tree** (also called self-balancing) is a BST that repairs its own shape during every insert and delete by re-hanging a few nodes, so its height stays O(log n) whatever order the values arrive in. Red-black tree and AVL tree are the names of two such schemes. You will not be asked to implement the rebalancing in a coding round. You need to know that it exists and what it buys.\n\nC#'s `SortedSet<T>` and `SortedDictionary<K, V>` are balanced search trees, and that is where their costs come from. `Add`, `Remove` and `Contains` each walk one path from the root: O(log n). `Min` and `Max` are the nodes farthest left and farthest right. `foreach` is an inorder walk, which is why it yields the values in sorted order. The {{csharp-collections}} lesson covers the calls.\n\nA BST handed to you as a `TreeNode` in a problem comes with no such promise. Unless the problem says it is balanced, the honest cost of a search is O(h), and h can be n."
+          }
+        ]
+      },
+      {
+        "title": "Choosing the direction, and look-alikes",
+        "blocks": [
+          {
+            "text": "Before writing any code, ask two questions. What does a node need **from its children**? That becomes the return type. What does it need **from its ancestors**? Those become the parameters."
+          },
+          {
+            "figure": "problem             direction\nheight, size, sum   up: return a value\npath sum to a leaf  down: sum so far\nvalid BST           down: allowed range\nlongest path        up, plus a field\nbalanced            up: height or -1"
+          },
+          {
+            "text": "What it gets confused with. If the question talks about levels, rows or the **nearest** node to the root, use breadth-first search (BFS), taught in {{bfs-tree}}: it visits the tree level by level, so it reaches nodes in order of depth, while DFS may dive into the deepest branch first.\n\nOn a general graph (things connected in any pattern, not only parent to child; see {{dfs-graph}}) the same recursion needs a `visited` set, because a graph can loop back or reach a node by two routes. A tree cannot."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "time, any order         O(n)\ncall stack, balanced    O(log n)\ncall stack, chain       O(n)\nBST search or insert    O(h)"
+          },
+          {
+            "text": "Time is O(n) because each node is entered once and does constant work besides its two calls. Memory is the deepest the stack gets, the height h. A **balanced** tree, where the two sides of every node have similar heights, has about log2(n) levels. A chain, where every node has one child, has n. The bound breaks when a node does more than constant work, for example calling a separate height function from every node: O(n^2) on a chain."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The answer for a node is built from the answers of its subtrees: height, size, sum, balanced, diameter.",
+      "The question is about root-to-leaf paths: path sum, all paths, the best path.",
+      "A constraint flows from ancestors to descendants, such as the `(lo, hi)` range when validating a BST.",
+      "You need a specific visiting order: inorder of a BST gives sorted values (kth smallest), preorder suits serialising.",
+      "You must find where two nodes' paths meet (lowest common ancestor), or rebuild or mutate the tree (swap every node's left and right child, or rebuild the tree from its text form)."
+    ],
+    "notWhen": [
+      "If the question is about levels or the **shallowest** node (the values level by level, the last node of each level, the depth of the nearest leaf), use breadth-first search (BFS) with a queue, taught in {{bfs-tree}}, because it reaches nodes in depth order and can stop early.",
+      "If the input is a general graph (cycles, or nodes reachable by several routes), use graph DFS with a `visited` set ({{dfs-graph}}) because tree DFS would loop forever or count nodes twice.",
+      "If the tree is a valid BST and you only need to locate a value or an insertion point, walk down a single path, left when the value is smaller than the node and right when it is larger (the halving idea of {{binary-search}}), because the ordering discards a whole subtree per step: O(h), not O(n)."
+    ],
+    "template": "int MaxDepth(TreeNode node) {\n    if (node == null) return 0;\n    int l = MaxDepth(node.left);\n    int r = MaxDepth(node.right);\n    return 1 + Math.Max(l, r);\n}\nbool IsValidBst(TreeNode root) {\n    return InRange(root,\n        long.MinValue, long.MaxValue);\n}\nbool InRange(TreeNode node, long lo, long hi) {\n    if (node == null) return true;\n    if (node.val <= lo || node.val >= hi) {\n        return false;\n    }\n    return InRange(node.left, lo, node.val)\n        && InRange(node.right, node.val, hi);\n}",
+    "templateNotes": [
+      "`MaxDepth` is the **return-up** flow: recurse first, then combine `l` and `r`. The work happens after the two calls (postorder).",
+      "`InRange` is the **pass-down** flow: `lo` and `hi` are exclusive bounds inherited from all ancestors. Going left tightens `hi`, going right tightens `lo`.",
+      "`if (node == null)` is the only base case. Returning a neutral value (0 for a height, `true` for a check) means leaves need no special handling.",
+      "The bounds are `long` so that a node holding `int.MinValue` or `int.MaxValue` still fits strictly inside the initial range.",
+      "To customise: choose the return type (what the parent needs), the parameters (what the node needs from above), and whether a field must collect a global answer (diameter, kth smallest)."
+    ],
+    "walkthrough": "Tree: root 5 with left 3 and right 8; 8 has a left child 4.\n\n`MaxDepth`: answers come up. The calls finish in this order:\n`MaxDepth(3)`: both children are null and return 0, so 1 + max(0, 0) = 1.\n`MaxDepth(4)`: the same, 1.\n`MaxDepth(8)`: left gave 1, right is null (0), so 1 + max(1, 0) = 2.\n`MaxDepth(5)`: left gave 1, right gave 2, so 1 + max(1, 2) = **3**.\n\n`InRange`: bounds go down. The calls start in this order:\n`InRange(5, -inf, +inf)`: passes.\n`InRange(3, -inf, 5)`: going left made 5 the upper bound. 3 passes, and its null children return true.\n`InRange(8, 5, +inf)`: going right made 5 the lower bound. 8 passes.\n`InRange(4, 5, 8)`: going left added the upper bound 8 and kept the lower bound 5. 4 <= 5, so it returns false and the result is **false**.\n\nNote that 4 < 8 satisfies its own parent; only the bound inherited from the root catches it.",
+    "time": "O(n)",
+    "space": "O(h)",
+    "complexityWhy": "Each node is entered once and does O(1) work besides its two recursive calls, so time is O(n). The call stack holds the frames of one root-to-node path, so space is O(h): O(log n) when the tree is balanced, O(n) when it degenerates into a chain. Extra cost appears when a node does non-constant work, for example recomputing heights at every node (O(n^2) on a chain) or copying the current path at each leaf.",
+    "pitfalls": [
+      "Validating a BST by comparing each node only with its children: a node deep in the left subtree can exceed the root and still satisfy its own parent.",
+      "Using `int.MinValue` and `int.MaxValue` as exclusive bounds: a node holding one of those values is rejected. Use `long` bounds.",
+      "Treating a null child as the end of a path. A leaf is a node with **both** children null; a node with one child is not a leaf.",
+      "Diameter: the function must return the **height** to its parent and record `l + r` separately. Returning `l + r` corrupts every ancestor's result.",
+      "Calling a helper such as `Height` from inside another recursion at every node: subtrees are recomputed and O(n) becomes O(n^2) on skewed trees.",
+      "Collecting every root-to-leaf path in one shared `List<int>`: unlike an `int` parameter, the list is the same object in every frame. Remove the node's value before each `return` (`path.RemoveAt(path.Count - 1)`) and store a copy, `new List<int>(path)`, at a leaf. Otherwise every stored path is the same list."
+    ],
+    "csharpTips": [
+      "Recursion depth equals the tree height, and a `StackOverflowException` cannot be caught in .NET: the process is terminated. If the tree can be a chain of hundreds of thousands of nodes, say so and offer an explicit `Stack<TreeNode>`.",
+      "Comparing an `int` value with a `long` bound promotes the `int` automatically, so `node.val <= lo` needs no cast.",
+      "`Stack<T>` offers `Push`, `Pop`, `Peek` and `Count`; `Pop` and `Peek` throw `InvalidOperationException` on an empty stack, so loop on `st.Count > 0`.",
+      "Build serialised output with `StringBuilder`, not `+` on strings: every concatenation copies the whole string built so far.",
+      "`l ?? r` evaluates to `l` unless it is null, which makes it the natural last line of lowest common ancestor."
+    ]
+  },
+  "problems": [
+    {
+      "id": "dfs-tree-p1",
+      "title": "Path sum to a leaf",
+      "difficulty": "Easy",
+      "prompt": "Given the root of a binary tree and an integer `target`, return true if some root-to-leaf path has values that add up to `target`. A leaf is a node with no children. Example: root 5 with left 4 and right 8, where 4 has a left child 11. With `target` 20 the answer is true (5 + 4 + 11). With `target` 9 it is false, because 5 + 4 stops at a node that is not a leaf.",
+      "insight": "**Key insight:** Subtract each node's value from `target` on the way down, so that on arrival at a leaf the whole question is whether what remains is 0. Only a real leaf (both children null) may answer; letting a null child answer would accept paths that stop short. The two subtrees are joined with `||` because one good path is enough.\n\nThe remaining sum is state that flows **down**: subtract the node's value and hand the rest to the children. The test happens only at a real leaf (both children null). Returning `target == 0` when the node is null is the classic bug: it accepts paths that stop at a node with one child, and it says true for an empty tree with target 0.\n\nThere is no early exit when `target` drops below 0: values can be negative, so a later node can bring the sum back. Only a leaf can decide.",
+      "code": "bool HasPathSum(TreeNode node, int target) {\n    if (node == null) return false;\n    target -= node.val;\n    if (node.left == null && node.right == null) {\n        return target == 0;\n    }\n    return HasPathSum(node.left, target)\n        || HasPathSum(node.right, target);\n}",
+      "time": "O(n)",
+      "space": "O(h)",
+      "complexityWhy": "Each of the n nodes is visited at most once with O(1) work, so time is O(n); the `||` can stop early, but the worst case visits everything. The recursion stack holds one root-to-node path, so space is O(h): O(log n) for a balanced tree and O(n) for a chain."
+    },
+    {
+      "id": "dfs-tree-p2",
+      "title": "Diameter of a binary tree",
+      "difficulty": "Medium",
+      "prompt": "Return the diameter of a binary tree: the number of **edges** on the longest path between any two nodes. The path does not have to pass through the root. Example: root 1 with left 2 and right 3, where 2 has children 4 and 5. The longest path is 4-2-1-3 (or 5-2-1-3), which has 3 edges.",
+      "insight": "**Key insight:** Every path bends at exactly one highest node, and there its length is the deepest chain on the left plus the deepest chain on the right. So one postorder pass computes each node's height, tries `l + r` at that node as a candidate for `best`, and returns only a single chain `1 + Math.Max(l, r)` upward, because the parent can continue through one side only.\n\nThe longest path that bends at a node uses the deepest chain of its left subtree plus the deepest chain of its right subtree: `l + r` edges when `l` and `r` are heights counted in nodes. (A chain of `l` nodes hangs from this node by `l` edges: `l - 1` inside the chain plus the one that attaches it.) The parent, however, needs something different: the **height**. So the function returns the height and updates a field with the best `l + r` seen at any node. One postorder pass tries every possible bending point.\n\nIn the example, node 2 sees `l` = 1 and `r` = 1 (a path of 2 edges, 4-2-5), then the root sees `l` = 2 and `r` = 1: 3 edges.",
+      "code": "int best;\n\nint Diameter(TreeNode root) {\n    best = 0;\n    Height(root);\n    return best;\n}\n\nint Height(TreeNode node) {\n    if (node == null) return 0;\n    int l = Height(node.left);\n    int r = Height(node.right);\n    best = Math.Max(best, l + r);\n    return 1 + Math.Max(l, r);\n}",
+      "time": "O(n)",
+      "space": "O(h)",
+      "complexityWhy": "`Height` runs once per node with O(1) work, so the time is O(n) for n nodes, and the stack depth is the tree height h. The naive version that calls a separate height function from every node costs the sum of all subtree sizes, which is O(n^2) on a chain."
+    },
+    {
+      "id": "dfs-tree-p3",
+      "title": "Lowest common ancestor",
+      "difficulty": "Medium",
+      "prompt": "Given a binary tree (not a BST) and two different nodes `p` and `q` that are both in the tree, return their lowest common ancestor: the deepest node that has both as descendants, where a node counts as its own descendant. Example: root 3 with left 5 and right 1; 5 has children 6 and 2. LCA(6, 2) is 5, LCA(6, 1) is 3 and LCA(5, 2) is 5.",
+      "insight": "**Key insight:** Ask each subtree whether it holds `p` or `q` and have it return the first such node it meets. When a node gets a non-null answer from both sides, the targets are split across it, so it is the lowest common ancestor; if only one side answers, pass that up. Returning `p` or `q` itself as soon as it is met is safe: if the other target is below it, it is still the LCA.\n\nLet each call answer one question: which of `p`, `q` (or their LCA) lies in my subtree? A null subtree returns null. A node that **is** `p` or `q` returns itself at once: if the other target is below it, it is the LCA anyway, and if not, some ancestor will see the other target arrive from its other side. When both children return non-null, the targets are split across this node, so it is the LCA. Otherwise pass up whichever side found something.\n\nThe trace runs both cases on the example. Rows are in the order the calls finish: what the node received from its left and right child, and what it returned. In LCA(5, 2) node 5 returns itself without looking below it, so node 2 is never visited. That is still correct, because 2 is under 5.\n\n`node == p` compares references (is this the same node object), not values. The early return is safe only because both nodes are guaranteed to be in the tree: if `q` were missing, the code would still return `p`.",
+      "code": "TreeNode Lca(TreeNode node,\n             TreeNode p, TreeNode q) {\n    if (node == null) return null;\n    if (node == p || node == q) return node;\n    TreeNode l = Lca(node.left, p, q);\n    TreeNode r = Lca(node.right, p, q);\n    if (l != null && r != null) return node;\n    return l ?? r;\n}",
+      "time": "O(n)",
+      "space": "O(h)",
+      "complexityWhy": "In the worst case every one of the n nodes is visited once (the targets may be among the last nodes reached) with O(1) work each, so time is O(n). The recursion stack is O(h). No parent pointers or extra dictionaries are needed. If the tree is a BST the search is not needed: walk down from the root, going left while both values are smaller than the node and right while both are larger. The first node that separates them (or equals one of them) is the answer, in O(h).",
+      "trace": "LCA(6, 1)\nnode  left  right  returns\n6     is a target  6\n2     null  null   null\n5     6     null   6\n1     is a target  1\n3     6     1      3  (answer)\n\nLCA(5, 2)\nnode  left  right  returns\n5     is a target  5\n1     null  null   null\n3     5     null   5  (answer)"
+    },
+    {
+      "id": "dfs-tree-p4",
+      "title": "Serialise and deserialise a binary tree",
+      "difficulty": "Hard",
+      "prompt": "Write `Serialize`, which turns a binary tree into a string, and `Deserialize`, which rebuilds exactly the same tree from that string. Values can be negative. Example: root 1 with left 2 and right 3, where 3 has a left child 4, can be written as `1,2,#,#,3,4,#,#,#,`.",
+      "insight": "**Key insight:** Preorder alone cannot tell a left-only child from a right-only one, but preorder with an explicit `#` for every null child pins the shape down completely. Deserialising replays the same order with one forward-moving cursor `i`: read a token, build the node, read its whole left subtree, then its whole right subtree, so each call consumes exactly the tokens it wrote.\n\nPreorder with a marker for every null child records the full shape: each node writes itself, then its left subtree, then its right subtree. Without the markers the shape is lost: a root 1 with only a left child 2 and a root 1 with only a right child 2 would both be written `1,2`. Reading back uses the same order with one cursor that only moves forward: take a token; a marker means null; otherwise create the node and recursively read its left and then its right subtree. The cursor is shared by all calls (`ref int i`), so each call consumes exactly the tokens of its own subtree. With a plain `int i` every call would advance its own copy, and the right subtree would re-read tokens the left subtree had already used.\n\nReading the example: 1 is created. Its left reads 2, then `#` and `#` for the children of 2. Its right reads 3, whose left reads 4, `#`, `#` and whose right reads `#`.\n\n`Split` returns one extra empty string after the last comma. It is never read, because the tree is complete once the last `#` is consumed.",
+      "code": "string Serialize(TreeNode root) {\n    var sb = new StringBuilder();\n    Write(root, sb);\n    return sb.ToString();\n}\n\nvoid Write(TreeNode node, StringBuilder sb) {\n    if (node == null) {\n        sb.Append(\"#,\");\n        return;\n    }\n    sb.Append(node.val).Append(',');\n    Write(node.left, sb);\n    Write(node.right, sb);\n}\n\nTreeNode Deserialize(string data) {\n    string[] t = data.Split(',');\n    int i = 0;\n    return Read(t, ref i);\n}\n\nTreeNode Read(string[] t, ref int i) {\n    string s = t[i++];\n    if (s == \"#\") return null;\n    var node = new TreeNode();\n    node.val = int.Parse(s);\n    node.left = Read(t, ref i);\n    node.right = Read(t, ref i);\n    return node;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "A tree with n nodes writes n values and n + 1 null markers, so both directions do O(n) work, and the string and the token array take O(n) space. Appending to a `StringBuilder` is amortised O(1) (constant on average, although an occasional append copies the whole buffer; see {{big-o}}); building the result with string `+` would copy repeatedly and cost O(n^2) on a chain. The recursion adds O(h) stack on top."
+    }
+  ],
+  "questions": [
+    {
+      "id": "dfs-tree-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You must decide whether a binary tree is height-balanced: at **every** node the heights of the two subtrees differ by at most 1. Which approach fits best?",
+      "options": [
+        "Level-order BFS comparing the sizes of consecutive levels",
+        "Inorder DFS checking that the values come out sorted",
+        "Postorder DFS that returns each subtree's height to its parent",
+        "Preorder DFS passing the depth down and comparing leaf depths"
+      ],
+      "answer": 2,
+      "explanation": "A node can judge its balance only once it knows both subtree heights, so the information flows **up**: each call returns its height (or a failure flag) and the parent compares. That is postorder DFS in O(n). Comparing leaf depths passed down is tempting but tests a different property: a balanced tree can have leaves whose depths differ by more than 1. Level sizes and inorder order say nothing about subtree heights.",
+      "after": 11
+    },
+    {
+      "id": "dfs-tree-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A binary tree may be millions of nodes deep on one side, but you only need the depth of the leaf **nearest** to the root. Which approach is the best fit?",
+      "options": [
+        "Level-order BFS that returns at the first leaf it dequeues",
+        "Recursive DFS returning `1 + Math.Min(left, right)`",
+        "Recursive DFS returning `1 + Math.Max(left, right)`",
+        "Inorder DFS with a stack, stopping at the first leaf reached"
+      ],
+      "answer": 0,
+      "explanation": "This is a look-alike: the question is about the **shallowest** node, which is the territory of breadth-first search (BFS), taught in {{bfs-tree}}. BFS takes nodes from a queue level by level, so they come out in depth order and the first leaf it dequeues is the nearest one and the deep side is never explored. DFS has to walk the whole tree and may overflow the stack on the deep side; `1 + Math.Min(left, right)` is also wrong for a node with one child, because the missing side reports 0. The first leaf met by an inorder walk is the leftmost leaf, not the nearest.",
+      "after": 13,
+      "uses": "bfs-tree"
+    },
+    {
+      "id": "dfs-tree-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Count the root-to-leaf paths of a binary tree whose values add up to `target`. Which approach fits best?",
+      "options": [
+        "BFS with a level-size snapshot, summing the values of each level",
+        "DFS passing the remaining sum down and testing it at each leaf",
+        "Binary search on node values, going left or right by comparison",
+        "Postorder DFS returning each subtree's total sum to its parent"
+      ],
+      "answer": 1,
+      "explanation": "A root-to-leaf path is built from the ancestors downward, so the remaining (or running) sum is state that flows **down** as a parameter; each leaf tests it and the counts are added up on the way back. Level sums mix nodes from different paths. A subtree's total sum loses which path the values came from. {{binary-search|Binary search}} needs BST ordering, which is not given and would not help with sums anyway.",
+      "after": 11
+    },
+    {
+      "id": "dfs-tree-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given the root of a **valid BST** with n nodes and a value `x`, return the node holding `x`, or null if there is none. Which approach is best?",
+      "options": [
+        "Preorder DFS over the whole tree, comparing every node with `x`",
+        "Walk down from the root: left if `x` is smaller, right if larger",
+        "Inorder DFS into a list, then `BinarySearch` on that list",
+        "Level-order BFS, stopping as soon as `x` is dequeued"
+      ],
+      "answer": 1,
+      "explanation": "This is a look-alike: on a BST the ordering tells you which subtree can contain `x`, so you follow a single path and discard the other side at every step. That is the halving idea of {{binary-search}} applied to a tree: O(h) time, and O(1) space when written as a loop. Full DFS or level-order BFS ({{bfs-tree}}) ignore the ordering and cost O(n). Flattening with inorder first spends O(n) time and space before the search even starts.",
+      "after": 11
+    },
+    {
+      "id": "dfs-tree-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A network of n machines is given as `List<int>[] g`. Links are bidirectional and may form cycles. Count the machines reachable from machine 0. Which approach fits?",
+      "options": [
+        "Tree DFS: recurse into every neighbour with no extra state",
+        "Postorder DFS returning subtree sizes to the caller",
+        "Inorder traversal, counting machines as they are visited",
+        "Graph DFS with a `visited` set, skipping machines already seen"
+      ],
+      "answer": 3,
+      "explanation": "Recursing into neighbours looks like tree DFS, but this is a **graph**, the subject of {{dfs-graph}}: every bidirectional link leads straight back to where you came from, and cycles give several routes to the same machine. Without a `visited` set the recursion never terminates. Tree DFS gets away without one only because each node is reached through exactly one parent. Subtree sizes and inorder have no meaning when a node can have any number of neighbours and no fixed parent.",
+      "after": 11,
+      "uses": "dfs-graph"
+    },
+    {
+      "id": "dfs-tree-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Find the number of edges on the longest path between **any two nodes** of a binary tree; the path may avoid the root. Which approach is correct and O(n)?",
+      "options": [
+        "Postorder DFS returning height, recording `l + r` in a field at every node",
+        "Compute `Height(root.left) + Height(root.right)` once at the root",
+        "BFS to find the widest level, then return its node count minus one",
+        "Preorder DFS passing depth down, returning the deepest leaf's depth"
+      ],
+      "answer": 0,
+      "explanation": "The longest path bends at some node and uses the deepest chain on each side of it, so every node is a candidate with value left height plus right height. A postorder DFS already has both heights in hand, so it records `l + r` in a field and returns the height its parent needs. Checking only at the root fails when the longest path lies entirely inside one subtree. The width of a level and the depth of the deepest leaf measure different things.",
+      "after": 11
+    },
+    {
+      "id": "dfs-tree-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Recursive `MaxDepth` runs on a tree in which every node has only a left child (a chain of n nodes). How much call-stack space does it use?",
+      "options": [
+        "O(1)",
+        "O(log n)",
+        "O(n)",
+        "O(n log n)"
+      ],
+      "answer": 2,
+      "explanation": "The stack holds one frame per node on the current root-to-node path, so its depth is the tree height h. A chain has h = n, giving O(n). O(log n) is true only for balanced trees; stating it unconditionally is the usual interview slip. The space is not O(1) just because no collection is allocated: recursion frames count.",
+      "after": 3
+    },
+    {
+      "id": "dfs-tree-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A candidate computes the diameter with this code, where `Height` is the usual recursive height that walks the whole subtree. What is the worst-case time for n nodes?",
+      "code": "int Diameter(TreeNode node) {\n    if (node == null) return 0;\n    int here = Height(node.left)\n             + Height(node.right);\n    int below = Math.Max(Diameter(node.left),\n                         Diameter(node.right));\n    return Math.Max(here, below);\n}",
+      "options": [
+        "O(n)",
+        "O(n^2)",
+        "O(n log n)",
+        "O(2^n)"
+      ],
+      "answer": 1,
+      "explanation": "`Diameter` visits every node, and at each one `Height` walks that node's whole subtree. The total work is the sum of all subtree sizes, which is O(n * h). On a chain h = n, so the worst case is **O(n^2)**; O(n log n) holds only when the tree is balanced. It is not exponential, because the two `Diameter` calls work on disjoint subtrees. The fix is a single postorder pass that returns the height and records `l + r` in a field.",
+      "after": 12
+    },
+    {
+      "id": "dfs-tree-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You validate a **balanced** BST of n nodes with the recursive `(lo, hi)` bounds method. What are the time and the extra space?",
+      "options": [
+        "O(log n) time, O(log n) space",
+        "O(n) time, O(1) space",
+        "O(n log n) time, O(n) space",
+        "O(n) time, O(log n) space"
+      ],
+      "answer": 3,
+      "explanation": "Validation cannot skip anything: a single bad node anywhere breaks the BST, so all n nodes are checked with O(1) work each. The recursion stack is as deep as the tree, which is O(log n) when it is balanced. O(log n) time confuses validating with **searching** a BST already known to be valid, where one path is enough. O(1) space forgets the call stack.",
+      "after": 12
+    },
+    {
+      "id": "dfs-tree-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Kth smallest in a BST of height h and n nodes: an iterative inorder walk with an explicit stack stops at the kth pop. Which is the tightest time bound that holds for every tree shape?",
+      "options": [
+        "O(k)",
+        "O(h + k)",
+        "O(k log n)",
+        "O(n)"
+      ],
+      "answer": 1,
+      "explanation": "Before the first pop the walk must descend to the leftmost node, pushing up to h nodes, even when k is 1. After that, every pushed node is either popped (at most k of them) or still on the stack at the end (at most h), so the total is O(h + k). O(k) ignores the initial descent. O(n) is valid but loose, since h + k is far smaller for small k on a balanced tree. O(k log n) assumes a balanced tree and is not a valid bound on a left chain, where reaching the smallest value alone takes n steps.",
+      "after": 12
+    },
+    {
+      "id": "dfs-tree-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This serialiser runs on a chain of n nodes (each node has only a left child). Every value has at most a few digits. What is the total time?",
+      "code": "string Ser(TreeNode node) {\n    if (node == null) return \"#,\";\n    return node.val + \",\"\n        + Ser(node.left)\n        + Ser(node.right);\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^3)",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "Strings are immutable, so each `+` builds a new string by copying its operands. The call at depth d returns a string describing the n - d nodes below it, and its caller copies all of that again. On a chain the copies add up to n + (n - 1) + ... + 1, which is **O(n^2)**. On a balanced tree the same code is O(n log n), since each character is copied once per ancestor. Appending to one shared `StringBuilder` makes it O(n) for every shape.",
+      "after": 15
+    },
+    {
+      "id": "dfs-tree-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A DFS collects **every** root-to-leaf path. It keeps one shared `path` list and, at each leaf, adds `new List<int>(path)` to the result. What is the worst-case total time over all trees with n nodes?",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(2^n)"
+      ],
+      "answer": 2,
+      "explanation": "Visiting the nodes is O(n), but each leaf also copies its whole path, which costs the leaf's depth. Take a spine of n/2 nodes that each also have one leaf child: there are about n/2 leaves at depths from 2 up to about n/2, so the copies total roughly n^2/8, which is O(n^2). No tree is worse, since there are at most n leaves and no path is longer than n. O(n log n) is the answer for a **balanced** tree. Nothing is exponential: a tree has exactly one path per leaf.",
+      "after": 15
+    },
+    {
+      "id": "dfs-tree-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `MaxDepth`, which returns the number of **nodes** on the longest root-to-leaf path (0 for an empty tree, 1 for a single node).",
+      "code": "int MaxDepth(TreeNode node) {\n    if (node == null) return [[1]];\n    int l = MaxDepth(node.left);\n    int r = MaxDepth(node.right);\n    return [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "1",
+            "0",
+            "-1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "1 + Math.Max(l, r)",
+            "Math.Max(l, r)",
+            "1 + l + r",
+            "1 + Math.Min(l, r)"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "An empty subtree contributes no nodes, so the base case returns 0, and each node adds itself to the taller of its two subtrees: `1 + Math.Max(l, r)`. Returning 1 for null makes a single node report 2, and -1 makes it report 0. `1 + l + r` counts every node of the subtree (its size), not the longest path. `Math.Max(l, r)` without the `1 +` never counts anything, and `Math.Min` follows the shorter side.",
+      "after": 4
+    },
+    {
+      "id": "dfs-tree-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the BST check. The bounds are **exclusive** and duplicates are not allowed. It is called as `Ok(root, long.MinValue, long.MaxValue)`.",
+      "code": "bool Ok(TreeNode node, long lo, long hi) {\n    if (node == null) return true;\n    int v = node.val;\n    if ([[1]]) return false;\n    return Ok(node.left, [[2]])\n        && Ok(node.right, [[3]]);\n}",
+      "blanks": [
+        {
+          "options": [
+            "v < lo || v > hi",
+            "v <= lo && v >= hi",
+            "v <= lo || v >= hi"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "lo, v",
+            "v, hi",
+            "lo, hi"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "lo, hi",
+            "lo, v",
+            "v, hi"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A node must lie strictly between the bounds inherited from its ancestors, so it fails when `v <= lo || v >= hi`. With `<` and `>` a value equal to a bound (a duplicate) slips through, and the `&&` version can never be true. Going **left**, everything must be smaller than this node, so the upper bound tightens: `(lo, v)`. Going **right**, the lower bound tightens: `(v, hi)`. Passing `(lo, hi)` unchanged checks nothing new, and swapping the two describes a descending tree.",
+      "after": 14
+    },
+    {
+      "id": "dfs-tree-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the lowest common ancestor of `p` and `q` in a binary tree (not a BST). Both nodes are guaranteed to be in the tree.",
+      "code": "TreeNode Lca(TreeNode n, TreeNode p, TreeNode q) {\n    if (n == null) return null;\n    if ([[1]]) return n;\n    TreeNode l = Lca(n.left, p, q);\n    TreeNode r = Lca(n.right, p, q);\n    if ([[2]]) return n;\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "n == p && n == q",
+            "n == p || n == q",
+            "n.left == p || n.right == q"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l != null || r != null",
+            "l == null && r == null",
+            "l != null && r != null"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "l ?? r",
+            "l",
+            "null",
+            "n"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A node that **is** `p` or `q` returns itself immediately, so the first test needs `||`; `&&` could only be true if p and q were the same node. After both recursive calls, two non-null results mean one target was found on each side, so this node is where their paths split: the LCA. Otherwise at most one side found something and `l ?? r` passes it up (or null if neither did). Using `||` in the second test makes every ancestor of a single target claim to be the LCA, and returning just `l` drops anything found on the right.",
+      "after": 18
+    },
+    {
+      "id": "dfs-tree-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the iterative inorder walk that returns the kth smallest value of a BST (k is 1-based).",
+      "code": "var st = new Stack<TreeNode>();\nTreeNode cur = root;\nwhile ([[1]]) {\n    while (cur != null) {\n        st.Push(cur);\n        cur = [[2]];\n    }\n    cur = st.Pop();\n    if (--k == 0) return cur.val;\n    cur = [[3]];\n}\nreturn -1;",
+      "blanks": [
+        {
+          "options": [
+            "st.Count > 0",
+            "cur != null || st.Count > 0",
+            "cur != null && st.Count > 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cur.right",
+            "cur.left",
+            "st.Peek()"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cur.left",
+            "null",
+            "cur.right"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The outer loop must run while there is a node to descend from **or** a saved ancestor to return to. The stack is empty at the start, so testing only `st.Count > 0`, or using `&&`, exits before doing anything. The inner loop pushes the whole left spine (`cur = cur.left`), leaving the smallest unvisited value on top. After a node is popped and counted, its right subtree comes next in sorted order: `cur = cur.right`. Swapping left and right walks the BST in descending order and returns the kth **largest**; setting `cur` to null skips every right subtree.",
+      "after": 9
+    },
+    {
+      "id": "dfs-tree-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete `Check`, which returns the height of the subtree in nodes, or -1 if any node in it is unbalanced. The tree is balanced when `Check(root) != -1`.",
+      "code": "int Check(TreeNode node) {\n    if (node == null) return 0;\n    int l = Check(node.left);\n    if (l == -1) return -1;\n    int r = Check(node.right);\n    if (r == -1) return -1;\n    if ([[1]]) return -1;\n    return [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "l - r > 1",
+            "Math.Abs(l - r) >= 1",
+            "Math.Abs(l - r) > 1",
+            "l != r"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "1 + l + r",
+            "1 + Math.Max(l, r)",
+            "Math.Max(l, r)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Balanced means the two heights differ by **at most 1**, so the failure test is `Math.Abs(l - r) > 1`. `>= 1` and `l != r` reject legal trees such as a root with a single child, and `l - r > 1` catches only left-heavy nodes. The value returned to the parent must be the height, `1 + Math.Max(l, r)`; `1 + l + r` is the subtree size, which makes the parent compare node counts instead of heights, and dropping the `1 +` leaves every height at 0. Using -1 as a failure signal keeps the whole check in one O(n) pass.",
+      "after": 5
+    },
+    {
+      "id": "dfs-tree-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines of `Invert`, which mirrors a binary tree in place and returns its root.",
+      "lines": [
+        "TreeNode Invert(TreeNode node) {",
+        "    if (node == null) return null;",
+        "    TreeNode l = Invert(node.left);",
+        "    node.left = Invert(node.right);",
+        "    node.right = l;",
+        "    return node;",
+        "}"
+      ],
+      "explanation": "The null check must come first because every later line dereferences `node`. The original left subtree is inverted and held in `l` **before** `node.left` is overwritten; otherwise the old left child is lost and the same subtree ends up on both sides. Then `node.left` receives the inverted right subtree, `node.right` receives the saved `l`, and the node is returned so the parent can attach it.",
+      "after": 13
+    },
+    {
+      "id": "dfs-tree-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines of `Write`, which appends a **preorder** serialisation (node, then left subtree, then right subtree) to `sb`, using `#` for a null child.",
+      "lines": [
+        "void Write(TreeNode node, StringBuilder sb) {",
+        "    if (node == null) { sb.Append(\"#,\"); return; }",
+        "    sb.Append(node.val).Append(',');",
+        "    Write(node.left, sb);",
+        "    Write(node.right, sb);",
+        "}"
+      ],
+      "explanation": "The null case is handled first: it writes the marker and returns before anything touches `node.val`. Preorder means the node's own value is appended **before** either subtree, then the left subtree, then the right. Moving the value after the first recursive call would give inorder, and after both would give postorder. The matching reader expects node, left, right, so any other order rebuilds the wrong tree.",
+      "after": 7
+    },
+    {
+      "id": "dfs-tree-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`st` is an empty `Stack<TreeNode>`, `res` is a `List<int>` and `root` is not null. Arrange the lines so that `res` ends up holding the **preorder** traversal (node, left, right).",
+      "lines": [
+        "st.Push(root);",
+        "while (st.Count > 0) {",
+        "    var node = st.Pop(); res.Add(node.val);",
+        "    if (node.right != null) st.Push(node.right);",
+        "    if (node.left != null) st.Push(node.left);",
+        "}"
+      ],
+      "explanation": "The root is pushed before the loop so that the loop has something to pop. Each iteration pops a node and records it at once, which is the 'node first' part of preorder. A stack is last-in first-out, so the **right** child is pushed first and the left child second: the left child is then on top and is processed next, while the right subtree waits underneath until the whole left subtree is finished. Pushing left first would output node, right, left.",
+      "after": 8
+    },
+    {
+      "id": "dfs-tree-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return true when some root-to-**leaf** path sums to `target`. A leaf is a node with no children. Tap the buggy line.",
+      "code": "bool HasPath(TreeNode node, int target) {\n    if (node == null) return false;\n    target -= node.val;\n    if (node.left == null || node.right == null) {\n        return target == 0;\n    }\n    return HasPath(node.left, target)\n        || HasPath(node.right, target);\n}",
+      "bugLine": 4,
+      "fix": "    if (node.left == null && node.right == null) {",
+      "explanation": "A leaf has **both** children null, so the test needs `&&`. With `||`, a node that has exactly one child is treated as the end of a path: the function answers `target == 0` there and never descends into the child that exists. Example: a root 1 with only a left child 2 and target 3 returns false, because the root is judged as a leaf with 2 still remaining. The null check on line 2 is correct: an empty subtree contains no path.",
+      "after": 6
+    },
+    {
+      "id": "dfs-tree-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Height` should return the height of the subtree in **nodes** and leave in `best` the tree's diameter measured in **edges** (a single node has diameter 0). Tap the buggy line.",
+      "code": "int best = 0;\nint Height(TreeNode node) {\n    if (node == null) return 0;\n    int l = Height(node.left);\n    int r = Height(node.right);\n    best = Math.Max(best, 1 + l + r);\n    return 1 + Math.Max(l, r);\n}",
+      "bugLine": 6,
+      "fix": "    best = Math.Max(best, l + r);",
+      "explanation": "With heights counted in nodes, the longest path bending at a node goes down `l` nodes on the left and `r` nodes on the right, which is exactly `l + r` **edges**. `1 + l + r` is the number of nodes on that path, one more than its edge count, so a single node would report diameter 1. Line 7 is right as it stands: the parent needs the height in nodes, which does include the `1 +` for the current node. Mixing up the value returned upward with the value recorded in the field is the classic diameter mistake.",
+      "after": 17
+    },
+    {
+      "id": "dfs-tree-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`Inorder(root, k)` should leave the kth smallest value of a BST in `ans` (k is 1-based). `count` is the number of nodes visited so far. Tap the buggy line.",
+      "code": "int count = 0, ans = -1;\nvoid Inorder(TreeNode node, int k) {\n    if (node == null || count >= k) return;\n    Inorder(node.left, k);\n    if (count++ == k) ans = node.val;\n    Inorder(node.right, k);\n}",
+      "bugLine": 5,
+      "fix": "    if (++count == k) ans = node.val;",
+      "explanation": "`count++ == k` compares the value **before** the increment, so the first visited node is compared as 0, the second as 1, and the match comes one node too late: for k = 1 on a BST with root 2 and children 1 and 3, `ans` becomes 2. `++count == k` increments first, so the kth visited node is the one recorded. The early exit on line 3 is fine: once k nodes have been counted nothing further needs visiting. Left before right on lines 4 and 6 is the correct ascending order.",
+      "after": 9
+    },
+    {
+      "id": "dfs-tree-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Node values can be any `int`, including `int.MinValue` and `int.MaxValue`, and duplicates are not allowed. Select the correct BST validator. Where there is a comment, it shows the initial call; the version with one parameter is called as `Ok(root)`.",
+      "optionsAreCode": true,
+      "options": [
+        "// Ok(root, int.MinValue, int.MaxValue)\nbool Ok(TreeNode n, int lo, int hi) {\n    if (n == null) return true;\n    if (n.val <= lo || n.val >= hi)\n        return false;\n    return Ok(n.left, lo, n.val)\n        && Ok(n.right, n.val, hi);\n}",
+        "// Ok(root, long.MinValue, long.MaxValue)\nbool Ok(TreeNode n, long lo, long hi) {\n    if (n == null) return true;\n    if (n.val <= lo || n.val >= hi)\n        return false;\n    return Ok(n.left, lo, n.val)\n        && Ok(n.right, n.val, hi);\n}",
+        "bool Ok(TreeNode n) {\n    if (n == null) return true;\n    if (n.left != null && n.left.val >= n.val)\n        return false;\n    if (n.right != null && n.right.val <= n.val)\n        return false;\n    return Ok(n.left) && Ok(n.right);\n}",
+        "// Ok(root, long.MinValue, long.MaxValue)\nbool Ok(TreeNode n, long lo, long hi) {\n    if (n == null) return true;\n    if (n.val < lo || n.val > hi)\n        return false;\n    return Ok(n.left, lo, n.val)\n        && Ok(n.right, n.val, hi);\n}"
+      ],
+      "answer": 1,
+      "explanation": "The `long` version with strict comparisons is correct: every node must lie strictly inside the range inherited from all its ancestors, and `long` bounds leave room for a node equal to `int.MinValue` or `int.MaxValue`. With `int` bounds a single node holding `int.MinValue` is rejected, because `n.val <= lo` is true. Comparing only with the children accepts root 5 with left 3, where 3 has a right child 6: each parent-child pair is fine, yet 6 sits in the left subtree of 5. Using `<` and `>` lets a child equal to its parent through, which admits duplicates.",
+      "after": 14
+    },
+    {
+      "id": "dfs-tree-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`path` is a shared `List<int>` and `res` is a `List<List<int>>`. Select the body of `void Dfs(TreeNode n)` that leaves every root-to-leaf path in `res`. Node values may repeat.",
+      "optionsAreCode": true,
+      "options": [
+        "if (n == null) return;\npath.Add(n.val);\nif (n.left == null && n.right == null)\n    res.Add(new List<int>(path));\nDfs(n.left);\nDfs(n.right);\npath.RemoveAt(path.Count - 1);",
+        "if (n == null) return;\npath.Add(n.val);\nif (n.left == null && n.right == null)\n    res.Add(path);\nDfs(n.left);\nDfs(n.right);\npath.RemoveAt(path.Count - 1);",
+        "if (n == null) return;\npath.Add(n.val);\nif (n.left == null && n.right == null)\n    res.Add(new List<int>(path));\nDfs(n.left);\nDfs(n.right);",
+        "if (n == null) return;\npath.Add(n.val);\nif (n.left == null && n.right == null)\n    res.Add(new List<int>(path));\nDfs(n.left);\nDfs(n.right);\npath.Remove(n.val);"
+      ],
+      "answer": 0,
+      "explanation": "The correct body adds the node, snapshots the path with `new List<int>(path)` at a leaf, recurses, then undoes its own addition with `RemoveAt(path.Count - 1)` so that siblings start from the same prefix. `res.Add(path)` stores the same list object every time, so all entries alias one list that is empty when the DFS ends. Omitting the removal leaves stale nodes in the path for later branches. `path.Remove(n.val)` deletes the **first** element equal to that value, which is the wrong entry when values repeat: for root 1 with child 2 and grandchildren 1 and 4, the second path is recorded as 2, 1, 4.",
+      "after": 15
+    },
+    {
+      "id": "dfs-tree-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "The tokens `t` come from a preorder serialisation (node, left, right) with `#` for null, for example `1,2,#,#,3,#,#` split on commas. The first call uses index 0 (`int i = 0; Read(t, ref i)`, or `Read(t, 0)` for a by-value version). Select the correct reader.",
+      "optionsAreCode": true,
+      "options": [
+        "TreeNode Read(string[] t, int i) {\n    string s = t[i];\n    if (s == \"#\") return null;\n    var n = new TreeNode { val = int.Parse(s) };\n    n.left = Read(t, i + 1);\n    n.right = Read(t, i + 2);\n    return n;\n}",
+        "TreeNode Read(string[] t, ref int i) {\n    if (t[i] == \"#\") return null;\n    string s = t[i++];\n    var n = new TreeNode { val = int.Parse(s) };\n    n.left = Read(t, ref i);\n    n.right = Read(t, ref i);\n    return n;\n}",
+        "TreeNode Read(string[] t, ref int i) {\n    string s = t[i++];\n    if (s == \"#\") return null;\n    var n = new TreeNode { val = int.Parse(s) };\n    n.left = Read(t, ref i);\n    n.right = Read(t, ref i);\n    return n;\n}",
+        "TreeNode Read(string[] t, ref int i) {\n    string s = t[i++];\n    if (s == \"#\") return null;\n    var n = new TreeNode { val = int.Parse(s) };\n    n.right = Read(t, ref i);\n    n.left = Read(t, ref i);\n    return n;\n}"
+      ],
+      "answer": 2,
+      "explanation": "All calls must share **one** cursor that moves past every token consumed, including the `#` markers, and the reads must follow the written order: node, left, right. The correct version reads `t[i++]` first and passes `i` by `ref`. Passing `i` by value and guessing `i + 2` for the right child works only when the left subtree is a single `#`; a larger left subtree occupies more tokens. Returning on `#` without advancing leaves the marker to be read again by the next call. Reading the right subtree first rebuilds a mirror image.",
+      "after": 19
+    },
+    {
+      "id": "dfs-tree-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The tree has root 2 with left child 7 and right child 3; 7 has a right child 1; 3 has a left child 9. What does `F(root)` return?",
+      "code": "int F(TreeNode n) {\n    if (n == null) return 0;\n    int l = F(n.left), r = F(n.right);\n    return n.val + Math.Max(l, r);\n}",
+      "options": [
+        "22",
+        "10",
+        "12",
+        "14"
+      ],
+      "answer": 3,
+      "explanation": "`F` returns the largest sum along a downward path starting at `n`: its own value plus the better of its two children's results. `F(7)` = 7 + max(0, 1) = 8 and `F(3)` = 3 + max(9, 0) = 12, so `F(root)` = 2 + max(8, 12) = **14**. 22 is the sum of all the nodes, which would need `l + r` instead of `Math.Max`. 10 is the left path 2 + 7 + 1, and 12 is `F(3)` before the root adds its own value.",
+      "after": 4
+    },
+    {
+      "id": "dfs-tree-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Tree: root 3 with left 5 and right 1; 5 has children 6 and 2; 1 has children 0 and 8. With `p` = node 5 and `q` = node 2, what does `Lca(root, p, q)` do?",
+      "code": "TreeNode Lca(TreeNode n, TreeNode p, TreeNode q) {\n    if (n == null) return null;\n    if (n == p || n == q) return n;\n    TreeNode l = Lca(n.left, p, q);\n    TreeNode r = Lca(n.right, p, q);\n    if (l != null && r != null) return n;\n    return l ?? r;\n}",
+      "options": [
+        "Returns node 5 without ever visiting nodes 6 or 2",
+        "Returns node 5 after node 2 has been found beneath it",
+        "Returns node 3, because both calls at the root return a node",
+        "Returns node 2, because it is the deeper of the two targets"
+      ],
+      "answer": 0,
+      "explanation": "The call on node 5 hits `n == p` and returns 5 immediately, so its subtree (6 and 2) is never explored. The call on node 1 searches 0 and 8, finds neither target and returns null. At the root `l` is node 5 and `r` is null, so `l ?? r` returns **node 5**. That is correct even though `q` was never seen: both targets are guaranteed to exist, so if `q` did not turn up anywhere else it must lie below `p`, which makes `p` the LCA. Node 3 would be returned only if the targets were found on different sides of the root.",
+      "after": 18
+    },
+    {
+      "id": "dfs-tree-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about recursive DFS on a binary tree are true? Select all that apply.",
+      "options": [
+        "A node's height can be computed only after both of its children have returned, which makes it postorder work",
+        "Checking each node against its two children is enough to validate a BST",
+        "On a tree that is one long chain, the recursion uses O(n) stack space",
+        "Exclusive bounds starting at `int.MinValue` and `int.MaxValue` wrongly reject a node holding one of those values",
+        "A preorder traversal of a BST visits the values in ascending order",
+        "Tree DFS needs a `visited` set to avoid processing a node twice"
+      ],
+      "answers": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "Height depends on both subtree heights, so the combining step runs after the two recursive calls (postorder). Stack depth equals tree height, which is n for a chain. Exclusive `int` bounds fail on the extreme values, because `val <= int.MinValue` is true for a legal node; use `long`. Child-only comparison is not enough for a BST: a deep node can satisfy its parent yet violate an ancestor. It is **inorder**, not preorder, that yields sorted values. A tree has exactly one route to each node, so no `visited` set is needed; that is a graph requirement.",
+      "after": 14
+    },
+    {
+      "id": "dfs-tree-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Why can a preorder serialisation **with** null markers be turned back into exactly one tree, while a plain preorder list of values cannot?",
+      "options": [
+        "Without markers the reader cannot tell which value is the root of the whole tree",
+        "Markers matter only when values repeat; with distinct values plain preorder is enough",
+        "Markers show where each subtree ends, fixing the shape; without them different shapes give the same list",
+        "Plain preorder drops the values of the leaves, since leaves have no children to write"
+      ],
+      "answer": 2,
+      "explanation": "In preorder the root always comes first, so finding the root is never the problem; the problem is **shape**. A root 1 with a left child 2 and a root 1 with a right child 2 both list as 1, 2, and their values are distinct, so uniqueness of values does not help. Writing a marker for every null child tells the reader exactly when a subtree is finished (`1,2,#,#,#` versus `1,#,2,#,#`), so the recursive reader always knows whether the next token belongs on the left or on the right. No values are lost in either form.",
+      "after": 19
+    },
+    {
+      "id": "dfs-tree-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A DFS must label every node with its depth: 1 for the root, 2 for the root's children, and so on. How does a node get to know its own depth?",
+      "options": [
+        "Each child returns it and the parent combines the two",
+        "The parent passes it down to the child as a parameter",
+        "The node works it out after both of its calls return",
+        "The node adds 1 to the taller of its two subtrees"
+      ],
+      "answer": 1,
+      "explanation": "Depth is a fact about a node's **ancestors**: how many nodes lie above it. A node cannot see upward, so the parent hands the value down as a parameter (its own depth plus 1) and the child uses it before recursing. Returned values travel the other way: they describe what lies **below** a node. Adding 1 to the taller subtree gives the node's height, which says nothing about how far it is from the root."
+    },
+    {
+      "id": "dfs-tree-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A tree has root 4 with left child 2 and right child 9. Node 9 has only a left child, 7, and node 7 has only a right child, 5. What is the tree's height, counted in nodes, and which nodes are leaves?",
+      "options": [
+        "Height 4; the leaves are 2, 7 and 5",
+        "Height 3; the leaves are 2 and 5",
+        "Height 4; the leaves are 2 and 5",
+        "Height 5; the leaves are 2 and 5"
+      ],
+      "answer": 2,
+      "explanation": "The longest path from the root down to a leaf is 4, 9, 7, 5: four nodes, so the height is 4. Counting the links on that path gives 3, which is the edge count, one less than the height in nodes; 5 is the number of nodes in the whole tree, not the length of a path. A leaf has **no** children, so only 2 and 5 qualify: node 7 has one child, so it is not a leaf."
+    },
+    {
+      "id": "dfs-tree-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`Count` runs on a tree of two nodes: root 5 and its right child 7. How many times is `Count` called in total, including the calls on `null`?",
+      "code": "int Count(TreeNode node) {\n    if (node == null) return 0;\n    int l = Count(node.left);\n    int r = Count(node.right);\n    return l + r + 1;\n}",
+      "options": [
+        "3",
+        "5",
+        "2",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "Every real node makes two calls, one per side, whether or not a child is there. So the calls are: node 5, its `null` left side, node 7, and the two `null` sides of 7, which makes **5**. Answering 2 forgets the `null` calls. They are what the base case is for: each returns 0 at once, and that is why no other line has to test whether a child exists."
+    },
+    {
+      "id": "dfs-tree-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Someone replaces the `null` base case of `Count` with a leaf test, as shown. Which tree makes this version throw a `NullReferenceException`?",
+      "code": "int Count(TreeNode node) {\n    if (node.left == null\n        && node.right == null) return 1;\n    int l = Count(node.left);\n    int r = Count(node.right);\n    return l + r + 1;\n}",
+      "options": [
+        "A root with only a left child",
+        "A single node with no children",
+        "A root with two children, each with two leaves",
+        "A root with two leaf children"
+      ],
+      "answer": 0,
+      "explanation": "With only a left child the root is not a leaf, so it goes on to call `Count(node.right)` with `null`, and the first line then reads `node.left` of `null` and throws. The other three trees never pass `null` to the function, because every node in them has two children or none, so they happen to work. The `null` base case needs no such luck: it covers a node with one child and an empty tree as well."
+    },
+    {
+      "id": "dfs-tree-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`Count` runs on this tree: root 4 with left child 2 and right child 6; node 2 has a left child 1. Leaving out the calls on `null`, which nodes have a frame on the call stack while node 6 is being worked on?",
+      "code": "int Count(TreeNode node) {\n    if (node == null) return 0;\n    int l = Count(node.left);\n    int r = Count(node.right);\n    return l + r + 1;\n}",
+      "options": [
+        "[4, 2, 1, 6]",
+        "[6]",
+        "[4, 2, 6]",
+        "[4, 6]"
+      ],
+      "answer": 3,
+      "explanation": "The stack holds one path from the root to the node being worked on, and the path to 6 is 4, 6. The frames for 2 and 1 were thrown away when those calls returned, so listing every node visited so far is the mistake. The frame for 4 is still there: it is paused on its right-hand call, waiting for 6 to return."
+    },
+    {
+      "id": "dfs-tree-c06",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Tree: root 1 with left child 2 and right child 3; node 2 has left child 4 and right child 5; node 4 has a left child 6. Which call to `Check` is the first to return -1?",
+      "code": "int Check(TreeNode node) {\n    if (node == null) return 0;\n    int l = Check(node.left);\n    if (l == -1) return -1;\n    int r = Check(node.right);\n    if (r == -1) return -1;\n    if (Math.Abs(l - r) > 1) return -1;\n    return 1 + Math.Max(l, r);\n}",
+      "options": [
+        "The call on node 4",
+        "No call does: `Check(root)` returns 4",
+        "The call on node 2",
+        "The call on node 1, the root"
+      ],
+      "answer": 3,
+      "explanation": "In finishing order: 6 returns 1, node 4 returns 2 (sides 1 and 0), 5 returns 1, node 2 returns 3 (sides 2 and 1), and 3 returns 1. Every one of those differences is at most 1, so nothing has failed yet. The root then holds 3 and 1, which differ by 2, so it is the first and only call to return -1. Node 4 is tempting because it has a single child, but heights 1 and 0 are allowed."
+    },
+    {
+      "id": "dfs-tree-c07",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`PathSums(root, 0, res)` runs on this tree: root 2 with left child 5 and right child 1; node 5 has only a left child, 4. What does `res` hold afterwards?",
+      "code": "void PathSums(TreeNode node, int sum,\n              List<int> res) {\n    if (node == null) return;\n    sum += node.val;\n    if (node.left == null\n        && node.right == null) {\n        res.Add(sum);\n        return;\n    }\n    PathSums(node.left, sum, res);\n    PathSums(node.right, sum, res);\n}",
+      "options": [
+        "[7, 11, 3]",
+        "[11, 12]",
+        "[4, 1]",
+        "[11, 3]"
+      ],
+      "answer": 3,
+      "explanation": "The root-to-leaf paths are 2, 5, 4 and 2, 1, so the sums are 11 and 3. Each frame has its own copy of `sum`: the root's copy is still 2 when it calls the right child, so that path gives 2 + 1 = 3, not 11 + 1 = 12. Node 5 records nothing, because it has one child and a leaf needs both children `null`."
+    },
+    {
+      "id": "dfs-tree-c08",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Tree: root 1 with left child 2 and right child 3; node 2 has left child 4 and right child 5. What is its **postorder**?",
+      "options": [
+        "4 5 2 3 1",
+        "4 5 3 2 1",
+        "4 2 5 1 3",
+        "1 2 4 5 3"
+      ],
+      "answer": 0,
+      "explanation": "Postorder finishes the left subtree, then the right subtree, then the node itself. Under node 2 that gives 4, 5, 2; then comes the right subtree, 3; then the root: 4 5 2 3 1. 4 2 5 1 3 is the inorder (node between its two sides) and 1 2 4 5 3 is the preorder (node first). Postorder is not 'deepest level first': 2 comes out as soon as its own two children are done, before 3."
+    },
+    {
+      "id": "dfs-tree-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This inorder loop runs on a tree with root 5, left child 3 and right child 8; node 3 has only a right child, 4. The first node popped is 3. What is on the stack, bottom to top, just before the **second** `Pop`?",
+      "code": "var st = new Stack<TreeNode>();\nTreeNode cur = root;\nwhile (cur != null || st.Count > 0) {\n    while (cur != null) {\n        st.Push(cur);\n        cur = cur.left;\n    }\n    cur = st.Pop();\n    res.Add(cur.val);\n    cur = cur.right;\n}",
+      "options": [
+        "[5]",
+        "[5, 8]",
+        "[5, 4]",
+        "[5, 3, 4]"
+      ],
+      "answer": 2,
+      "explanation": "After popping 3 the loop sets `cur = cur.right`, which is node 4, and the inner loop pushes it, so the stack is [5, 4] and 4 is popped second. Answering [5] forgets that the right child goes onto the stack before anything else is popped; popping 5 next would skip 4. Node 3 left the stack for good when it was popped, and 8 is not pushed until 5 has been popped."
+    },
+    {
+      "id": "dfs-tree-c10",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A BST has root 20 with left child 10 and right child 30; node 10 has a right child 15. The value 12 is inserted with the usual BST insert. Where does the new node go?",
+      "options": [
+        "As the left child of 30",
+        "As the right child of 10, pushing 15 down",
+        "As the left child of 15",
+        "As the left child of 10"
+      ],
+      "answer": 2,
+      "explanation": "Inserting is the same walk as searching: 12 is smaller than 20, so go left; larger than 10, so go right to 15; smaller than 15, so go left, where there is nothing. The new value becomes a leaf at the spot where the search ran off the tree: the left child of 15. Existing nodes are never moved, and the left child of 10 would put 12 on the smaller side of 10."
+    },
+    {
+      "id": "dfs-tree-c11",
+      "after": 10,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The values 10, 20, 30, 40, 50, 60, 70 are inserted in that order into an empty BST by a plain insert that does no rebalancing. What is the height of the tree, in nodes?",
+      "options": [
+        "3",
+        "6",
+        "7",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "Each value is larger than everything already in the tree, so it becomes the right child of the previous one and the tree is a chain of height 7. Seven values **can** fit in 3 full levels (1 + 2 + 4), but only when they arrive in an order such as 40, 20, 60, 10, 30, 50, 70. A plain BST never repairs its shape, so sorted input is its worst case. 6 is the number of links in the chain, not nodes."
+    },
+    {
+      "id": "dfs-tree-c12",
+      "after": 10,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A program adds the numbers 1 to 1,000,000 to a `SortedSet<int>` in ascending order and then calls `Contains(999999)`. Roughly how many nodes does that call look at?",
+      "options": [
+        "About 1,000,000",
+        "A few dozen at most",
+        "About 1,000",
+        "About 500,000"
+      ],
+      "answer": 1,
+      "explanation": "`SortedSet<T>` is a balanced search tree: it repairs its shape during every `Add`, so its height stays a small multiple of log2(n), and log2 of a million is about 20. `Contains` walks one path from the root, so it reads a few dozen nodes at most. About a million is what a plain BST would cost here, because ascending input turns it into a chain. The order of arrival does not matter to a self-balancing tree."
+    },
+    {
+      "id": "dfs-tree-c13",
+      "after": 15,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A recursive tree DFS is wrapped in `try { ... } catch (StackOverflowException) { return -1; }` in case the tree is a chain of 500,000 nodes. What happens on such a tree in .NET?",
+      "options": [
+        "The catch block runs and the method returns -1",
+        "The process is terminated; the catch block never runs",
+        "Nothing special: the call stack grows as it is needed",
+        "The runtime quietly turns the recursion into a loop"
+      ],
+      "answer": 1,
+      "explanation": "The recursion goes as deep as the tree is tall, here 500,000 frames, and the call stack is small and does not grow. In .NET a `StackOverflowException` cannot be caught: the process is terminated, so the `catch` block is useless. The fix is to avoid the deep recursion and keep the pending nodes in your own `Stack<TreeNode>`."
+    },
+    {
+      "id": "dfs-tree-c14",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This version of the path-sum check tests the remaining sum at `null`, not at a leaf. The tree is a root 5 with only a left child, 4, so its one root-to-leaf path adds up to 9. For which `target` does it wrongly return true?",
+      "code": "bool Has(TreeNode node, int target) {\n    if (node == null) return target == 0;\n    target -= node.val;\n    return Has(node.left, target)\n        || Has(node.right, target);\n}",
+      "options": [
+        "9",
+        "4",
+        "0",
+        "5"
+      ],
+      "answer": 3,
+      "explanation": "With target 5 the root subtracts its value and passes 0 to both sides. The right side is `null`, and `null` with 0 remaining returns true, as if the path could end at the root. But the root has a child, so it is not a leaf and 5 is not a root-to-leaf sum. Target 9 also returns true, but correctly: 5 + 4 ends at a real leaf. Testing only where both children are `null` removes the false answer."
+    }
+  ]
+}

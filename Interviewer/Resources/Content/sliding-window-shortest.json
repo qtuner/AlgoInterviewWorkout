@@ -1,0 +1,977 @@
+{
+  "id": "sliding-window-shortest",
+  "title": "Sliding Window (Flexible, Shortest)",
+  "tagline": "Grow right every step and, while the window is valid, record it and shrink from the left to find the shortest valid window in O(n).",
+  "lesson": {
+    "idea": "The goal is the **shortest** window that meets a lower bound: sum at least `target`, contains every required character, holds at least `k` of something. The right edge `r` advances one position per step and its element is added to the state. Then, **while the window is valid**, record its length and remove the leftmost element. Each removal is an attempt to find a shorter valid window with the same right edge.\n\nThis is the mirror image of the longest-window template ({{sliding-window-longest}}). There you shrink while the window is **invalid** and record after the loop; here you shrink while it is **valid** and record inside the loop, before the element is removed. When the loop exits the window is invalid again, which is exactly the state from which growing `r` makes sense.\n\nIt works because validity is monotone in the other direction: if a window is valid, every window that contains it is valid too (more positive numbers cannot lower the sum, more characters cannot lose a required one). So for each `r` the loop stops at the first start that fails, and no earlier `l` ever needs to be revisited.\n\nBecause a valid window may never appear, `best` starts at the sentinel `int.MaxValue` (a placeholder larger than any real length) and is translated to the 'not found' value (0, -1 or an empty string) on return.",
+    "deepDive": [
+      {
+        "title": "The problem: the shortest stretch",
+        "blocks": [
+          {
+            "text": "You have a list of positive numbers and a target, and you want the shortest run of consecutive elements whose sum reaches the target. A run of consecutive elements is a **window** (a contiguous subarray, or a substring when the data is text).\n\nThe obvious approach tries every start with every end: n * (n + 1) / 2 windows. That is 36 for 8 elements and about 5 billion for 100,000, so O(n^2) even when each sum is extended in O(1).\n\nMost of that is wasted. If the window from index 2 to 3 already reaches the target, then 2 to 4 and 2 to 5 reach it too, but they are longer and cannot be the answer. And if 3 to 4 falls short, so does 4 to 4. The technique below skips both kinds."
+          }
+        ]
+      },
+      {
+        "title": "Grow until it is enough, then shrink",
+        "blocks": [
+          {
+            "text": "Keep two indices, `l` and `r`, both starting at 0 and both only ever moving right. The window is `a[l..r]`, both ends included, and its **state** is its sum. Call a window **valid** when it reaches the target. Each step does two things:"
+          },
+          {
+            "bullets": [
+              "Grow: move `r` one place right and add the new element.",
+              "Shrink: **while** the window is valid, record its length, then subtract `a[l]` and move `l` right."
+            ]
+          },
+          {
+            "text": "Recording comes first, because the window is valid now and the removal may break it."
+          },
+          {
+            "figure": "a = [2, 1, 5, 4, 1, 1, 3, 2], target 9\n\nr  in  sum  while sum >= 9        best\n0  2   2\n1  1   3\n2  5   8\n3  4   12   len 4, drop 2 -> 10  4\n            len 3, drop 1 -> 9   3\n            len 2, drop 5 -> 4   2\n4  1   5\n5  1   6\n6  3   9    len 4, drop 4 -> 5   2\n7  2   7"
+          },
+          {
+            "text": "The answer is 2, the window `[5, 4]`. What the window means at every moment: between steps it always falls **short** of the target. It is a not-yet-enough window waiting for its next element, and every start to the left of `l` is finished."
+          }
+        ]
+      },
+      {
+        "title": "Why no window is skipped",
+        "blocks": [
+          {
+            "text": "Each move retires one start or one end for good, with a reason.\n\n**Shrink.** The window `a[l..r]` is valid and has been recorded. Before `a[r]` arrived the window fell short, and so did every piece of it, so `r` is the earliest end that works for start `l`. Any other valid window starting at `l` ends later and is longer. Start `l` has given its best: move `l`.\n\n**Grow.** The window `a[l..r]` falls short. Any window that ends at `r` and starts further right is a piece of it, and with positive numbers a piece has a smaller sum. End `r` has nothing more to offer: move `r`.\n\nIn the trace, at `r = 3` the start 0 was recorded with length 4 and retired: pairing it with ends 4, 5, 6 or 7 only gives longer windows. After that step the window `a[3..3]` holds just 4, so no window ending at 3 remains to be found.\n\nThe rule must be **monotone**: a valid window stays valid when it grows, and an invalid one stays invalid when it shrinks. Sums of positive numbers behave that way, and so does \"contains all the required letters\"."
+          }
+        ]
+      },
+      {
+        "title": "Why the nested loop is still O(n)",
+        "blocks": [
+          {
+            "text": "A `while` inside a `for` looks like O(n^2). Count how many times `l` moved in the trace:"
+          },
+          {
+            "figure": "r        0  1  2  3  4  5  6  7\nl moves  0  0  0  3  0  0  1  0\n\ntotal l moves = 4"
+          },
+          {
+            "text": "`l` only moves right and never passes `r + 1`, so over the **whole run** it moves at most n times. Each element is added once, when `r` reaches it, and removed at most once, when `l` passes it: at most 2n updates. Here it was 8 additions and 4 removals, against 36 windows for the brute force.\n\nThe same picture shows why the inner loop must be a `while` and not an `if`. At `r = 3` one new element allowed three removals. With an `if`, only one removal happens per step, the window `[5, 4]` is never measured, and the result is 4, not 2."
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "text": "Questions often want the window itself, not only its length, so this version remembers where the best window starts."
+          },
+          {
+            "code": "(int start, int len) ShortestAtLeast(\n        int[] a, int target) {\n    int bestLen = int.MaxValue, bestL = -1;\n    int sum = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum >= target) {\n            if (r - l + 1 < bestLen) {\n                bestLen = r - l + 1;\n                bestL = l;\n            }\n            sum -= a[l];\n            l++;\n        }\n    }\n    if (bestL == -1) return (-1, 0);\n    return (bestL, bestLen);\n}"
+          },
+          {
+            "text": "For the trace above it returns `(2, 2)`: start index 2, length 2."
+          },
+          {
+            "bullets": [
+              "`bestLen` starts at `int.MaxValue`, so the first valid window always wins. Starting at 0 would mean nothing is ever shorter.",
+              "The `while` condition is the **valid** test. Read it as \"while it is enough, record and squeeze\".",
+              "The order inside the loop is record, remove, advance.",
+              "A valid window may never appear. Convert the untouched sentinel into the \"not found\" value before returning."
+            ]
+          },
+          {
+            "text": "The code assumes positive values and a target of at least 1. The lesson's template is this loop returning only the length."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: covering a set of letters",
+        "blocks": [
+          {
+            "text": "The classic hard version: the shortest substring of `s` that contains every letter of `t`. The valid test must be O(1), so keep two things. `need[c]` is how many more copies of `c` the window requires, and it goes **negative** when the window holds spare copies. `missing` is how many required letters are still absent. The window is valid when `missing == 0`."
+          },
+          {
+            "figure": "s = \"abxcbca\", t = \"abc\"\nstart: need a:1 b:1 c:1, missing 3\n\nr  in  need a  b  c  missing\n0  a        0  1  1  2\n1  b        0  0  1  1\n2  x        0  0  1  1\n3  c        0  0  0  0\n   abxc    len 4, drop a, missing 1\n4  b        1 -1  0  1\n5  c        1 -1 -1  1\n6  a        0 -1 -1  0\n   bxcbca  len 6, drop b (spare)\n   xcbca   len 5, drop x (ignored)\n   cbca    len 4, drop c (spare)\n   bca     len 3, drop b, missing 1"
+          },
+          {
+            "text": "At `r = 6` the window holds one spare `b` and one spare `c`. Dropping a spare letter raises its `need` from -1 to 0, which is not a shortage, so `missing` stays 0 and the shrinking goes on. Dropping the last `b` raises `need` to 1: now a letter is missing and the loop stops. The answer is `bca`.\n\nA letter entering lowers `missing` only if `need` was above 0. A letter leaving raises `missing` only if `need` ends above 0. Letters that `t` does not contain, like `x`, are skipped. The lesson's last problem is this loop in full."
+          }
+        ]
+      },
+      {
+        "title": "Counting windows that reach the target",
+        "blocks": [
+          {
+            "text": "When the shrink loop stops, `l` is the first start that falls short for this `r`. Every start before it works, because a longer window only has a larger sum. So exactly `l` windows ending at `r` are valid: add `l` at each step."
+          },
+          {
+            "figure": "a = [2, 1, 5, 4], target 6\n\nr  sum  shrink          l  adds\n0  2                    0  0\n1  3                    0  0\n2  8    drop 2, 1 -> 5  2  2\n3  9    drop 5 -> 4     3  3\n\ntotal = 5 subarrays with sum >= 6"
+          }
+        ]
+      },
+      {
+        "title": "When the window breaks",
+        "blocks": [
+          {
+            "text": "Negative numbers break the sum version. Take `[4, -2, 5]` with target 5. At `r = 2` the sum is 7: the loop records length 3, drops the 4, sees the sum fall to 3 and stops. It returns 3. The right answer is 1, the window `[5]`.\n\nThe shrinking stopped at -2 because the window fell short, but dropping the -2 as well would have raised the sum again. The loop assumes that removing from the left can only lower the sum, which is false once negatives are allowed. For that case use prefix sums (the running total up to each index, taught in {{prefix-sum}}) together with a monotonic deque (a queue, open at both ends, that is kept in sorted order, taught in {{mono-stack}}). For a sum of **exactly** k use prefix sums with a dictionary that remembers earlier totals, which the Prefix Sum lesson also teaches."
+          }
+        ]
+      },
+      {
+        "title": "Telling it apart from its siblings",
+        "blocks": [
+          {
+            "text": "The cue for this variant: **shortest**, smallest or minimum length applied to a contiguous run, together with a lower bound: at least, reaches, contains all of.\n\nThe longest-window variant ({{sliding-window-longest}}) is the mirror image, and mixing the two up is the classic mistake:"
+          },
+          {
+            "figure": "              longest      shortest\nrule          at most      at least\nshrink while  invalid      valid\nrecord        after loop   inside loop\nbest starts   0            int.MaxValue"
+          },
+          {
+            "text": "A way to remember it: for the longest you **repair, then measure**. For the shortest you **measure, then squeeze**.\n\nOnly these two pairings need a window. Growing a window can only help a lower bound, so the longest run that meets one is the whole input (if any run does). Shrinking can only help an upper limit, so the shortest run within one is a single element."
+          },
+          {
+            "bullets": [
+              "**Fixed window**: the length k is given. One index, no `while`. See {{sliding-window-fixed}}.",
+              "**Two pointers, opposite ends**: a pair of values from sorted data. What lies between the pointers is ignored. See {{two-pointers-opposite}}.",
+              "**Two pointers, same direction**: an in-place rewrite. What lies between the pointers is scrap, not a candidate answer. See {{two-pointers-same}}."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "state               time      space\nsum or counter      O(n)      O(1)\nneed and missing    O(n + m)  O(m)\nSubstring per step  O(n^2)    O(n)\nbrute force         O(n^2)    O(1)"
+          },
+          {
+            "text": "Here n is the length of the scanned input and m the length of `t`. Each index enters once and leaves at most once, which gives the O(n). Building `need` costs O(m), and it has one entry per distinct letter of `t`. Copying the window every time it improves can cost O(n) per copy, so store the start and length and call `Substring` once at the end."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The answer is a **contiguous** subarray or substring and the question says shortest, smallest or minimum length.",
+      "The rule is a lower bound that more elements can only help: sum at least `target` with positive values, at least `k` matches, contains all required characters.",
+      "Minimum window that covers another string's characters (need counts plus a `missing` or `formed` counter).",
+      "Smallest window containing every distinct value that occurs in the input.",
+      "Counting subarrays with **at least** k of something: once `[l..r]` is valid, every extension to the right is valid too.",
+      "The state can be updated in O(1) when one element enters on the right or leaves on the left."
+    ],
+    "notWhen": [
+      "If the question asks for the **longest** window under an upper limit (at most k distinct, sum at most a budget), use the longest-window variant ({{sliding-window-longest}}): shrink while invalid and record after the loop.",
+      "If values can be negative and you need the shortest subarray with sum at least `k`, use prefix sums (the running total up to each index; see {{prefix-sum}}) with a monotonic deque (a queue, open at both ends, that is kept in sorted order; see {{mono-stack}}), because removing from the left no longer always lowers the sum.",
+      "If you need a subarray whose sum is **exactly** `k` (any signs), use prefix sums with a dictionary that remembers earlier totals (also taught in {{prefix-sum}}); a window only handles inequalities over monotone sums.",
+      "If you catch yourself binary searching on the window length (halving the range of candidate lengths, as in {{binary-search}}) with a fixed-size window check per length ({{sliding-window-fixed}}), that is the O(n log n) look-alike; it is correct for positive values, but this template does the same job in O(n)."
+    ],
+    "template": "int MinSubarrayLen(int target, int[] a) {\n    int best = int.MaxValue;\n    int sum = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum >= target) {\n            best = Math.Min(best, r - l + 1);\n            sum -= a[l];\n            l++;\n        }\n    }\n    return best == int.MaxValue ? 0 : best;\n}",
+    "templateNotes": [
+      "`best` starts at `int.MaxValue` so the first valid window always wins `Math.Min`; the last line converts 'never updated' into the required not-found value.",
+      "The `while` condition is the **valid** test (`sum >= target`). Swap in your own: `missing == 0`, `cnt.Count == need`, `odd >= k`.",
+      "Record `r - l + 1` **first**, then remove `a[l]` and advance `l`. Recording after the removal measures a window that is one shorter and possibly invalid.",
+      "It must be `while`, not `if`: one new element on the right can allow several removals on the left.",
+      "When the loop exits the window is invalid (or empty), so nothing is recorded after it.",
+      "Assumes positive values and `target >= 1`; with `target <= 0` the empty window counts as valid and `l` would run past `r`."
+    ],
+    "walkthrough": "Take `target = 8`, `a = [3,1,4,2,6]`.\n\nr=0: sum 3. Not valid.\nr=1: sum 4. Not valid.\nr=2: sum 8, valid. Record length 3, remove 3 (sum 5, l=1). Now invalid.\nr=3: sum 7. Not valid.\nr=4: sum 13, valid. Length 4 does not beat 3. Remove 1 (sum 12, l=2).\nStill valid: length 3 ties. Remove 4 (sum 8, l=3).\nStill valid: record length 2. Remove 2 (sum 6, l=4). Now invalid.\n\nThe loop ends and the method returns 2, the window `[2,6]`. The last step shrank three times for one new element, which is why the inner loop must be a `while`.",
+    "time": "O(n)",
+    "space": "O(1)",
+    "complexityWhy": "`r` advances n times and `l` advances at most n times in total, since it never moves left and never goes beyond `r + 1`. Each move does O(1) work, so the run is O(n) although one step of `r` may trigger many removals. The sum version needs only a few ints, O(1) space; character-count versions need a map or array the size of the alphabet or of the required set. The bound is lost if the valid test re-scans the window or if you copy the window (for example with `Substring`) every time it improves.",
+    "pitfalls": [
+      "Recording after the shrink loop, as in the longest template: at that point the window is invalid.",
+      "Using `if` instead of `while`, which removes only one element per step and misses shorter windows.",
+      "Initialising `best` to 0 (so `Math.Min` never changes it) or returning `int.MaxValue` when nothing was found.",
+      "Writing `sum > target` when the problem says 'at least', which skips windows that hit the target exactly.",
+      "In minimum window substring (the shortest substring of `s` that contains every letter of `t`, the last worked problem), comparing whole count maps each step instead of keeping one `missing` counter, or lowering `missing` for surplus copies of a character.",
+      "Applying the template to arrays with negative numbers; the loop can stop shrinking too early or never see a valid window."
+    ],
+    "csharpTips": [
+      "`s.Substring(start, length)` takes a **length**, not an end index. Store `bestL` and `bestLen` during the loop and call `Substring` once at the end.",
+      "`int.MaxValue` is the sentinel; never do arithmetic on a variable that may still hold it, because adding 1 wraps to a negative number in the default unchecked context.",
+      "For ASCII text, `int[] need = new int[128]` indexed directly by a `char` (`need[s[r]]--`) avoids dictionary lookups; `char` converts implicitly to `int`.",
+      "`LinkedList<int>` works as a deque for the negative-number variant: `AddLast`, `RemoveFirst`, `RemoveLast`, `First.Value` and `Last.Value` are all O(1)."
+    ]
+  },
+  "problems": [
+    {
+      "id": "sliding-window-shortest-p1",
+      "title": "Shortest subarray with at least k odd numbers",
+      "difficulty": "Easy",
+      "prompt": "Given an integer array `a` and `k >= 1`, return the length of the shortest contiguous subarray that contains at least `k` odd numbers, or -1 if there is none.\n\nExample: `a = [2,3,4,4,5,7,2]`, `k = 2` gives 2 (`[5,7]`).",
+      "insight": "**Key insight:** 'At least `k` odd numbers' can never be broken by adding elements, so once the window is valid every longer window ending at `r` is too; the only interesting one is the shortest. So each time `odd >= k`, record `r - l + 1` and keep dropping from `l` until `odd` falls below `k`, with `odd` as the only state.\n\n'At least k odd numbers' is a lower bound that extra elements can never break, so use the shortest window with a single counter. Each time the count reaches `k`, record the length and drop elements from the left until the count falls below `k` again.",
+      "code": "int ShortestKOdds(int[] a, int k) {\n    int best = int.MaxValue;\n    int odd = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        if (a[r] % 2 != 0) odd++;\n        while (odd >= k) {\n            best = Math.Min(best, r - l + 1);\n            if (a[l] % 2 != 0) odd--;\n            l++;\n        }\n    }\n    return best == int.MaxValue ? -1 : best;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. `r` and `l` each advance at most n times and every move is one parity test and a counter update, so time is O(n). Only the counter, the two indices and `best` are stored: O(1) space."
+    },
+    {
+      "id": "sliding-window-shortest-p2",
+      "title": "Smallest window containing every distinct character",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s`, return the length of the shortest substring that contains every distinct character of `s` at least once (0 for an empty string).\n\nExample: `s = \"aabcbcdbca\"` has 4 distinct characters and the answer is 4 (`dbca`).",
+      "insight": "**Key insight:** The target is fixed before the scan: `need` is the number of distinct characters in all of `s`, and a window is complete exactly when `cnt` has that many keys. While it is complete, record `r - l + 1` and drop `s[l]`; a key must be removed when its count reaches 0, otherwise `cnt.Count` never falls and the window looks complete forever.\n\nFirst count the distinct characters of the whole string: that is the target. Then run the shortest window with a count map; the window is valid exactly when the map has as many keys as the target. Keys must be removed when their count reaches 0, otherwise `cnt.Count` never drops, the window always looks valid, and `l` runs past `r` until the code throws.",
+      "code": "int SmallestAllDistinct(string s) {\n    int need = new HashSet<char>(s).Count;\n    var cnt = new Dictionary<char, int>();\n    int best = int.MaxValue, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        char c = s[r];\n        cnt[c] = cnt.GetValueOrDefault(c) + 1;\n        while (cnt.Count == need) {\n            best = Math.Min(best, r - l + 1);\n            char d = s[l++];\n            if (--cnt[d] == 0) cnt.Remove(d);\n        }\n    }\n    return best == int.MaxValue ? 0 : best;\n}",
+      "time": "O(n)",
+      "space": "O(A)",
+      "complexityWhy": "n is `s.Length` and A is the number of distinct characters in `s`. Building the set is O(n), and in the window pass each character enters once and leaves at most once with O(1) expected dictionary work, so time is O(n). The set and the map each hold at most A entries: O(A) space, which is O(1) for a fixed alphabet."
+    },
+    {
+      "id": "sliding-window-shortest-p3",
+      "title": "Count substrings containing a, b and c",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s` made only of the letters `a`, `b` and `c`, count the substrings that contain at least one of each letter.\n\nExample: `s = \"abcabc\"` gives 10.",
+      "insight": "**Key insight:** Once `[l..r]` holds all three letters, every start left of `l` also works for the same `r`, so there is a batch of valid substrings per right end. Shrink while the window is valid; the loop stops at the first start that fails, so the starts `0..l-1` are exactly the valid ones and you add `l`. Nothing is recorded inside the loop.\n\nIf `[l..r]` contains all three letters, so does every window that starts further left and ends at `r`. So for each `r`, shrink while the window is valid; when the loop stops, `l` is the first start that fails and the starts `0..l-1` all succeed. Add `l` to the total. Nothing is recorded inside the loop: this is the shortest template used for counting.\n\nThe table runs the example: `drops` lists the characters removed by the shrink loop, `a b c` are the counts left in the window, and `adds` is `l`.",
+      "code": "long CountWithAll(string s) {\n    int[] cnt = new int[3];\n    long total = 0;\n    int l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        cnt[s[r] - 'a']++;\n        while (cnt[0] > 0 && cnt[1] > 0\n               && cnt[2] > 0) {\n            cnt[s[l] - 'a']--;\n            l++;\n        }\n        total += l;\n    }\n    return total;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `s.Length`. `r` advances n times and `l` at most n times, each with O(1) work on a 3-element array, so time is O(n) and space is O(1). The total can be about n^2 / 2, hence the `long` return type.",
+      "trace": "s = \"abcabc\"\n\nr in drops  a b c  l  adds\n0 a         1 0 0  0  0\n1 b         1 1 0  0  0\n2 c  a      0 1 1  1  1\n3 a  b      1 0 1  2  2\n4 b  c      1 1 0  3  3\n5 c  a      0 1 1  4  4\n\ntotal = 10"
+    },
+    {
+      "id": "sliding-window-shortest-p4",
+      "title": "Minimum window substring",
+      "difficulty": "Hard",
+      "prompt": "Given non-empty strings `s` and `t`, return the shortest substring of `s` that contains every character of `t`, counting duplicates (if `t` has two `b`s the window needs two). Return an empty string if no such window exists.\n\nExample: `s = \"abbcac\"`, `t = \"abc\"` gives `bca`.",
+      "insight": "**Key insight:** Checking a whole frequency map per step is too slow, so keep `need[c]` (copies of `c` still required, going negative for surplus) and a single tally `missing`. A character entering lowers `missing` only if `need[c]` was still positive, and one leaving raises it only if that creates a shortage, so `missing == 0` is an O(1) validity test and the window shrinks while it holds.\n\n`need[c]` is how many more copies of `c` the window still requires (it goes negative for surplus copies), and `missing` is the total still required, starting at `t.Length`. A character entering lowers `missing` only if it was actually needed; a character leaving raises it only if that creates a shortage. Characters that do not occur in `t` have no entry in `need` and are ignored on both sides. The window is valid exactly when `missing == 0`, an O(1) test.\n\nTrack `bestL` and `bestLen` and build the string once at the end.",
+      "code": "string MinWindow(string s, string t) {\n    var need = new Dictionary<char, int>();\n    foreach (char x in t) {\n        need[x] = need.GetValueOrDefault(x) + 1;\n    }\n    int missing = t.Length;\n    int bestLen = int.MaxValue, bestL = 0, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        char c = s[r];\n        if (need.ContainsKey(c)) {\n            if (need[c] > 0) missing--;\n            need[c]--;\n        }\n        while (missing == 0) {\n            if (r - l + 1 < bestLen) {\n                bestLen = r - l + 1;\n                bestL = l;\n            }\n            char d = s[l++];\n            if (need.ContainsKey(d)) {\n                need[d]++;\n                if (need[d] > 0) missing++;\n            }\n        }\n    }\n    return bestLen == int.MaxValue\n        ? \"\" : s.Substring(bestL, bestLen);\n}",
+      "time": "O(n + m)",
+      "space": "O(m)",
+      "complexityWhy": "n is `s.Length` and m is `t.Length`. Building `need` is O(m). In the scan each character of `s` enters once and leaves at most once with O(1) expected dictionary work, and validity is the O(1) test `missing == 0`, so the scan is O(n). The dictionary has one key per distinct character of `t`, at most m. The single `Substring` at the end is O(n) at worst; calling it inside the loop could make the whole method O(n^2)."
+    }
+  ],
+  "questions": [
+    {
+      "id": "sliding-window-shortest-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`a` holds positive integers. Return the length of the shortest contiguous subarray whose sum is at least `target`, or 0 if there is none. Which approach fits?",
+      "options": [
+        "Flexible window that records and shrinks while the sum is at least `target`",
+        "Fixed-size window whose length is `target`, slid across the array",
+        "Sort descending and take the largest values until the sum is reached",
+        "Prefix sums in a hash map, looking up `pre - target` at each index"
+      ],
+      "answer": 0,
+      "explanation": "Positive values make the sum grow when the window grows and fall when it shrinks, so 'sum at least target' is a monotone lower bound: grow `r`, and while the window is valid record its length and drop from the left. That is O(n). Sorting ignores the word contiguous. The prefix-sum lookup in a hash map (see {{prefix-sum}}) finds sums **equal** to a target, not at least it, and `target` is a sum, not a window length.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-shortest-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`a` may contain **negative** integers. Return the length of the shortest contiguous subarray whose sum is at least `k`, or -1. Which approach fits?",
+      "options": [
+        "Flexible window that records and shrinks while the sum is at least `k`",
+        "Prefix sums with a hash map from each prefix sum to its latest index",
+        "Prefix sums with a monotonic deque of candidate start indices",
+        "Kadane's scan, tracking the length of the best-sum subarray"
+      ],
+      "answer": 2,
+      "explanation": "With negatives the window sum is no longer monotone: dropping a negative from the left can raise the sum, so an invalid window may hide a valid shorter one and the shrink rule stops being safe. The O(n) answer keeps prefix sums (running totals `pre`; see {{prefix-sum}}) and a monotonic deque (a queue open at both ends, kept in sorted order; see {{mono-stack}}) of start indices with increasing prefix values: pop from the front while `pre[j] - pre[front] >= k` (recording the length), and pop from the back while the new prefix is not larger. A hash map only finds exact differences, and Kadane's scan (one pass that finds the largest subarray sum, covered in {{dp-1d}}) maximises the sum rather than minimising the length.",
+      "after": 8
+    },
+    {
+      "id": "sliding-window-shortest-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given a document string `s` and a string `t` of required letters (duplicates count), return the shortest substring of `s` that contains all of `t`. Which approach fits?",
+      "options": [
+        "Fixed-size window of length `t.Length`, comparing letter counts",
+        "Shortest flexible window with need counts and a `missing` counter",
+        "Sort both strings, then merge them with two pointers",
+        "2D DP over both strings, as in longest common subsequence"
+      ],
+      "answer": 1,
+      "explanation": "The window must **contain** `t`, not be a permutation of it, so its length is unknown: grow `r` until nothing is missing, then shrink while the window still covers `t`, recording each valid length. A `missing` counter makes the valid test O(1). The fixed window of length `t.Length` ({{sliding-window-fixed}}) solves the look-alike 'find an anagram of t'. Sorting destroys the positions that define a substring, and the longest common subsequence table (LCS, taught in {{dp-grid-sequences}}) matches characters in order across gaps, which is a different requirement.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-shortest-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`a` holds positive integers. Return the length of the **longest** contiguous subarray whose sum is at most `budget`. Which approach fits?",
+      "options": [
+        "Shortest-window template: while the sum is at least `budget`, record and shrink",
+        "Longest-window template: shrink while the sum exceeds `budget`, then record",
+        "Sort the array, then binary search for `budget` among the values",
+        "Prefix sums with a monotonic deque of candidate start indices"
+      ],
+      "answer": 1,
+      "explanation": "An upper limit plus 'longest' is the other flexible window ({{sliding-window-longest}}): grow `r`, shrink while the window is **invalid** (sum over budget), and record `r - l + 1` after the loop. The shortest template is for lower bounds; here it would record windows at the moment they reach the budget and then throw them away. The cue is the pairing: 'at most' goes with longest, 'at least' with shortest. A monotonic deque (a queue kept in sorted order; see {{mono-stack}}) is only needed when negative values break monotonicity.",
+      "after": 9,
+      "uses": "sliding-window-longest"
+    },
+    {
+      "id": "sliding-window-shortest-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`a` may contain negative integers. Return the length of the shortest contiguous subarray whose sum is **exactly** `k`, or -1. Which approach fits?",
+      "options": [
+        "Prefix sums with a monotonic deque of candidate start indices",
+        "Flexible window that records and shrinks while the sum is at least `k`",
+        "Binary search over the prefix-sum array for `pre[j] - k`",
+        "Prefix sums with a hash map from each prefix sum to its latest index"
+      ],
+      "answer": 3,
+      "explanation": "An exact sum is an equality, not a monotone bound, so neither flexible window applies, and negatives rule the window out in any case. With prefix sums `pre` (running totals; see {{prefix-sum}}), the subarray after index `i` up to `j` sums to `k` exactly when `pre[i] == pre[j] - k`; keeping the **latest** index of every prefix sum makes each match as short as possible, in O(n). The monotonic deque (a sorted queue of candidate starts; see {{mono-stack}}) answers 'at least k' and discards prefixes that an exact match might need. Binary search ({{binary-search}}) needs sorted prefix sums, which negatives destroy.",
+      "after": 8,
+      "uses": "prefix-sum"
+    },
+    {
+      "id": "sliding-window-shortest-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`s` contains only the letters `a`, `b` and `c`. Count the substrings that contain at least one of each letter. Which approach fits?",
+      "options": [
+        "Fixed window of length 3, counting windows that are a permutation of `abc`",
+        "At-most-k window adding `r - l + 1` per step, with k = 3 distinct letters",
+        "Shrink while the window has all three, then add `l`, the number of valid starts",
+        "DP counting the ways to pick an `a`, then a `b`, then a `c`"
+      ],
+      "answer": 2,
+      "explanation": "'Contains all three' is a lower bound: once `[l..r]` qualifies, every window ending at `r` that starts further left qualifies too. Shrinking while valid leaves `l` at the first start that fails, so the starts `0..l-1` all work and `l` is added for this `r`, O(n) overall. The fixed window ({{sliding-window-fixed}}) only counts length-3 substrings. 'At most 3 distinct' (the counting form taught in {{sliding-window-longest}}) is true of every substring here, so that count is just n(n+1)/2. The DP (dynamic programming; see {{dp-1d}}) counts subsequences in a fixed order, not substrings.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-shortest-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The shortest-window template has a `while (sum >= target)` loop inside the `for` over `r`. For an array of n positive integers, what is the worst-case time?",
+      "options": [
+        "O(n^2)",
+        "O(n log n)",
+        "O(n * target)",
+        "O(n)"
+      ],
+      "answer": 3,
+      "explanation": "Every pass through the inner loop advances `l`, and `l` never moves back or goes beyond `r + 1`, so the inner body runs at most n times across the entire run, not per value of `r`. With n steps of `r` that is at most 2n moves: O(n). O(n^2) is the reflex answer for nested loops but ignores that the inner loop resumes where it left off. The size of `target` changes which windows are valid, not the number of pointer moves.",
+      "after": 4
+    },
+    {
+      "id": "sliding-window-shortest-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Minimum window substring with need counts and a `missing` counter, where `s` has length n and `t` has length m. What is the time complexity?",
+      "options": [
+        "O(n * m)",
+        "O(n + m)",
+        "O(n log m)",
+        "O(n^2)"
+      ],
+      "answer": 1,
+      "explanation": "Building the need counts reads `t` once, O(m). During the scan each character of `s` enters the window once and leaves at most once, and each move is an O(1) count update plus the O(1) test `missing == 0`, so the scan is O(n). O(n * m) is what you get by re-checking all of `t`'s counts every time the window changes, which is precisely what the `missing` counter avoids.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-shortest-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "In minimum window substring, a candidate stores the best window as a string: inside `while (missing == 0)` they run the code below before shrinking. For `s` of length n, what is the worst-case total time?",
+      "code": "if (best == null\n    || r - l + 1 < best.Length) {\n    best = s.Substring(l, r - l + 1);\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n + m)"
+      ],
+      "answer": 2,
+      "explanation": "`Substring` copies the window, O(length), and it runs every time a shorter valid window is found. Take `s` as many `x` characters followed by one `y`, with `t = \"y\"`: at the last index the window is valid at lengths n, n-1, ..., 1, and each one is an improvement that gets copied, about n^2 / 2 character copies in all. The pointer moves are still O(n); the copying is the hidden factor. Store `bestL` and `bestLen` as ints and call `Substring` once after the loop.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-shortest-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "For 'shortest subarray with sum at least `target`' on n positive integers, a candidate binary searches the window length L in `[1, n]` and tests each L with one fixed-size window pass. What is the total time?",
+      "options": [
+        "O(n)",
+        "O(log n)",
+        "O(n^2)",
+        "O(n log n)"
+      ],
+      "answer": 3,
+      "explanation": "The binary search on the length (the {{binary-search}} lesson calls this searching the answer) is valid because with positive values, if some window of length L reaches the target then some window of length L + 1 does too, so feasibility is monotone in L. There are O(log n) candidate lengths and each test is an O(n) pass: O(n log n). It is correct but slower than the flexible window, which gets O(n) by letting `l` and `r` each sweep the array once. O(n^2) would be testing every length rather than halving.",
+      "after": 11
+    },
+    {
+      "id": "sliding-window-shortest-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Shortest subarray with sum at least `k` when values may be negative, solved with a prefix-sum array and a monotonic deque of indices. For n elements, what are the time and extra space?",
+      "options": [
+        "O(n log n) time, O(n) space",
+        "O(n) time, O(1) space",
+        "O(n) time, O(n) space",
+        "O(n^2) time, O(n) space"
+      ],
+      "answer": 2,
+      "explanation": "Each of the n + 1 prefix indices is pushed onto the deque once and popped at most once (from the front once it has produced its best answer, from the back when a later prefix that is no larger makes it useless), so the time is O(n) amortised (a total over the whole run, not per step; see {{big-o}}). Unlike the positive-only window, which needs just a running sum, this needs the prefix array (see {{prefix-sum}}) and the deque (see {{mono-stack}}), each up to n + 1 entries: O(n) space. O(n log n) is the cost of the alternative that uses a sorted structure or binary search.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-shortest-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Minimum-size subarray sum on n positive integers with `target >= 1`. Over the **entire** run, what is the largest number of times `l++` can execute?",
+      "options": [
+        "n",
+        "2n",
+        "n(n - 1) / 2",
+        "n * target"
+      ],
+      "answer": 0,
+      "explanation": "`l` only increases, and the loop cannot run on an empty window (its sum is 0, below any positive target), so `l` never exceeds `r + 1`, which is at most n. That gives at most n increments in total. The maximum is reached, for example, when the last element alone is at least `target`: everything before it is shed in one burst. 2n bounds the moves of both pointers together, and the quadratic figure wrongly assumes the inner loop restarts from the beginning for each `r`.",
+      "after": 4
+    },
+    {
+      "id": "sliding-window-shortest-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` holds positive integers and `target >= 1`. Complete the shortest subarray with sum at least `target` (0 if none).",
+      "code": "int best = int.MaxValue, sum = 0, l = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    while ([[1]]) {\n        best = Math.Min(best, [[2]]);\n        sum -= a[l++];\n    }\n}\nreturn best == int.MaxValue ? 0 : best;",
+      "blanks": [
+        {
+          "options": [
+            "sum > target",
+            "sum >= target",
+            "sum <= target"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "r - l",
+            "r - l + 1",
+            "l - r + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The window is valid when its sum is **at least** the target, so the loop runs while `sum >= target`; `sum > target` would skip a window that hits the target exactly. The length is recorded inside the loop, before the left element is removed, and the inclusive window `[l..r]` has `r - l + 1` elements. `sum <= target` is the wrong direction entirely: it shrinks windows that have not yet reached the target.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the shortest subarray containing at least `k` odd numbers (`k >= 1`), returning -1 if none exists.",
+      "code": "int best = [[1]], odd = 0, l = 0;\nfor (int r = 0; r < a.Length; r++) {\n    if (a[r] % 2 != 0) odd++;\n    while (odd >= k) {\n        best = Math.Min(best, r - l + 1);\n        if (a[l] % 2 != 0) odd--;\n        l++;\n    }\n}\nreturn [[2]] ? -1 : best;",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "int.MinValue",
+            "int.MaxValue",
+            "-1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "best == 0",
+            "best == int.MaxValue",
+            "best == a.Length"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`best` is only ever lowered with `Math.Min`, so it must start above every possible length: `int.MaxValue`. Starting at 0, -1 or `int.MinValue` means no real window can ever replace it. If no window was valid, `best` still holds the sentinel, and that is the one value to test before returning -1. `best == a.Length` is not a 'not found' signal: the whole array can be the legitimate shortest window.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the smallest window of `s` that contains every distinct character of `s`.",
+      "code": "int need = [[1]];\nvar cnt = new Dictionary<char, int>();\nint best = int.MaxValue, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    char c = s[r];\n    cnt[c] = cnt.GetValueOrDefault(c) + 1;\n    while ([[2]]) {\n        best = Math.Min(best, r - l + 1);\n        char d = s[l++];\n        if (--cnt[d] == 0) cnt.Remove(d);\n    }\n}\nreturn best == int.MaxValue ? 0 : best;",
+      "blanks": [
+        {
+          "options": [
+            "s.Length",
+            "new HashSet<char>(s).Count",
+            "26"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cnt.Count < need",
+            "cnt.Count > need",
+            "cnt.Count == need"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The target is the number of **distinct** characters in the whole string, which `new HashSet<char>(s).Count` computes in one pass; `s.Length` over-counts duplicates and 26 assumes every letter occurs. The window is valid when its count map has that many keys, so the loop records and shrinks while `cnt.Count == need`. This relies on the `Remove` when a count reaches 0; without it `cnt.Count` would never fall and the loop would run off the string.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-shortest-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Minimum window substring. `need[x]` is how many more copies of `x` the window still requires (negative means surplus) and `missing` is the total still required. Complete the two counter updates.",
+      "code": "for (int r = 0; r < s.Length; r++) {\n    char c = s[r];\n    if (need.ContainsKey(c)) {\n        if ([[1]]) missing--;\n        need[c]--;\n    }\n    while (missing == 0) {\n        if (r - l + 1 < bestLen) {\n            bestLen = r - l + 1;\n            bestL = l;\n        }\n        char d = s[l++];\n        if (need.ContainsKey(d)) {\n            need[d]++;\n            if ([[2]]) missing++;\n        }\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "need[c] >= 0",
+            "need[c] > 0",
+            "need[c] == 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "need[d] == 0",
+            "need[d] >= 0",
+            "need[d] > 0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A character entering reduces `missing` only if the window still needed it, that is if `need[c] > 0` **before** the decrement; with `>= 0` a surplus copy would be counted as progress and `missing` could reach 0 with a letter still absent. A character leaving creates a shortage only if `need[d]` is positive **after** the increment; a surplus copy going from -1 to 0 leaves the window fully covered, so `>= 0` would end the shrinking one step early and miss shorter windows.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-shortest-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` holds positive integers and `target >= 1`. Count the subarrays with sum at least `target`. Each start `l` is handled exactly once, at the first `r` for which `[l..r]` is valid. Complete the line.",
+      "code": "long total = 0;\nint sum = 0, l = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    while (sum >= target) {\n        total += [[1]];\n        sum -= a[l++];\n    }\n}\nreturn total;",
+      "blanks": [
+        {
+          "options": [
+            "r - l + 1",
+            "a.Length - r",
+            "a.Length - r - 1",
+            "l + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "When the loop sees `[l..r]` valid, `r` is the **first** right edge that works for this `l`. Because values are positive, every longer window `[l..r']` with `r' >= r` is valid too: that is `a.Length - r` subarrays starting at `l`, including `[l..r]` itself. `a.Length - r - 1` forgets `[l..r]`. `r - l + 1` is the count that the longest template ({{sliding-window-longest}}) uses for windows ending at `r`, which is the wrong quantity here, and `l + 1` counts starts to the left of the window, which has nothing to do with how far `r` can still extend.",
+      "after": 7
+    },
+    {
+      "id": "sliding-window-shortest-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` holds positive integers. Arrange the loop that finds the shortest subarray with sum at least `target`.",
+      "lines": [
+        "for (int r = 0; r < a.Length; r++) {",
+        "    sum += a[r];",
+        "    while (sum >= target) {",
+        "        best = Math.Min(best, r - l + 1);",
+        "        sum -= a[l++];",
+        "    }",
+        "}"
+      ],
+      "explanation": "Each step adds `a[r]`, then, while the window is valid, records its length **before** removing `a[l]` and advancing `l`. Recording after `sum -= a[l++]` would measure a window that is one shorter and may no longer be valid. Nothing follows the `while` inside the `for`: when it exits the window is invalid, so there is nothing to record.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Minimum window substring with `int[] need = new int[128]` (positive means still required) and `missing` as the total still required. Arrange the shrink loop that runs after `s[r]` has been added.",
+      "lines": [
+        "while (missing == 0) {",
+        "    if (r - l + 1 < bestLen) {",
+        "        (bestL, bestLen) = (l, r - l + 1);",
+        "    }",
+        "    char d = s[l++];",
+        "    if (++need[d] > 0) missing++;",
+        "}"
+      ],
+      "explanation": "While nothing is missing the window is valid, so first compare and record its start and length, and only then remove the left character. `char d = s[l++]` must come after the record, otherwise `l` already points one past the start of the window being measured. Returning the character raises its need count, and only if that count becomes positive has the window lost something it required; surplus copies come back to 0 or below and leave `missing` unchanged.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-shortest-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`s` contains only `a`, `b`, `c` and `int[] cnt = new int[3]`. Arrange the body of the `for (int r ...)` loop that counts the substrings containing all three letters.",
+      "lines": [
+        "cnt[s[r] - 'a']++;",
+        "while (cnt[0] > 0 && cnt[1] > 0 && cnt[2] > 0) {",
+        "    cnt[s[l] - 'a']--;",
+        "    l++;",
+        "}",
+        "total += l;"
+      ],
+      "explanation": "Count the new letter, then shrink while the window still has all three: decrement the count of `s[l]` first and then advance `l`. When the loop stops, `l` is the first start for which `[l..r]` is missing a letter, so the starts `0..l-1` all give valid substrings ending at `r`; `total += l` goes after the loop. Adding before the shrink uses the previous step's `l` and misses the starts that just became valid.",
+      "after": 16
+    },
+    {
+      "id": "sliding-window-shortest-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the length of the shortest contiguous subarray of `a` containing at least `k` odd numbers (`k >= 1`), or -1 if none exists. Tap the buggy line.",
+      "code": "int ShortestKOdds(int[] a, int k) {\n    int best = int.MaxValue;\n    int odd = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        if (a[r] % 2 != 0) odd++;\n        if (odd >= k) {\n            best = Math.Min(best, r - l + 1);\n            if (a[l] % 2 != 0) odd--;\n            l++;\n        }\n    }\n    return best == int.MaxValue ? -1 : best;\n}",
+      "bugLine": 6,
+      "fix": "        while (odd >= k) {",
+      "explanation": "With `if`, each new element allows only one removal from the left, so the window is recorded once and the shorter windows with the same right edge are never tried: `[2,2,3]` with `k = 1` returns 3 instead of 1. It must be `while (odd >= k)` so the window keeps shrinking until it stops being valid. This is the opposite of the longest template ({{sliding-window-longest}}), where an `if` happens to preserve the maximum length; for a minimum it loses answers.",
+      "after": 14
+    },
+    {
+      "id": "sliding-window-shortest-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`k >= 1`. This method body should return the shortest substring of `s` that contains at least `k` copies of the character `x`, or an empty string if there is none. Tap the buggy line.",
+      "code": "int cnt = 0, l = 0;\nint bestL = 0, bestLen = int.MaxValue;\nfor (int r = 0; r < s.Length; r++) {\n    if (s[r] == x) cnt++;\n    while (cnt >= k) {\n        if (r - l + 1 < bestLen) {\n            bestLen = r - l + 1;\n            bestL = l;\n        }\n        if (s[l++] == x) cnt--;\n    }\n}\nif (bestLen == int.MaxValue) return \"\";\nreturn s.Substring(bestL, bestL + bestLen);",
+      "bugLine": 14,
+      "fix": "return s.Substring(bestL, bestLen);",
+      "explanation": "In C#, `Substring(start, length)` takes a **length** as its second argument, not an end index (that is Java's convention). `bestL + bestLen` asks for too many characters whenever `bestL > 0`, returning a longer string or throwing `ArgumentOutOfRangeException` when it runs past the end. The loop itself is right: record the window before removing `s[l]`, and keep shrinking while it still has `k` copies.",
+      "after": 13
+    },
+    {
+      "id": "sliding-window-shortest-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`a` holds positive integers and `target >= 1`. This should return the length of the shortest contiguous subarray with sum at least `target`, or 0 if none exists. Tap the buggy line.",
+      "code": "int MinLen(int target, int[] a) {\n    int best = int.MaxValue;\n    int sum = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum >= target) {\n            sum -= a[l];\n            l++;\n            best = Math.Min(best, r - l + 1);\n        }\n    }\n    return best == int.MaxValue ? 0 : best;\n}",
+      "bugLine": 9,
+      "fix": "            best = Math.Min(best, r - l + 2);",
+      "explanation": "By the time `best` is updated, `l` has already advanced, so `r - l + 1` is the length of the window **after** the removal: one shorter than the window that was just verified, and possibly invalid. `[5]` with target 5 records length 0. Either record before removing (the usual order) or, keeping this order, use `r - l + 2`. The `while` condition, the removal order and the sentinel handling are all correct.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` holds positive integers; `best` starts at `int.MaxValue`, `sum` and `l` at 0. Select the correct body of the `for (int r ...)` loop for the shortest subarray with sum at least `target`.",
+      "optionsAreCode": true,
+      "options": [
+        "sum += a[r];\nwhile (sum >= target) {\n    sum -= a[l];\n    l++;\n}\nbest = Math.Min(best, r - l + 1);",
+        "sum += a[r];\nwhile (sum > target) {\n    best = Math.Min(best, r - l + 1);\n    sum -= a[l];\n    l++;\n}",
+        "sum += a[r];\nwhile (sum >= target) {\n    best = Math.Min(best, r - l + 1);\n    sum -= a[l];\n    l++;\n}",
+        "sum += a[r];\nwhile (sum - a[l] >= target) {\n    sum -= a[l];\n    l++;\n}\nbest = Math.Min(best, r - l + 1);"
+      ],
+      "answer": 2,
+      "explanation": "The shortest template records **inside** the loop, while the window is still valid, and then removes the left element. Recording after a `while (sum >= target)` loop measures the window that has just become invalid (the habit of the longest template, {{sliding-window-longest}}). `sum > target` misses windows that equal the target exactly. The last variant shrinks only while the window would **stay** valid, which is a legitimate idea, but it then records without checking that the window is valid at all, so it reports length 1 on the very first element.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Smallest window containing all distinct characters of an ASCII string `s`. `int[] cnt = new int[128]`, `have` is the number of distinct characters in the window and `need` is the number in all of `s`. Select the correct body of the `for (int r ...)` loop.",
+      "optionsAreCode": true,
+      "options": [
+        "if (cnt[s[r]]++ == 1) have++;\nwhile (have == need) {\n    best = Math.Min(best, r - l + 1);\n    if (--cnt[s[l++]] == 0) have--;\n}",
+        "if (++cnt[s[r]] == 1) have++;\nwhile (have == need) {\n    best = Math.Min(best, r - l + 1);\n    if (--cnt[s[l++]] == 0) have--;\n}",
+        "if (++cnt[s[r]] == 1) have++;\nwhile (have == need) {\n    best = Math.Min(best, r - l + 1);\n    if (cnt[s[l++]]-- == 0) have--;\n}",
+        "if (++cnt[s[r]] == 1) have++;\nwhile (have == need) {\n    best = Math.Min(best, r - l + 1);\n    if (--cnt[s[l++]] == 1) have--;\n}"
+      ],
+      "answer": 1,
+      "explanation": "`have` must rise exactly when a character's count goes from 0 to 1, and fall exactly when it goes from 1 to 0. The prefix forms give the **new** value: `++cnt[x] == 1` is the first copy arriving and `--cnt[x] == 0` is the last copy leaving. The postfix forms compare the **old** value, so `cnt[x]++ == 1` fires on the second copy and `cnt[x]-- == 0` never fires for a character that is present. Testing `--cnt[x] == 1` lowers `have` while one copy is still inside.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-shortest-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` holds positive integers. `bestLen` starts at `int.MaxValue` and `bestL` at -1. After `sum += a[r]`, which loop correctly leaves the **start index** of the shortest window with sum at least `target` in `bestL` (the leftmost such window on ties)?",
+      "optionsAreCode": true,
+      "options": [
+        "while (sum >= target) {\n    if (r - l + 1 < bestLen)\n        bestLen = r - l + 1;\n        bestL = l;\n    sum -= a[l++];\n}",
+        "while (sum >= target) {\n    if (r - l < bestLen) {\n        bestLen = r - l + 1;\n        bestL = l;\n    }\n    sum -= a[l++];\n}",
+        "while (sum >= target) {\n    if (r - l + 1 < bestLen) {\n        bestLen = r - l + 1;\n        bestL = r - bestLen;\n    }\n    sum -= a[l++];\n}",
+        "while (sum >= target) {\n    if (r - l + 1 < bestLen) {\n        bestLen = r - l + 1;\n        bestL = l;\n    }\n    sum -= a[l++];\n}"
+      ],
+      "answer": 3,
+      "explanation": "The start and the length must be saved together, and only when the window is strictly shorter. Without braces the `if` governs just the next statement, so `bestL = l` runs on every pass and ends up at the last valid start rather than the best one; indentation means nothing to the compiler. `r - bestLen` is one before the window's start (it should be `r - bestLen + 1`, which is simply `l`). `r - l < bestLen` also fires on ties, replacing the leftmost shortest window with a later one.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `target = 7`, `a = [2,1,5,2,3]`?",
+      "code": "int best = int.MaxValue, sum = 0, l = 0;\nfor (int r = 0; r < a.Length; r++) {\n    sum += a[r];\n    while (sum >= target) {\n        best = Math.Min(best, r - l + 1);\n        sum -= a[l];\n        l++;\n    }\n}\nreturn best == int.MaxValue ? 0 : best;",
+      "options": [
+        "3",
+        "2",
+        "1",
+        "0"
+      ],
+      "answer": 1,
+      "explanation": "The sum first reaches 7 at r=2 (`2+1+5 = 8`): record 3, drop the 2. At r=3 the sum is 8 again: record 3, drop the 1 leaving `5+2 = 7`, which is still valid, so record 2 and drop the 5. At r=4 the sum is only 5. The answer is 2 (`[5,2]`). Answering 3 means stopping after the first removal, as an `if` would; no single element reaches 7, so 1 is impossible.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-shortest-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this return for `s = \"abbcac\"`, `t = \"abc\"`?",
+      "code": "int[] need = new int[128];\nforeach (char c in t) need[c]++;\nint missing = t.Length, l = 0;\nint bestL = 0, bestLen = int.MaxValue;\nfor (int r = 0; r < s.Length; r++) {\n    if (need[s[r]]-- > 0) missing--;\n    while (missing == 0) {\n        if (r - l + 1 < bestLen) {\n            bestLen = r - l + 1;\n            bestL = l;\n        }\n        if (++need[s[l++]] > 0) missing++;\n    }\n}\nreturn bestLen == int.MaxValue\n    ? \"\" : s.Substring(bestL, bestLen);",
+      "options": [
+        "abbc",
+        "bca",
+        "bbca",
+        "cac"
+      ],
+      "answer": 1,
+      "explanation": "The window first covers `t` at r=3 (`abbc`, length 4); removing the `a` breaks it. At r=4 the new `a` restores it as `bbca`, still length 4, so nothing is recorded; the first `b` is surplus and can be dropped, giving `bca` with length 3, which is recorded. Dropping the next `b` breaks the window, and the final `c` does not bring a `b` back. The result is `bca`. `abbc` is the first valid window, not the shortest, and `cac` has no `b`.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-shortest-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements correctly contrast the shortest-window template with the longest-window template? Select all that apply.",
+      "options": [
+        "Shortest shrinks while the window is valid; longest shrinks while it is invalid",
+        "Shortest records inside the shrink loop; longest records after it",
+        "Shortest is O(n^2), because one right edge can trigger many shrinks",
+        "Shortest starts `best` at `int.MaxValue` and must handle 'not found' on return",
+        "When the shortest template's shrink loop exits, `[l..r]` is still valid"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "The two templates are mirror images. Longest ({{sliding-window-longest}}) wants the window as big as the rule allows, so it shrinks only to repair an invalid window and records once it is valid again. Shortest wants it as small as possible, so it keeps shrinking **while** the window is valid, recording each time, and exits with an invalid window. A minimum needs a large sentinel and a not-found translation; a maximum can start at 0. Both are O(n), because `l` only moves forward: many shrinks in one step are paid for by earlier steps that had none.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-shortest-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "The positive-values template (grow `r`; while `sum >= target` record and shrink; return 0 if nothing was recorded) is run on `a = [1, -5, 4]` with `target = 4`. What does it return, and why?",
+      "options": [
+        "1: when `r` reaches the 4, shrinking exposes the window `[4]`",
+        "3: the whole array is the only window it ever records",
+        "0: the running sum never reaches 4, so `[4]` is never examined",
+        "It throws, because `l` runs past `r` while shrinking"
+      ],
+      "answer": 2,
+      "explanation": "The running sums are 1, -4 and 0, never at least 4, so the shrink loop never runs and the sentinel is returned as 'not found', even though `[4]` alone is a valid answer. The template only shrinks a **valid** window, which is safe for positive values because an invalid window cannot become valid by losing elements. A negative prefix breaks that: dropping `[1, -5]` raises the sum. With negatives, use prefix sums (running totals; see {{prefix-sum}}) and a monotonic deque (a sorted queue open at both ends; see {{mono-stack}}).",
+      "after": 8
+    },
+    {
+      "id": "sliding-window-shortest-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The goal is the shortest window with sum at least 10. After `a[r]` is added the window is `[4, 3, 5]`, sum 12. What does the technique do next?",
+      "options": [
+        "Remove the 4 first, then record length 2 for what remains",
+        "Record length 3 and move `r` on without removing anything",
+        "Remove the 5, the newest element, then record length 2",
+        "Record length 3, then remove the 4; the sum is 8, so stop"
+      ],
+      "answer": 3,
+      "explanation": "While the window is valid, its length is recorded first and then the leftmost element is removed, as an attempt to find a shorter valid window with the same right edge. Here removing the 4 leaves 8, which falls short, so the loop stops and `r` grows next. Removing before recording would measure `[3, 5]`, which never reached the target, and never removing would leave shorter windows untried."
+    },
+    {
+      "id": "sliding-window-shortest-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "All values are positive and the target is 20. The window `a[3..6]` falls short of the target. Which window is certain to fall short as well?",
+      "options": [
+        "`a[3..7]`: the same start, one more element",
+        "`a[2..6]`: the same end, one more element",
+        "`a[4..6]`: a shorter window inside it",
+        "`a[7..9]`: the three elements that follow it"
+      ],
+      "answer": 2,
+      "explanation": "`a[4..6]` is `a[3..6]` with one positive value taken away, so its sum is even smaller and it cannot reach 20. `a[3..7]` and `a[2..6]` each add a value, which may be enough to reach the target, so they still have to be looked at. `a[7..9]` shares nothing with the window, so nothing is known about it."
+    },
+    {
+      "id": "sliding-window-shortest-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [1, 4, 2, 3, 1]` and the sum must be at least 6. Each step grows, then records and shrinks while the window is valid. When the step for `r = 2` is finished, what are `l` and the sum?",
+      "options": [
+        "`l = 2`, sum 2",
+        "`l = 1`, sum 6",
+        "`l = 0`, sum 7",
+        "`l = 3`, sum 0"
+      ],
+      "answer": 0,
+      "explanation": "At r = 2 the sum is 7, so length 3 is recorded and the 1 is dropped. The sum is now 6, which still reaches the target, so length 2 is recorded and the 4 is dropped too, leaving `l = 2` and sum 2. Stopping at `l = 1` treats a sum equal to the target as not enough and never measures `[4, 2]`. The loop does not go on to `l = 3`, because a sum of 2 already falls short."
+    },
+    {
+      "id": "sliding-window-shortest-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [3, 4, 2, 6]` and the sum must be at least 6. Each step grows, then records and shrinks while the window is valid. What is the window's sum when each step finishes, for `r = 0, 1, 2, 3`?",
+      "options": [
+        "3, 7, 6, 8",
+        "3, 4, 2, 0",
+        "3, 7, 9, 15",
+        "3, 4, 6, 6"
+      ],
+      "answer": 1,
+      "explanation": "A step ends only when the window falls short again, so every finishing sum is below 6: 3, then 7 shrinks to 4, then 6 shrinks to 2, then 8 shrinks to 6 and on to 0 (the lone 6 is recorded with length 1 and removed, leaving an empty window). `3, 7, 6, 8` are the sums before shrinking. `3, 4, 6, 6` stops whenever the sum equals the target, but a sum of exactly 6 is still valid and must be recorded and removed."
+    },
+    {
+      "id": "sliding-window-shortest-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Positive values, sum at least 8, `a = [5, 1, 1, 6, 2]`. At `r = 3` the window `a[0..3]` (sum 13) is recorded and `l` moves on, so `a[0..4]` is never looked at. What is true of `a[0..4]`?",
+      "options": [
+        "It falls short of 8, so it was never a candidate",
+        "It is valid and shorter, so the loop loses an answer",
+        "It is valid but longer than `a[0..3]`, so it cannot be the answer",
+        "It is looked at after all, once `r` reaches 4"
+      ],
+      "answer": 2,
+      "explanation": "`a[0..4]` contains `a[0..3]` plus one more positive value, so it reaches the target too, but with 5 elements it can never beat a window of 4 from the same start. Index 3 is the earliest end that works for start 0, so start 0 has already given its best and is retired. It is not revisited at `r = 4`: by then `l` has moved past 0, and `l` never moves back."
+    },
+    {
+      "id": "sliding-window-shortest-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The technique needs a rule that is monotone this way: a valid window stays valid when it grows. Which rule qualifies?",
+      "options": [
+        "The window holds at most 3 vowels",
+        "The window holds at least 3 vowels",
+        "The window holds exactly 3 vowels",
+        "The window starts and ends with a vowel"
+      ],
+      "answer": 1,
+      "explanation": "Adding letters can only raise the number of vowels, so a window with at least 3 stays valid however far it grows, and a window with fewer stays short when it shrinks. 'At most 3' is monotone the other way (it survives shrinking, not growing), which is the longest-window pattern. 'Exactly 3' and the rule about the end letters switch on and off as the window changes, so retiring a start or an end would not be safe."
+    },
+    {
+      "id": "sliding-window-shortest-c07",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`t = \"ab\"`, so `need` starts as a:1, b:1 and `missing` as 2. The letters `a`, `a`, `c` enter the window in turn. What are the need count for `a` and `missing` afterwards?",
+      "options": [
+        "need for `a` is -1, `missing` is -1",
+        "need for `a` is -1, `missing` is 1",
+        "need for `a` is 0, `missing` is 1",
+        "need for `a` is -1, `missing` is 0"
+      ],
+      "answer": 1,
+      "explanation": "The first `a` was needed, so `missing` drops to 1 and its need count to 0. The second `a` is a spare: `need` was not above 0, so `missing` stays at 1 while the count goes to -1. The `c` is not in `t`, so it is skipped. Lowering `missing` for every entering letter would take it to -1, and a `b` is still absent, so 0 would report a valid window too early."
+    },
+    {
+      "id": "sliding-window-shortest-c08",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`t = \"xy\"` and the window is `xxy`: the need count for `x` is -1, for `y` it is 0, and `missing` is 0. The shrink loop now records and drops letters from the left. Which lengths does it record before it stops?",
+      "options": [
+        "3 only",
+        "2 only",
+        "3, then 2, then 1",
+        "3, then 2"
+      ],
+      "answer": 3,
+      "explanation": "Length 3 is recorded and the first `x` is dropped: its need goes from -1 to 0, which is not a shortage, so `missing` stays 0 and the loop goes on. Length 2 (`xy`) is recorded and the second `x` is dropped: need rises to 1, a letter is now missing and the loop stops. Stopping after the first drop treats a spare copy as a required one and misses the shorter window `xy`."
+    },
+    {
+      "id": "sliding-window-shortest-c09",
+      "after": 7,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Counting windows that reach the target, positive values. For some `r` the shrink loop stops with `l = 4`. How many windows ending at `r` reach the target?",
+      "options": [
+        "1: only the last window that was valid",
+        "5: the starts 0, 1, 2, 3 and 4",
+        "4: the starts 0, 1, 2 and 3",
+        "`r - 3`: the starts 4, 5 and so on up to `r`"
+      ],
+      "answer": 2,
+      "explanation": "`l = 4` is the first start that falls short, so every start before it, 0 to 3, gives a window that reaches the target: exactly `l` = 4 windows. Start 4 itself is the one that failed, so 5 is one too many. `r - 3` (that is `r - l + 1`) counts the starts from `l` to `r`, which are the windows that fall short."
+    },
+    {
+      "id": "sliding-window-shortest-c10",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What happens when the template is called with `target = 0` and `a = [5]`?",
+      "code": "int MinSubarrayLen(int target, int[] a) {\n    int best = int.MaxValue;\n    int sum = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum >= target) {\n            best = Math.Min(best, r - l + 1);\n            sum -= a[l];\n            l++;\n        }\n    }\n    return best == int.MaxValue ? 0 : best;\n}",
+      "options": [
+        "It returns 1, the length of the window `[5]`",
+        "It throws: the empty window still counts as valid, so `a[1]` is read",
+        "It returns 0, the length of the empty window",
+        "It never returns, because the `while` loop cannot end"
+      ],
+      "answer": 1,
+      "explanation": "After the 5 is recorded and removed the window is empty with sum 0, and 0 >= 0 is still true, so the loop runs again and `sum -= a[l]` reads `a[1]`, past the end of the array: an `IndexOutOfRangeException`. With `target >= 1` an empty window (sum 0) is never valid, which is what stops `l` at `r + 1`. That is why the template assumes positive values and a target of at least 1."
+    },
+    {
+      "id": "sliding-window-shortest-c11",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does the template return for `target = 9` and `a = [2, 3, 1]`?",
+      "code": "int MinSubarrayLen(int target, int[] a) {\n    int best = int.MaxValue;\n    int sum = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum >= target) {\n            best = Math.Min(best, r - l + 1);\n            sum -= a[l];\n            l++;\n        }\n    }\n    return best == int.MaxValue ? 0 : best;\n}",
+      "options": [
+        "3, the length of the whole array",
+        "`int.MaxValue`, the untouched sentinel",
+        "-1, the usual not-found value",
+        "0, converted from the untouched sentinel"
+      ],
+      "answer": 3,
+      "explanation": "The sum never gets past 6, so the `while` never runs and `best` still holds `int.MaxValue` at the end. The last line converts that untouched sentinel into 0, the not-found value this method promises. Returning the sentinel itself, or the array's length, would report a window that does not exist."
+    },
+    {
+      "id": "sliding-window-shortest-c12",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `MinWindow(\"xaybza\", \"aa\")` return?",
+      "options": [
+        "`a`",
+        "`aybza`",
+        "`xaybza`",
+        "An empty string"
+      ],
+      "answer": 1,
+      "explanation": "`t` has two `a`s, so the window needs two: `need` starts at a:2 and `missing` at 2. The window becomes valid only when the second `a` arrives at the last index; shrinking then drops the `x`, which `t` does not contain, and records `aybza`. Dropping the next letter, an `a`, creates a shortage and stops the loop. A single `a` ignores that duplicates in `t` count."
+    }
+  ]
+}

@@ -1,0 +1,342 @@
+{
+  "id": "dfs-matrix",
+  "title": "DFS on a Matrix",
+  "tagline": "Flood a region of a grid by recursing into each unvisited neighbour, marking cells as you enter them, to count, measure or recolour connected areas in O(rows * cols).",
+  "lesson": {
+    "idea": "A grid is a graph you never build: each cell is a node and its up, down, left and right neighbours are its edges. Depth-first search (DFS) walks that graph by going as deep as it can from one cell before coming back: visit the cell, then for each usable neighbour that has not been visited, visit it the same way. The recursion stack remembers where to return to.\n\nThe one rule that keeps it finite: **mark a cell visited the moment you enter it**, before looking at its neighbours. In a grid you can usually mark by overwriting the cell itself (turn land `'1'` into water `'0'`), which needs no extra memory and doubles as \"this cell already belongs to a region I have counted\".\n\nThe outer scan is the second half of the pattern. Loop over every cell; each time you meet one that is still unvisited and belongs to the kind you care about, you have found a **new region**: count it (or measure it, or recolour it) and flood it with DFS so none of its cells can start another count. When the scan ends, every region has been entered exactly once.\n\nDFS gives you regions, sizes, borders and reachability. It does **not** give shortest distances: for fewest steps use the queue of the {{bfs-matrix}} lesson.",
+    "deepDive": [
+      {
+        "title": "Flood fill, cell by cell",
+        "blocks": [
+          {
+            "text": "Take a 3 by 4 grid of land (`1`) and water (`0`) and ask how many islands it holds, counting cells as connected only up, down, left and right."
+          },
+          {
+            "figure": "     c0 c1 c2 c3\nr0    1  1  0  1\nr1    0  1  0  0\nr2    0  0  1  1"
+          },
+          {
+            "text": "The scan starts at (0,0): land, unvisited, so this is island 1. DFS enters (0,0) and sinks it to 0. Its right neighbour (0,1) is land: enter it, sink it. From (0,1), down is (1,1), land: enter and sink. From (1,1) every neighbour is water or already sunk, so that call returns; (0,1) has nothing left either; (0,0) is done. Three cells are now 0 and the scan continues.\n\n(0,3) is land and unvisited: island 2, one cell. (2,2) is land: island 3, and its DFS also sinks (2,3). The answer is 3, and the grid is all water when the scan ends."
+          }
+        ]
+      },
+      {
+        "title": "Mark on entry, not on exit",
+        "blocks": [
+          {
+            "text": "Every grid DFS bug comes back to the visited mark. If you mark a cell when the call **returns** instead of when it **starts**, then while (0,0) is still exploring, its neighbour (0,1) looks back at (0,0), sees it unmarked, and recurses into it again. The two cells call each other until the stack overflows.\n\nMarking on entry turns the cell into a wall for everyone else. The neighbour check then only needs one question: is this cell still of the kind I am flooding? A cell that is out of bounds, water, or already sunk all fail that test and are skipped."
+          },
+          {
+            "code": "void Dfs(char[][] grid, int r, int c) {\n    grid[r][c] = '0';          // first line: mark\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (nr < 0 || nr >= grid.Length ||\n            nc < 0 || nc >= grid[0].Length) continue;\n        if (grid[nr][nc] != '1') continue;\n        Dfs(grid, nr, nc);\n    }\n}"
+          },
+          {
+            "text": "If you may not modify the input, keep a `bool[rows, cols]` and set `seen[r, c] = true` on the same first line. The shape of the function does not change."
+          }
+        ]
+      },
+      {
+        "title": "Returning a value: sizes and borders",
+        "blocks": [
+          {
+            "text": "The flood does not have to be silent. Make `Dfs` return `int` and sum `1 + Dfs(neighbours)` to get the size of the region, which answers \"largest island\". Pass a colour to recolour the region. Return `false` as soon as any cell touches the grid edge to detect regions that are not enclosed.\n\nFor border problems the cleanest trick is to run the DFS **from the border inwards** first: flood every region that touches an edge and mark it safe. Whatever is still unmarked afterwards is enclosed, and a plain scan counts or captures it without any special cases."
+          },
+          {
+            "code": "int Size(char[][] grid, int r, int c) {\n    if (r < 0 || r >= grid.Length ||\n        c < 0 || c >= grid[0].Length) return 0;\n    if (grid[r][c] != '1') return 0;\n    grid[r][c] = '0';\n    return 1 + Size(grid, r + 1, c) + Size(grid, r - 1, c)\n             + Size(grid, r, c + 1) + Size(grid, r, c - 1);\n}"
+          },
+          {
+            "text": "This variant moves the bounds check to the **top** of the call instead of before the recursive call. Both are correct; checking at the top is shorter when the function returns a value, checking before the call avoids four extra calls per cell."
+          }
+        ]
+      },
+      {
+        "title": "When the grid is big: an explicit stack",
+        "blocks": [
+          {
+            "text": "Recursion depth equals the longest path the flood follows, and in a grid of open cells that can be every cell: a 1000 by 1000 grid can recurse a million deep. .NET's default thread stack is 1 MB, which overflows long before that.\n\nThe cure is the same DFS with a `Stack<(int, int)>` in place of the call stack. Push the start, mark it; pop a cell, push each unvisited usable neighbour and mark it as you push. The order cells are visited differs from the recursive version, but the set of cells and the count are identical."
+          },
+          {
+            "code": "void DfsIterative(char[][] grid, int sr, int sc) {\n    var st = new Stack<(int r, int c)>();\n    st.Push((sr, sc));\n    grid[sr][sc] = '0';\n    while (st.Count > 0) {\n        var (r, c) = st.Pop();\n        for (int d = 0; d < 4; d++) {\n            int nr = r + dr[d], nc = c + dc[d];\n            if (nr < 0 || nr >= grid.Length ||\n                nc < 0 || nc >= grid[0].Length) continue;\n            if (grid[nr][nc] != '1') continue;\n            grid[nr][nc] = '0';\n            st.Push((nr, nc));\n        }\n    }\n}"
+          },
+          {
+            "text": "Swap the `Stack` for a `Queue` and this is the BFS of {{bfs-matrix}}. In an interview, write the recursive version for clarity and mention the iterative one when asked about limits."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Count connected regions of a grid (islands, rooms, blobs of one colour)",
+      "Measure a region: its area, its perimeter, its largest size",
+      "Recolour or fill a region from a starting cell (paint bucket)",
+      "Decide whether a region touches the border, or capture the ones that do not",
+      "Check whether one cell can reach another when only reachability matters, not distance",
+      "The grid is small enough that recursion depth (at most rows * cols) is safe, or you switch to an explicit stack"
+    ],
+    "notWhen": [
+      "If you need the **fewest steps** between cells, use {{bfs-matrix}}: DFS finds a path, not the shortest one.",
+      "If the path may not reuse cells but must be undone when it fails (word search, a path of a given length), that is {{backtracking-basic}}: the mark is set on entry and **removed** on exit, so other paths may use the cell.",
+      "If moves are only right and down, a grid DP ({{dp-grid-sequences}}) counts or optimises paths without any search.",
+      "If cells have different costs, use {{bfs-graph|Dijkstra's algorithm}}; DFS ignores cost.",
+      "If regions are merged over time by adding cells, {{union-find}} answers each query without re-flooding."
+    ],
+    "template": "int NumIslands(char[][] grid) {\n    int rows = grid.Length, cols = grid[0].Length;\n    int count = 0;\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            if (grid[r][c] != '1') continue;\n            count++;\n            Dfs(grid, r, c);\n        }\n    }\n    return count;\n}\n\nint[] dr = { 1, -1, 0, 0 };\nint[] dc = { 0, 0, 1, -1 };\n\nvoid Dfs(char[][] grid, int r, int c) {\n    grid[r][c] = '0';               // visited mark\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (nr < 0 || nr >= grid.Length ||\n            nc < 0 || nc >= grid[0].Length) continue;\n        if (grid[nr][nc] != '1') continue;\n        Dfs(grid, nr, nc);\n    }\n}",
+    "templateNotes": [
+      "The outer double loop finds regions; `Dfs` empties one. `count++` runs once per region because the flood sinks every cell of it before the scan moves on.",
+      "`grid[r][c] = '0'` is the first line of `Dfs`: mark on entry. Moving it after the loop makes two neighbours recurse into each other forever.",
+      "The bounds check comes before `grid[nr][nc]` is read. Rows run `0` to `rows - 1`, so the test is `nr < 0 || nr >= rows`.",
+      "`grid[nr][nc] != '1'` skips water **and** already sunk land in one test, which is why overwriting works as the visited set.",
+      "`dr` and `dc` are read in pairs: index `d` gives one direction. Use 8 entries for diagonal connectivity and change the loop bound.",
+      "To measure instead of count, make `Dfs` return `int` and add `1 +` the sum of its recursive calls; to keep the input intact, use `bool[rows, cols] seen` and mark it on the same first line."
+    ],
+    "walkthrough": "Grid rows `1 1 0`, `0 1 0`, `1 0 0`. Count the islands.\n\nScan (0,0): land. `count` = 1. Dfs(0,0) sinks it. Down (1,0) is water; up is outside; right (0,1) is land, so Dfs(0,1): sink it. From (0,1): down (1,1) is land, Dfs(1,1): sink it. From (1,1): down (2,1) water, up (0,1) already sunk, right (1,2) water, left (1,0) water. Return, return, return.\n\nScan continues: (0,1), (0,2), (1,0), (1,1), (1,2) are all 0 now. (2,0): land. `count` = 2. Dfs(2,0) sinks it; every neighbour is water or outside. (2,1), (2,2) are water.\n\nResult: 2 islands.",
+    "time": "O(rows * cols)",
+    "space": "O(rows * cols)",
+    "complexityWhy": "Each cell is entered by `Dfs` at most once, because it is marked on entry and the neighbour test refuses marked cells; each entry checks 4 neighbours, constant work. The outer scan also touches every cell once. So the time is O(rows * cols). The space is the recursion depth, which is the longest chain of cells the flood follows: up to rows * cols in a grid that is all land, so O(rows * cols) in the worst case, plus the `seen` matrix if the input may not be overwritten.",
+    "pitfalls": [
+      "Marking visited after the recursive calls instead of before them: two adjacent cells recurse into each other until a `StackOverflowException`.",
+      "Reading `grid[nr][nc]` before the bounds check: `IndexOutOfRangeException` on any edge cell.",
+      "Counting inside `Dfs` instead of in the scan: every cell of a region bumps the count, so a 5-cell island counts as 5.",
+      "Forgetting that the input is destroyed: if the caller needs the grid afterwards, use a `seen` matrix or restore cells.",
+      "Deep recursion on a large open grid (hundreds of thousands of cells) overflows the default 1 MB thread stack; switch to the explicit `Stack<(int, int)>` version.",
+      "Mixing up `dr`/`dc` entries so one \"direction\" is (1,1) or (0,0): the flood leaks diagonally or revisits the same cell."
+    ],
+    "csharpTips": [
+      "`char[][] grid` is jagged: index it `grid[r][c]` and read its size with `grid.Length` and `grid[0].Length`. A `bool[rows, cols]` is rectangular and indexed `seen[r, c]`.",
+      "Compare chars to chars: `grid[r][c] == '1'`, with single quotes. `== \"1\"` does not compile.",
+      "Local functions inside the method can capture `grid`, `dr` and `dc`, so `Dfs` needs fewer parameters: `void Dfs(int r, int c) { ... }` declared below the loops.",
+      "For the iterative version, `var st = new Stack<(int r, int c)>();`, `st.Push((r, c));` with double parentheses, and `var (r, c) = st.Pop();` to deconstruct.",
+      "If recursion depth is a real concern and you cannot go iterative, run the search on a thread with a larger stack: `new Thread(Work, 64 * 1024 * 1024).Start()`."
+    ]
+  },
+  "problems": [
+    {
+      "id": "dfs-matrix-p1",
+      "title": "Max area of island",
+      "difficulty": "Medium",
+      "prompt": "Given a grid of `1` (land) and `0` (water), return the area of the largest island, where cells connect up, down, left and right. Return 0 if there is no land.",
+      "insight": "Same scan as counting islands, but the flood returns how many cells it sank. Each region's size is `1 +` the sizes reached through its four neighbours, and the scan keeps the maximum.",
+      "code": "int MaxAreaOfIsland(int[][] grid) {\n    int best = 0;\n    for (int r = 0; r < grid.Length; r++) {\n        for (int c = 0; c < grid[0].Length; c++) {\n            if (grid[r][c] == 1) {\n                best = Math.Max(best, Area(grid, r, c));\n            }\n        }\n    }\n    return best;\n}\n\nint Area(int[][] grid, int r, int c) {\n    if (r < 0 || r >= grid.Length ||\n        c < 0 || c >= grid[0].Length) return 0;\n    if (grid[r][c] != 1) return 0;\n    grid[r][c] = 0;\n    return 1 + Area(grid, r + 1, c) + Area(grid, r - 1, c)\n             + Area(grid, r, c + 1) + Area(grid, r, c - 1);\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "Every land cell is sunk once, and each sink checks four neighbours, so the floods together cost O(rows * cols) on top of the scan. The recursion depth is the longest chain the flood follows, up to every cell in an all-land grid."
+    },
+    {
+      "id": "dfs-matrix-p2",
+      "title": "Flood fill",
+      "difficulty": "Easy",
+      "prompt": "Given an image as a grid of colour numbers, a start cell `(sr, sc)` and a `newColor`, recolour the start cell and every cell connected to it (up, down, left, right) that has the same original colour. Return the image.",
+      "insight": "The visited mark is the recolouring itself: a cell that already has the new colour fails the `== old` test. The one trap is `newColor == old`, where nothing would ever fail that test; return early.",
+      "code": "int[][] FloodFill(int[][] image, int sr, int sc, int newColor) {\n    int old = image[sr][sc];\n    if (old == newColor) return image;\n    Paint(image, sr, sc, old, newColor);\n    return image;\n}\n\nvoid Paint(int[][] img, int r, int c, int old, int col) {\n    if (r < 0 || r >= img.Length ||\n        c < 0 || c >= img[0].Length) return;\n    if (img[r][c] != old) return;\n    img[r][c] = col;\n    Paint(img, r + 1, c, old, col);\n    Paint(img, r - 1, c, old, col);\n    Paint(img, r, c + 1, old, col);\n    Paint(img, r, c - 1, old, col);\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "Each cell of the region is painted once and never matches `old` again, so the flood visits each cell at most once with four constant-time calls. Depth is the size of the region in the worst case."
+    },
+    {
+      "id": "dfs-matrix-p3",
+      "title": "Surrounded regions",
+      "difficulty": "Medium",
+      "prompt": "Given a board of `'X'` and `'O'`, flip every `'O'` region that is fully surrounded by `'X'` into `'X'`. A region that touches the border is not surrounded and stays as it is.",
+      "insight": "Decide from the border inwards. Flood every `'O'` that touches an edge and mark it safe with a temporary letter. Then one pass over the board: remaining `'O'` cells are enclosed and become `'X'`; safe cells go back to `'O'`.",
+      "code": "void Solve(char[][] b) {\n    int rows = b.Length, cols = b[0].Length;\n    for (int r = 0; r < rows; r++) {\n        Keep(b, r, 0);\n        Keep(b, r, cols - 1);\n    }\n    for (int c = 0; c < cols; c++) {\n        Keep(b, 0, c);\n        Keep(b, rows - 1, c);\n    }\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            if (b[r][c] == 'O') b[r][c] = 'X';\n            else if (b[r][c] == 'S') b[r][c] = 'O';\n        }\n    }\n}\n\nvoid Keep(char[][] b, int r, int c) {\n    if (r < 0 || r >= b.Length ||\n        c < 0 || c >= b[0].Length) return;\n    if (b[r][c] != 'O') return;\n    b[r][c] = 'S';\n    Keep(b, r + 1, c);\n    Keep(b, r - 1, c);\n    Keep(b, r, c + 1);\n    Keep(b, r, c - 1);\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "The border floods together visit each safe cell once; the final pass touches every cell once more. Both are linear in the number of cells, and the recursion depth is bounded by the largest border-touching region."
+    }
+  ],
+  "questions": [
+    {
+      "id": "dfs-matrix-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A grid of land and water. You must report how many separate islands it contains. Which approach fits?",
+      "options": [
+        "Scan every cell; on unvisited land, count one and flood the region with DFS",
+        "BFS from the top-left corner and count how many levels it takes",
+        "DP filling `dp[r][c]` from the cell above and the cell to the left",
+        "Sort the land cells by row then column and count gaps"
+      ],
+      "answer": 0,
+      "explanation": "Counting regions is the scan-plus-flood pattern: each unvisited land cell found by the scan starts a new region, and the DFS sinks that whole region so it is never counted again. BFS from one corner only explores the region the corner belongs to. Row-by-row DP ({{dp-grid-sequences}}) assumes cells depend only on up and left, which is false for connectivity. Sorting loses which cells touch.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A robot must get from cell S to cell E in the fewest moves, moving up, down, left or right through open cells. A colleague proposes the grid DFS template with a visited matrix, returning the depth at which E is found. What is wrong?",
+      "options": [
+        "Nothing; DFS with a visited matrix always finds the shortest path",
+        "DFS finds some path, and its depth may be far longer than the shortest; use BFS",
+        "DFS cannot find E at all because the visited matrix blocks it",
+        "DFS only works on grids with no walls"
+      ],
+      "answer": 1,
+      "explanation": "DFS commits to one neighbour and goes as deep as it can, so it can wander around the whole grid before stumbling on E. The depth it reports is the length of that wander, not the minimum. {{bfs-matrix}} explores in rings of equal distance, so its first arrival is shortest. The visited matrix does not block E: every reachable cell is reached eventually.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q03",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Rows `1 0 1`, `1 0 1`, `0 0 1`, cells connected up/down/left/right. How many islands does the template count?",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "(0,0) and (1,0) are connected vertically: island 1. (0,2), (1,2) and (2,2) are one column of land: island 2. (2,0) is water. Nothing joins the two columns because column 1 is all water, so the count is 2.",
+      "after": 2
+    },
+    {
+      "id": "dfs-matrix-q04",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Rows `1 1 0`, `0 1 0`, `0 1 1`. `Dfs` is the template's, with direction order down, up, right, left. Starting the flood at (0,0), in what order are the cells **entered**?",
+      "options": [
+        "(0,0) (0,1) (1,1) (2,1) (2,2)",
+        "(0,0) (0,1) (1,1) (2,2) (2,1)",
+        "(0,0) (1,1) (0,1) (2,1) (2,2)",
+        "(0,0) (0,1) (2,1) (1,1) (2,2)"
+      ],
+      "answer": 0,
+      "explanation": "From (0,0): down (1,0) is water, up outside, right (0,1) land, enter it. From (0,1): down (1,1) land, enter it. From (1,1): down (2,1) land, enter it. From (2,1): down outside, up (1,1) sunk, right (2,2) land, enter it. Every other neighbour is water, sunk or outside. Depth-first means each cell's first usable neighbour is entered before the parent looks at its next direction.",
+      "after": 2
+    },
+    {
+      "id": "dfs-matrix-q05",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This flood throws `StackOverflowException` on a 2 by 2 grid of land. Which line is wrong?",
+      "code": "void Dfs(char[][] grid, int r, int c) {\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (nr < 0 || nr >= grid.Length ||\n            nc < 0 || nc >= grid[0].Length) continue;\n        if (grid[nr][nc] != '1') continue;\n        Dfs(grid, nr, nc);\n    }\n    grid[r][c] = '0';\n}",
+      "explanation": "The mark is set after the loop, on exit. While (0,0) is still inside its loop it is unmarked, so its neighbour (0,1) sees land at (0,0) and recurses back into it, which recurses into (0,1) again, forever. Move `grid[r][c] = '0'` to the first line of the function: mark on entry.",
+      "after": 1,
+      "bugLine": 9,
+      "fix": "    grid[r][c] = '0';   // move to the first line of Dfs"
+    },
+    {
+      "id": "dfs-matrix-q06",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This version throws `IndexOutOfRangeException` on the very first cell. Which line is wrong?",
+      "code": "void Dfs(char[][] grid, int r, int c) {\n    grid[r][c] = '0';\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (grid[nr][nc] != '1') continue;\n        if (nr < 0 || nr >= grid.Length ||\n            nc < 0 || nc >= grid[0].Length) continue;\n        Dfs(grid, nr, nc);\n    }\n}",
+      "explanation": "The grid is indexed before the bounds check. From (0,0) the \"up\" direction gives `nr = -1`, and `grid[-1]` throws. The two `if` lines are in the wrong order: bounds first, then contents.",
+      "after": 1,
+      "bugLine": 5,
+      "fix": "        if (nr < 0 || nr >= grid.Length ||\n            nc < 0 || nc >= grid[0].Length) continue;   // bounds first"
+    },
+    {
+      "id": "dfs-matrix-q07",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the flood so it returns the number of cells in the region starting at `(r, c)`.",
+      "code": "int Area(int[][] g, int r, int c) {\n    if (r < 0 || r >= g.Length ||\n        c < 0 || c >= g[0].Length) return 0;\n    if (g[r][c] != 1) return [[1]];\n    g[r][c] = 0;\n    return [[2]] + Area(g, r + 1, c) + Area(g, r - 1, c)\n             + Area(g, r, c + 1) + Area(g, r, c - 1);\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "1",
+            "-1"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "0",
+            "1",
+            "4"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A cell that is water, already sunk or outside contributes nothing, so both base cases return 0. A land cell counts itself once (`1 +`) and adds whatever its four neighbours reach. Returning 4 would count neighbours before they are visited.",
+      "after": 2
+    },
+    {
+      "id": "dfs-matrix-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "What is the time complexity of counting islands with the scan-plus-DFS template on an R by C grid?",
+      "options": [
+        "O(R * C)",
+        "O(R * C * islands)",
+        "O((R * C)^2)",
+        "O(R + C)"
+      ],
+      "answer": 0,
+      "explanation": "The scan touches every cell once, and `Dfs` enters each land cell once because it is marked on entry. Each entry does 4 constant-time neighbour checks. The number of islands does not multiply anything: the floods together cover each cell at most once.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "The recursive flood runs on a 2000 by 2000 grid that is entirely land. What happens, and what is the fix?",
+      "options": [
+        "It runs fine; recursion depth is at most 4",
+        "It may overflow the thread stack because depth can reach 4 million; use an explicit Stack<(int,int)>",
+        "It is O(n^2) and too slow; switch to union find",
+        "It double counts; add a visited matrix"
+      ],
+      "answer": 1,
+      "explanation": "In an all-land grid the flood snakes through every cell before any call returns, so the recursion depth is the cell count, 4 million frames, far past .NET's default 1 MB stack. The work is still linear and the count is still right; only the call stack is the problem. The iterative version with `Stack<(int, int)>` does the same visits on the heap.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q10",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Why can overwriting a land cell with `'0'` replace a separate visited matrix in the island count?",
+      "options": [
+        "Because the neighbour test `grid[nr][nc] != '1'` already rejects water, so a sunk cell is rejected the same way",
+        "Because chars are smaller than bools",
+        "Because the scan runs twice and restores the cells",
+        "It cannot; a visited matrix is always required"
+      ],
+      "answer": 0,
+      "explanation": "The flood only ever wants cells that are still `'1'`. Turning a visited cell into `'0'` makes it indistinguishable from water for the one test the algorithm uses, so no second structure is needed. The cost is that the input is destroyed; keep a `bool[rows, cols]` when the caller needs the grid afterwards.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q11",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Word search: does the word `ABCB` appear in a grid of letters as a path of adjacent cells, each cell used at most once? Which pattern is this, and why not plain grid DFS?",
+      "options": [
+        "Backtracking: mark a cell on entry and unmark it on exit, because another path may legally use it",
+        "Grid DFS: mark cells permanently, since each cell is used at most once",
+        "BFS: the word length is the number of levels",
+        "Grid DP: fill from the top-left"
+      ],
+      "answer": 0,
+      "explanation": "\"Used at most once\" applies to **one path**, not to the whole search. A cell that one failed path visited must be free for the next path, so the mark has to be undone when the call returns. That is {{backtracking-basic}}. Permanent marks, as in flood fill, would wrongly block cells and miss valid words.",
+      "after": 8
+    },
+    {
+      "id": "dfs-matrix-q12",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "To make the template connect cells diagonally as well, what changes?",
+      "options": [
+        "Extend `dr` and `dc` to 8 entries and loop `d < 8`",
+        "Call `Dfs` twice per neighbour",
+        "Replace the recursion with BFS",
+        "Nothing; the four directions already cover diagonals"
+      ],
+      "answer": 0,
+      "explanation": "Connectivity lives entirely in the direction arrays. `dr = { 1, -1, 0, 0, 1, 1, -1, -1 }` and `dc = { 0, 0, 1, -1, 1, -1, 1, -1 }` with `d < 8` visit the eight neighbours; the mark, bounds check and recursion stay the same.",
+      "after": 2
+    }
+  ]
+}

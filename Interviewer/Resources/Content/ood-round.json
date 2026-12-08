@@ -1,0 +1,1138 @@
+{
+  "id": "ood-round",
+  "title": "Object-Oriented Design Round",
+  "tagline": "A repeatable 45-minute method for turning \"design a parking lot\" into a few clear classes and working C#, with four worked designs.",
+  "lesson": {
+    "idea": "Some interview rounds do not ask for an algorithm. They give you one sentence, such as \"design a parking lot\" or \"design Snake and Ladder\", and expect a handful of C# classes with working code for the main scenario in about 45 minutes. This is the object-oriented design round, also called low-level design (LLD). Candidates report it in most senior loops, usually with a follow-up at the end: a new type, a new rule, or two users at once.\n\nThe data structures are easy: a dictionary, a queue, sometimes a priority queue (it hands back the smallest item first, see {{heap}}). What is judged is the model. Does each class have one clear job? Does each piece of data have one owner? Can a new rule be added without rewriting what works? Can the code be tested?\n\nThe way through is a fixed method, not inspiration: agree on two or three use cases, turn the nouns into classes and the verbs into methods, decide who owns which data, write the signatures, implement the main path, walk one example through the code, then take the follow-up. This lesson teaches the method and applies it to the four prompts candidates mention most.\n\nIt is not a system design round. Nothing here involves servers, databases or scale; everything lives in the memory of one program.",
+    "deepDive": [
+      {
+        "title": "What this round is",
+        "blocks": [
+          {
+            "text": "In an object-oriented design round you are given a small real-world system in one sentence, such as \"design a parking lot\", and about 45 minutes. You are expected to produce a handful of classes, say what each one is responsible for, and write working C# for the main scenario. It is also called **low-level design** (LLD). Candidates report it in most senior loops, sometimes with code the interviewer runs, and usually with a follow-up question at the end.\n\nIt is easy to confuse with a **system design** round, which is a different skill. System design is about services, databases and scale, drawn as boxes, with no code. Here everything lives in the memory of one program, and a `Dictionary` stands in for the database. If you catch yourself talking about load balancers (machines that spread requests over several servers) or replication (keeping copies of the data on several machines), you have left the round."
+          },
+          {
+            "figure": "            this round     system design\nunit        class          service\nstorage     Dictionary     database\noutput      running code   diagram\njudged on   the model      trade-offs"
+          },
+          {
+            "text": "It is not an algorithm puzzle either. The data structures are simple: a dictionary, a queue, a list, sometimes a priority queue, which always hands back its smallest item first ({{heap}}). The difficulty is deciding what the classes are, which class owns which data, and keeping the whole thing small enough to finish."
+          }
+        ]
+      },
+      {
+        "title": "The method, with a clock",
+        "blocks": [
+          {
+            "text": "Use the same seven steps every time. The minute marks are a guide for a 45-minute round."
+          },
+          {
+            "figure": "min    step\n0-5    1 clarify: scope, 2-3 use cases\n5-8    2 nouns become classes,\n         verbs become methods\n8-12   3 who owns which data,\n         which data structures\n12-17  4 signatures only: classes,\n         interfaces, method headers\n17-32  5 implement the core path\n32-37  6 walk one scenario through\n37-45  7 handle the follow-up"
+          },
+          {
+            "text": "**1. Clarify.** A **use case** is one thing a user does with the system, start to finish. Ask questions until you can name two or three, then say what you are leaving out and get agreement: \"A car enters and gets a spot; it leaves and pays by the hour. One lot, in memory, no reservations, no payment processing. Is that the right scope?\"\n\n**2. Nouns and verbs.** Say each use case as a sentence. The nouns are candidate classes and the verbs are candidate methods. Not every noun deserves a class: a noun with no behaviour of its own becomes a field or an enum.\n\n**3. Ownership and structures.** For every piece of data, name the one class that holds it and is the only one allowed to change it. Then choose the collection by how the data is used: found by id means `Dictionary`, handled in arrival order means `Queue`, \"earliest first\" means `PriorityQueue`.\n\n**4. Signatures first.** Write class names, fields and method headers before any method body. In five minutes the interviewer sees the whole design and can redirect you while it is still cheap.\n\n**5. Core path.** Implement the main use case from start to finish. If time is short, call a helper that does not exist yet and move on.\n\n**6. Walk a scenario.** Run one concrete example through your code by hand, as you would trace a coding problem. This catches the off-by-one errors and shows that the code works.\n\n**7. The follow-up.** Expect one of three: a new type (another kind of vehicle), a new rule (a different fee), or two users at once (thread safety: the code must stay correct when two threads run it at the same moment, the subject of {{concurrency}}). A good design takes each of them in one place."
+          }
+        ]
+      },
+      {
+        "title": "From a sentence to classes",
+        "blocks": [
+          {
+            "text": "Here are steps 2 to 4 on the parking lot. The use cases as sentences: \"A **vehicle** enters the **lot** and is given a free **spot** that is big enough, and a **ticket**. Later the ticket is handed back, the **fee** is worked out from the time parked, and the spot is freed.\""
+          },
+          {
+            "figure": "noun     becomes    why\nlot      class      owns all the spots\nspot     class      knows if it is free\nticket   class      one visit: its spot\n                    and its start time\nvehicle  enum Size  only size matters\nfee      interface  the rule will vary\ngate     left out   not in the use cases"
+          },
+          {
+            "text": "Ownership is decided by asking \"whose fact is this?\". The entry time is a fact about one visit, so it belongs to the ticket. It does not belong to the vehicle, which may visit many times, or to the spot, which hosts many vehicles. Whether a spot is free is a fact about the spot. The list of all spots belongs to the lot.\n\nThen the signatures. The fee rule is an interface because it will vary. The lot's two public methods are listed as an interface here only to show the headers without bodies; the real `ParkingLot` is a plain class."
+          },
+          {
+            "code": "enum Size { Small, Medium, Large }\n\ninterface IFeePolicy {\n    decimal Fee(Ticket t, DateTime now);\n}\n\ninterface IParkingLot {\n    Ticket Park(Size v, DateTime now);\n    decimal Leave(Ticket t, DateTime now);\n}"
+          },
+          {
+            "text": "Notice that the current time is a **parameter**. If `Park` called `DateTime.Now` itself, a test could not say \"entered at 9:00, left at 11:30\" and check the fee. Anything that depends on the clock or on chance should come in from outside. This is what interviewers mean by **testability**."
+          }
+        ]
+      },
+      {
+        "title": "Keeping it small enough",
+        "blocks": [
+          {
+            "text": "Forty-five minutes is short. Most failed rounds run out of time, and the cause is nearly always scope."
+          },
+          {
+            "bullets": [
+              "Aim for six classes or fewer; two or three is often enough. Ten means you are modelling things nobody asked for.",
+              "Keep everything in memory. No database, no network, no user interface. Say so.",
+              "Add an interface only where a rule was said to vary, or where a test needs a stand-in.",
+              "Use an enum or a field when types differ only in data. Use subclasses when behaviour differs.",
+              "Handle each error in one line: return null or false, or throw. Say which and why.",
+              "Name what you skip and where it would go: \"Payments would sit behind an interface here.\""
+            ]
+          },
+          {
+            "text": "Public fields are acceptable in the interview to save typing. Say once: \"In production these would be properties with private setters.\"\n\n**Over-engineering** means building flexibility that no requirement asked for: a factory (a class whose only job is to create other objects, see {{design-patterns}}) for objects that are simple to create, an interface with a single implementation and no stated reason, an event system for one caller. It costs minutes you do not have and reads as poor judgement. When an abstraction such as an interface earns its place is discussed in {{oop-solid}}."
+          }
+        ]
+      },
+      {
+        "title": "Design 1: parking lot",
+        "blocks": [
+          {
+            "text": "The lesson's template is the skeleton: `Spot`, `Ticket`, and a `ParkingLot` whose `Park` scans for the first free spot that is large enough. Two additions make it complete: fees, and protection against a ticket being used twice.\n\nFees are a rule that will change (weekend rates, a flat rate), so they sit behind `IFeePolicy` and the lot is handed a policy when it is built. This is the Strategy pattern (one interface, one class per interchangeable rule) from {{design-patterns}}."
+          },
+          {
+            "code": "class HourlyFee : IFeePolicy {\n    public decimal Fee(Ticket t, DateTime now) {\n        TimeSpan stay = now - t.In;\n        double h = Math.Ceiling(stay.TotalHours);\n        return (decimal)Math.Max(h, 1) * 2m;\n    }\n}"
+          },
+          {
+            "text": "`Math.Ceiling` rounds up, so 2.5 hours is charged as 3 started hours, and `Math.Max(h, 1)` charges at least one hour. The policy is given the ticket and the leaving time, so another rule can look at the day of the week (`t.In.DayOfWeek`) or at the spot.\n\nThe lot keeps the set of tickets that are still open. `Leave` removes the ticket from that set first, and refuses if it was not there:"
+          },
+          {
+            "code": "public decimal Leave(Ticket t, DateTime now) {\n    if (!open.Remove(t)) {\n        throw new InvalidOperationException();\n    }\n    t.Spot.Free = true;\n    return fees.Fee(t, now);\n}"
+          },
+          {
+            "text": "Without that check, a ticket handed in twice would free the spot twice, and the second time the spot may already hold someone else's car. A walk through with spots 1 (Small), 2 (Medium) and 3 (Large), listed in that order (\"first\" is the ticket from the 09:00 call; its 2.5 hours are charged as 3):"
+          },
+          {
+            "figure": "time   call          result\n09:00  Park(Medium)  spot 2\n09:10  Park(Small)   spot 1\n09:20  Park(Small)   spot 3\n09:30  Park(Large)   null: lot is full\n11:30  Leave(first)  fee 6 (3 hours)\n11:31  Park(Large)   null: only a Medium\n                     spot is free\n11:40  Leave(first)  throws: not open"
+          },
+          {
+            "text": "The likely follow-ups and where each lands:"
+          },
+          {
+            "bullets": [
+              "A new vehicle type: a new `Size` value, or a `Fits(vehicle)` method on `Spot` if the rule is more than size.",
+              "A new fee rule: a new `IFeePolicy` class. The lot does not change.",
+              "Several levels: a `Level` field on `Spot`, or a list of levels that each hold spots.",
+              "Faster search: a stack of free spots per size, so `Park` stops scanning.",
+              "Two entry gates at once: one lock (it lets only one thread at a time run the code it guards, see {{concurrency}}) around the find-and-mark in `Park` and around `Leave`."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Design 2: Snake and Ladder",
+        "blocks": [
+          {
+            "text": "Rules to confirm: squares are numbered 1 to N, players start off the board at 0 and take turns rolling one die. Landing on the foot of a ladder moves you up; landing on the head of a snake moves you down. The first player to land **exactly** on N wins, and a roll that would go past N leaves the player where they are.\n\nThree decisions carry the design."
+          },
+          {
+            "bullets": [
+              "A snake and a ladder are the same thing: \"land on a, go to b\". One `Dictionary<int, int>` called `jumps` holds both. No `Snake` class, no `Ladder` class, no `Cell` objects.",
+              "Turn order is a `Queue` of players: take the player at the front, play, put them at the back.",
+              "The dice is an interface, so a test can supply the rolls."
+            ]
+          },
+          {
+            "code": "interface IDice { int Roll(); }\n\nclass RandomDice : IDice {\n    private readonly Random rng = new();\n    public int Roll() => rng.Next(1, 7);\n}\n\nclass FixedDice : IDice {\n    private readonly Queue<int> rolls;\n    public FixedDice(params int[] rolls) {\n        this.rolls = new Queue<int>(rolls);\n    }\n    public int Roll() => rolls.Dequeue();\n}"
+          },
+          {
+            "text": "`rng.Next(1, 7)` returns 1 to 6: the upper bound is excluded. One turn of the game:"
+          },
+          {
+            "code": "public string PlayTurn() {\n    string p = turn.Dequeue();\n    int next = pos[p] + dice.Roll();\n    if (next <= size) pos[p] = Land(next);\n    if (pos[p] == size) return p;\n    turn.Enqueue(p);\n    return null;\n}"
+          },
+          {
+            "text": "`Land(sq)` returns `jumps[sq]` if a snake or ladder starts on `sq`, and `sq` otherwise. `PlayTurn` returns the winner's name, or null while the game goes on. Here is a game on a board of 10 with a ladder from 2 to 6 and a snake from 9 to 4, using `FixedDice(2, 5, 3, 6, 6)`:"
+          },
+          {
+            "figure": "size 10, jumps: 2->6, 9->4\n\nturn  roll  move             Ann  Bob\nAnn   2     0->2, up to 6    6    0\nBob   5     0->5             6    5\nAnn   3     6->9, down to 4  4    5\nBob   6     5->11: stays     4    5\nAnn   6     4->10: wins      10   5"
+          },
+          {
+            "text": "The comparison `next <= size` is where the off-by-one hides. With `<` no roll could ever land on the last square, and on a board without a ladder to it the game would never end."
+          },
+          {
+            "bullets": [
+              "Two dice: a new `IDice` that returns the sum. The game does not change.",
+              "\"A six gives another turn\": a change inside `PlayTurn` only: repeat the roll and the move while the roll was a six.",
+              "A new kind of square: `Land` grows, or becomes an interface when squares need behaviour.",
+              "Online play, two users at once: a lock around `PlayTurn`, plus a check that the caller is the player at the front."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Design 3: in-memory message queue",
+        "blocks": [
+          {
+            "text": "Scope to confirm: publishers send text messages to a named **topic**. Subscribers register for a topic and receive every message published to it after they subscribed, in order. A slow subscriber must not hold up the others. One process, in memory.\n\nThe key decision: every subscriber gets its own queue, its **inbox**. Publishing copies the message into the inbox of each subscriber of that topic, and each subscriber takes messages out at its own pace. The publisher never waits for anyone."
+          },
+          {
+            "bullets": [
+              "`Subscriber` owns its inbox: `Deliver` adds to it and `TryPoll` takes the oldest message out.",
+              "`Broker` owns the map from topic name to the list of subscribers."
+            ]
+          },
+          {
+            "code": "public void Publish(string topic, string msg) {\n    if (!topics.TryGetValue(topic,\n                            out var list)) {\n        return;\n    }\n    foreach (Subscriber s in list) {\n        s.Deliver(msg);\n    }\n}"
+          },
+          {
+            "figure": "call                  a inbox    b inbox\nSubscribe(orders, a)  []\nPublish(orders, o1)   [o1]\nSubscribe(orders, b)  [o1]       []\nPublish(orders, o2)   [o1, o2]   [o2]\nPublish(billing, x)   [o1, o2]   [o2]\na.TryPoll -> o1       [o2]       [o2]\nb.TryPoll -> o2       [o2]       []\nb.TryPoll -> false    [o2]       []"
+          },
+          {
+            "text": "Subscriber b joined after o1, so it never sees it. The message to \"billing\" has no subscribers and is dropped, which is worth saying out loud as a decision."
+          },
+          {
+            "bullets": [
+              "Push delivery, where each subscriber registers a callback (a method of its own for the broker to call with each message): `Publish` then calls the callbacks, and must loop over a **copy** of the list. A callback that subscribes or unsubscribes changes the list during the `foreach`, which throws `InvalidOperationException`.",
+              "Late joiners want the history: keep one list of all messages per topic, and give each subscriber an index of its next message in place of an inbox.",
+              "Thread safety: one lock for the broker's map and one per inbox. A subscriber that wants to wait for its next message waits as `Dequeue` does in the blocking queue that is the template of {{concurrency}}.",
+              "Delivery guarantees: remove a message only when the subscriber confirms it."
+            ]
+          },
+          {
+            "text": "This shape, where one side announces and the other side registers interest, is the Observer pattern in {{design-patterns}}."
+          }
+        ]
+      },
+      {
+        "title": "Design 4: job scheduler",
+        "blocks": [
+          {
+            "text": "Scope to confirm: a job has a type (such as \"email\") and a time before which it must not run. Worker threads ask the scheduler for work. A job may start at or after its time, and **at most one job of each type may be running**. One process, in memory.\n\nTwo structures do the work. A `PriorityQueue<Job, DateTime>` ordered by run time keeps the earliest job on top ({{heap}} explains priority queues). A `HashSet<string>` holds the types that are running now."
+          },
+          {
+            "bullets": [
+              "`Schedule(job)`: add to the queue.",
+              "`TryStart(now)`: return a job that may start now, or null.",
+              "`Finish(job)`: the worker reports that the job is done; its type becomes free."
+            ]
+          },
+          {
+            "code": "public Job TryStart(DateTime now) {\n    var skipped = new List<Job>();\n    Job pick = null;\n    while (pick == null && due.Count > 0\n           && due.Peek().RunAt <= now) {\n        Job j = due.Dequeue();\n        if (busy.Add(j.Type)) pick = j;\n        else skipped.Add(j);\n    }\n    foreach (Job j in skipped) Schedule(j);\n    return pick;\n}"
+          },
+          {
+            "text": "`busy.Add` returns false when the type is already in the set, so one call both tests and marks. Jobs that are due but blocked by their type are set aside and put back afterwards. With four jobs, e1 (email, 10:00), e2 (email, 10:01), r1 (report, 10:02) and e3 (email, 10:30), and every call made at 10:05:"
+          },
+          {
+            "figure": "call         returns  busy after\nTryStart     e1       email\nTryStart     r1       email, report\n             (e2 is due; email is busy)\nTryStart     null     email, report\nFinish(e1)            report\nTryStart     e2       report, email\nTryStart     null     (e3 is not due)"
+          },
+          {
+            "text": "As with the parking lot, `now` is passed in, so a test needs no real waiting. A worker's loop is: `TryStart`, run the job's work, then `Finish`."
+          },
+          {
+            "bullets": [
+              "Repeating jobs: `Finish` schedules the job again with a later `RunAt`.",
+              "A fixed order between jobs due at the same time: make the queue's priority a tuple `(RunAt, rank)`; the lower rank comes out first.",
+              "Cancelling: keep a set of cancelled ids and drop a job when it comes off the queue.",
+              "Several workers: one lock around all three methods; idle workers wait as in the worker pool, worked problem 4 of {{concurrency}}."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Absorbing the follow-up",
+        "blocks": [
+          {
+            "text": "The last minutes of the round test whether the design bends. Almost every follow-up is one of three kinds, and each has a home:"
+          },
+          {
+            "figure": "follow-up    where it lands\nnew type     an enum value, or a class\n             behind an interface\nnew rule     a new policy class;\n             callers do not change\ntwo users    one lock around the\nat once      check-then-act method"
+          },
+          {
+            "text": "The measure is how many places must change. If \"add a weekend rate\" means a new `WeekendFee` class and one line where the lot is created, the design absorbed it. If it means editing `Park`, `Leave` and `Ticket`, the fee logic was smeared across classes. That is the open-closed principle from {{oop-solid}}: new behaviour arrives as new code, not as edits to code that works.\n\nDo not build for follow-ups you are only guessing at. When one arrives, say where it goes and make the small change then: \"I would extract an interface for choosing the spot here. `Park` already asks one place for a spot, so nothing else moves.\"\n\nFor \"two users at once\", find the **check-then-act**: `Park` finds a free spot and then marks it taken, and two threads could both find the same one. Name the shared data, then put one private lock around the method. The reasoning and the tools are in {{concurrency}}."
+          }
+        ]
+      },
+      {
+        "title": "What is assessed, and common mistakes",
+        "blocks": [
+          {
+            "text": "What candidates report interviewers looking for:"
+          },
+          {
+            "bullets": [
+              "Clear responsibilities: you can say each class's job in one sentence.",
+              "One owner for each piece of data.",
+              "Extensibility without over-engineering: a seam (an interface where a new class can be plugged in) where change was announced, nothing more.",
+              "Testability: the clock and the dice come in from outside.",
+              "Naming: `Park`, `Leave`, `PlayTurn`, `TryStart` say what happens.",
+              "Edge cases, named and handled: lot full, unknown ticket, overshoot, nothing due.",
+              "Working code for the core path, and a scenario walked through it."
+            ]
+          },
+          {
+            "text": "The mistakes that sink the round:"
+          },
+          {
+            "bullets": [
+              "Coding before scoping, then learning at minute 20 that the interviewer wanted something else.",
+              "One giant class that parks, bills, prints and stores everything.",
+              "Inheritance for everything: `Car`, `Truck` and `Motorcycle` subclasses that differ in one number.",
+              "Inventing requirements: payments, reservations, user accounts nobody mentioned.",
+              "An interface on every class and a pattern in every method.",
+              "No walkthrough, so the off-by-one is found by the interviewer."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "What to say out loud",
+        "blocks": [
+          {
+            "text": "The round is a conversation, and these sentences carry it. They also buy thinking time."
+          },
+          {
+            "bullets": [
+              "Scope: \"Let me confirm the main use cases. I will keep everything in memory and leave out payments. Is that the scope you want?\"",
+              "Classes: \"The nouns I hear are lot, spot, ticket and vehicle. Vehicle is just a size for now, so I will use an enum.\"",
+              "Ownership: \"The ticket owns the entry time, because it is a fact about one visit.\"",
+              "Signatures: \"I will write the signatures first so you can see the shape before I fill it in.\"",
+              "Testability: \"I am passing the time in, so a test can control it.\"",
+              "Walkthrough: \"Let me walk one car through: it enters at 9:00 and gets spot 2.\"",
+              "Follow-up: \"That change lands in one place: a new fee policy class.\"",
+              "Concurrency: \"The shared data is the spot list. Find and mark must be one step, so I put a lock around `Park`.\""
+            ]
+          },
+          {
+            "text": "If you are stuck on what the classes should be, go back to the use-case sentence and read the nouns again. If you are running out of time, say what you would do next and where it would go. A clear plan for the unfinished part scores better than silence."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Clear responsibilities: you can state each class's job in one sentence, and no class does two unrelated jobs.",
+      "One owner per piece of data: the entry time lives on the ticket, the turn order in the game, the running types in the scheduler.",
+      "Extensibility without over-engineering: an interface where a rule was said to vary (fees, dice), and plain concrete code everywhere else.",
+      "Testability: the clock and the dice are passed in, so a test can fix them and check an exact result.",
+      "Edge cases named and handled in a line: lot full, ticket used twice, a roll past the last square, nothing due.",
+      "Working code for the main path, and one scenario walked through it out loud."
+    ],
+    "notWhen": [
+      "Coding in the first minute: without agreed use cases you build the wrong thing, so spend five minutes on scope first.",
+      "One giant class that stores, decides, bills and prints: split by responsibility until each class's job fits in a sentence.",
+      "Inheritance for everything: `Car`, `Truck` and `Motorcycle` subclasses that differ in one number should be one enum value each.",
+      "Inventing requirements such as payments, reservations or accounts: they eat the time needed for the code that was asked for.",
+      "An interface on every class: add one only where variation was stated or a test needs a stand-in."
+    ],
+    "template": "enum Size { Small, Medium, Large }\n\nclass Spot {\n    public int Id;\n    public Size Size;\n    public bool Free = true;\n}\n\nclass Ticket {\n    public Spot Spot;\n    public DateTime In;\n}\n\nclass ParkingLot {\n    private readonly List<Spot> spots;\n\n    public ParkingLot(List<Spot> spots) {\n        this.spots = spots;\n    }\n\n    public Ticket Park(Size v, DateTime now) {\n        foreach (Spot s in spots) {\n            if (s.Free && s.Size >= v) {\n                s.Free = false;\n                return new Ticket {\n                    Spot = s, In = now\n                };\n            }\n        }\n        return null;\n    }\n\n    public void Leave(Ticket t) {\n        t.Spot.Free = true;\n    }\n}",
+    "templateNotes": [
+      "Three classes and an enum are enough to start: the lot owns the spots, a spot owns its own `Free` flag, a ticket records one visit.",
+      "The vehicle is only a `Size` here. Enum values compare in declaration order, so `s.Size >= v` means \"the spot is at least as big as the vehicle\".",
+      "`Park` is the core path: the first free spot that fits, mark it taken, hand back a ticket; `null` when nothing fits. Say that return value out loud as a decision.",
+      "`now` is a parameter, not `DateTime.Now`, so a test can choose the time. The ticket keeps it for the fee.",
+      "`Leave` is deliberately minimal here: it only frees the spot. The first worked example gives it the time, returns the fee from a fee policy, and refuses a ticket that was already used.",
+      "To customise: where the fee is computed, how a spot is chosen (first fit here), and what happens when the lot is full."
+    ],
+    "walkthrough": "The lot has three spots in this order: 1 (Small), 2 (Medium), 3 (Large). Each row of the table is one call and its result.\n\n`Park(Medium)`: spot 1 is free but too small; spot 2 fits, so it is marked taken.\n`Park(Small)`: spot 1 is free and big enough.\n`Park(Small)`: spots 1 and 2 are taken; spot 3 is larger than needed but fits, so the small car gets it.\n`Park(Medium)`: no free spot at all, so the result is `null`.\n`Leave` with the first ticket frees spot 2.\n`Park(Medium)`: spot 1 is taken, spot 2 is free again and fits.\n\nTwo things to say while walking it: the scan is O(n) in the number of spots, which is fine until someone asks for faster; and the third call put a small car in the large spot, which is the price of first fit.",
+    "walkthroughTrace": "spots: 1 Small, 2 Medium, 3 Large\n\ncall             result   taken\nPark(Medium)     spot 2   2\nPark(Small)      spot 1   1 2\nPark(Small)      spot 3   1 2 3\nPark(Medium)     null     1 2 3\nLeave(first)     -        1 3\nPark(Medium)     spot 2   1 2 3",
+    "time": "45 minutes",
+    "space": "about a third of it",
+    "complexityWhy": "A typical round is 45 minutes. Roughly: 5 to agree on scope and use cases, 7 to name the classes, decide ownership and pick the data structures, 5 to write signatures, 15 to implement the main path, 5 to walk a scenario through it, and the rest for the follow-up. Only about a third of the round is typing method bodies, so the design has to be small.\n\nIf you are 20 minutes in with no method body written, stop designing and implement the main use case. Running code for one path scores better than a complete diagram. The cost of the code itself rarely matters here; know it anyway (the template's `Park` is O(n) in the number of spots) and offer the faster structure only when asked.",
+    "pitfalls": [
+      "Off-by-one at a boundary: with `next < size` no roll can land on the last square, and an array of `size` cells has no index `size`.",
+      "Releasing something twice: a ticket handed in again frees a spot that may now hold another car. Remove the ticket from the open set and refuse if it was not there.",
+      "Changing a list while a `foreach` is running over it (a subscriber unsubscribing during `Publish`) throws `InvalidOperationException`. Loop over a copy.",
+      "A hidden clock or random source inside a method: the code works but cannot be tested for an exact result.",
+      "Relying on the order of equal priorities: `PriorityQueue` does not keep ties in arrival order, so add a sequence number when the order matters.",
+      "Sharing an internal collection: the template stores the caller's own `List<Spot>`, so the caller can still change it behind the lot's back. Copy it in the constructor (`new List<Spot>(spots)`) when that matters."
+    ],
+    "csharpTips": [
+      "Get-or-create in a dictionary: `if (!map.TryGetValue(key, out var list)) { list = new List<T>(); map[key] = list; }` and then `list.Add(x)`.",
+      "`HashSet<T>.Add` returns false if the item was already present, and `Remove` returns false if it was not, so one call both tests and changes.",
+      "`List<T>.Find(predicate)` returns the first match, or `null` for a class type when there is none.",
+      "`PriorityQueue<Job, DateTime>` puts the earliest time on top; `Peek()` returns the job without removing it.",
+      "A constructor parameter of an interface type (`IDice`, `IFeePolicy`) is all that dependency injection (see {{oop-solid}}) means: the caller decides which implementation the object uses."
+    ],
+    "headings": {
+      "when": "What the interviewer is scoring",
+      "notWhen": "Common mistakes",
+      "template": "Template: parking lot skeleton",
+      "complexity": "Time budget",
+      "timeLabel": "Round",
+      "spaceLabel": "Writing method bodies",
+      "pitfalls": "Bugs to watch for",
+      "csharp": "C# habits"
+    }
+  },
+  "problems": [
+    {
+      "id": "ood-round-p1",
+      "title": "Parking lot with tickets and fees",
+      "difficulty": "Easy",
+      "prompt": "Model a car park in C#. A vehicle of a given size enters and gets a free spot that is big enough, plus a ticket. When it leaves, the ticket is handed in, the fee is computed from the time parked (2 per started hour, at least one hour), and the spot becomes free. A ticket must not work twice. The fee rule is expected to change. Example: in at 9:00 and out at 11:30 costs 6.",
+      "insight": "**Key insight:** Each thing that can change gets one owner: the lot owns the spots and the set of open tickets, and the fee rule is an `IFeePolicy` object passed in, so a new rule is a new class rather than an edit to `Leave`. `open.Remove(t)` returns false for an unknown or already-used ticket, so one call both checks and consumes it, which is what stops a ticket freeing a spot twice.\n\nClasses: `ParkingLot` owns the spots and the set of open tickets; `Spot` owns its `Free` flag; `Ticket` records one visit (which spot, when it started); the fee rule is an `IFeePolicy` handed to the lot. `Size`, `Spot` and `Ticket` are the ones from the template.\n\nKey structures: a `List<Spot>` scanned for the first fit, and a `HashSet<Ticket>` called `open`. `open.Remove(t)` returns false when the ticket is not in the set, so a single call both checks and consumes it. That closes the freed-twice bug: a used ticket cannot free a spot that now holds another car.\n\nThe fee is a strategy (the Strategy pattern from {{design-patterns}}): `Leave` asks `fees.Fee(t, now)` and does not know the rule. The policy is given the ticket and the leaving time, so a weekend rate (it can look at `t.In.DayOfWeek`) is a new class and one changed line where the lot is created. The time is passed in, so the example above is a three-line test.\n\nFollow-ups: a new vehicle kind is a new `Size` value; a faster search is a stack of free spots per size; two gates at once is one lock ({{concurrency}}) around `Park` and `Leave`.",
+      "code": "interface IFeePolicy {\n    decimal Fee(Ticket t, DateTime now);\n}\nclass HourlyFee : IFeePolicy {\n    public decimal Fee(Ticket t, DateTime now) {\n        TimeSpan stay = now - t.In;\n        double h = Math.Ceiling(stay.TotalHours);\n        return (decimal)Math.Max(h, 1) * 2m;\n    }\n}\n\nclass ParkingLot {\n    private readonly List<Spot> spots;\n    private readonly IFeePolicy fees;\n    private readonly HashSet<Ticket> open = new();\n\n    public ParkingLot(List<Spot> spots,\n                      IFeePolicy fees) {\n        this.spots = spots;\n        this.fees = fees;\n    }\n\n    public Ticket Park(Size v, DateTime now) {\n        Spot s = spots.Find(\n            x => x.Free && x.Size >= v);\n        if (s == null) return null;\n        s.Free = false;\n        var t = new Ticket { Spot = s, In = now };\n        open.Add(t);\n        return t;\n    }\n\n    public decimal Leave(Ticket t, DateTime now) {\n        if (!open.Remove(t)) {\n            throw new InvalidOperationException();\n        }\n        t.Spot.Free = true;\n        return fees.Fee(t, now);\n    }\n}",
+      "time": "Park O(n), Leave O(1)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of spots. `Park` scans the list for the first free spot that fits, so it is O(n) in the worst case; adding to the hash set is O(1). `Leave` is one hash-set removal and a fee calculation: O(1). The lot stores n spots and at most n open tickets. If asked to speed up `Park`, keep a `Stack<Spot>` of free spots for each size and try the vehicle's size first, then the larger ones: O(1) for a fixed number of sizes."
+    },
+    {
+      "id": "ood-round-p2",
+      "title": "Snake and Ladder",
+      "difficulty": "Medium",
+      "prompt": "Design a Snake and Ladder game with working code. The board has squares 1 to `size`. Players start at 0 and take turns rolling a die. Landing on the foot of a ladder or the head of a snake moves the player to its other end. The first player to land exactly on the last square wins; a roll that would pass it is not taken. The game must be testable with a fixed sequence of rolls.",
+      "insight": "**Key insight:** Snakes and ladders are the same rule, land on a and go to b, so one `jumps` dictionary holds both, and a `Queue<string>` gives turn order for free: dequeue, play, enqueue again unless they won. The die is an `IDice` passed to the constructor, so a test hands in scripted rolls and checks the exact winner with no randomness.\n\nClasses: one `Game`, plus an `IDice` interface. Everything else is data inside `Game`.\n\nKey structures: snakes and ladders are both \"land on a, go to b\", so one `Dictionary<int, int>` named `jumps` covers them. Positions are a `Dictionary<string, int>` from player to square. Turn order is a `Queue<string>`: dequeue the player, play, enqueue again unless they won.\n\nThe dice is injected (passed in through the constructor), so a test passes one that returns scripted rolls and checks the exact winner; the real game passes one backed by `Random`. `PlayTurn` plays a single turn and returns the winner or null, which also makes it easy to test one move at a time.\n\nThe boundary is `next <= size`: a roll may land on the last square but not beyond it.\n\nThe trace is a game on a board of 20 with jumps 3 to 12, 9 to 15 and 18 to 7, and the rolls 3, 5, 6, 4, 2, 6, 5. Columns: who rolls, the roll, the move, and both positions afterwards.",
+      "trace": "size 20; jumps 3->12, 9->15, 18->7\n\nturn  roll  move            Ann  Bob\nAnn   3     0->3, to 12     12   0\nBob   5     0->5            12   5\nAnn   6     12->18, to 7    7    5\nBob   4     5->9, to 15     7    15\nAnn   2     7->9, to 15     15   15\nBob   6     15->21: stays   15   15\nAnn   5     15->20: wins    20   15",
+      "code": "interface IDice { int Roll(); }\n\nclass Game {\n    private readonly int size;\n    private readonly IDice dice;\n    private readonly Dictionary<int, int> jumps;\n    private readonly Queue<string> turn;\n    private readonly Dictionary<string, int> pos\n        = new();\n\n    public Game(int size, IDice dice,\n                Dictionary<int, int> jumps,\n                List<string> players) {\n        this.size = size;\n        this.dice = dice;\n        this.jumps = jumps;\n        turn = new Queue<string>(players);\n        foreach (string p in players) pos[p] = 0;\n    }\n\n    private int Land(int sq) {\n        return jumps.TryGetValue(sq, out int to)\n            ? to : sq;\n    }\n\n    public string PlayTurn() {\n        string p = turn.Dequeue();\n        int next = pos[p] + dice.Roll();\n        if (next <= size) pos[p] = Land(next);\n        if (pos[p] == size) return p;\n        turn.Enqueue(p);\n        return null;\n    }\n\n    public string Play() {\n        string won = null;\n        while (won == null) won = PlayTurn();\n        return won;\n    }\n}",
+      "time": "O(1) per turn",
+      "space": "O(players + jumps)",
+      "complexityWhy": "A turn is one dequeue, one dice roll, a handful of dictionary operations and one enqueue: constant work, whatever the board size. The game stores one position per player and one entry per snake or ladder; the board itself is never materialised as 100 cell objects. The number of turns in a whole game depends on the dice and has no fixed bound."
+    },
+    {
+      "id": "ood-round-p3",
+      "title": "In-memory message queue",
+      "difficulty": "Medium",
+      "prompt": "Implement a small message queueing system. Publishers send text messages to a named topic. A subscriber registers for one or more topics and receives every message published to them after it subscribed, in the order they were published. Subscribers read at their own pace: one that never reads must not block publishers or other subscribers. Everything is in memory.",
+      "insight": "**Key insight:** Give every subscriber its own inbox queue instead of one shared queue per topic. `Publish` only copies the message into each interested inbox and returns, so a reader that never calls `TryPoll` holds up nobody, and each subscriber sees exactly the messages published after it joined, in order.\n\nClasses: `Broker` owns the map from topic name to its list of subscribers. `Subscriber` owns its own inbox, a `Queue<string>`.\n\nKey idea: one queue **per subscriber**. `Publish` copies the message into each interested subscriber's inbox and returns at once; each subscriber takes messages out with `TryPoll` when it likes. That is what decouples a slow reader from everyone else. A message for a topic with no subscribers is dropped, which is a decision to state.\n\n`Subscribe` uses the get-or-create idiom: look the list up, create and store it if missing, then add.\n\nFollow-ups: thread safety (a lock for the map and one per inbox, see {{concurrency}}); push delivery through callbacks, methods that the subscribers hand to the broker to call (loop over a copy of the list, because a callback may subscribe or unsubscribe); replay for late joiners (one message list per topic and an index per subscriber).\n\nThe trace has `mail` subscribed to orders, and `audit` subscribed to orders and refunds: each inbox after each publish.",
+      "trace": "publish       mail inbox   audit inbox\norders: o1    [o1]         [o1]\nrefunds: r1   [o1]         [o1, r1]\norders: o2    [o1, o2]     [o1, r1, o2]\n\naudit polls: o1, r1, o2, then false\nmail polls:  o1, o2, then false",
+      "code": "class Subscriber {\n    public readonly string Name;\n    private readonly Queue<string> inbox = new();\n\n    public Subscriber(string n) { Name = n; }\n\n    public void Deliver(string msg) {\n        inbox.Enqueue(msg);\n    }\n\n    public bool TryPoll(out string msg) {\n        return inbox.TryDequeue(out msg);\n    }\n}\n\nclass Broker {\n    private readonly Dictionary<string,\n        List<Subscriber>> topics = new();\n\n    public void Subscribe(string topic,\n                          Subscriber s) {\n        if (!topics.TryGetValue(topic,\n                                out var list)) {\n            list = new List<Subscriber>();\n            topics[topic] = list;\n        }\n        list.Add(s);\n    }\n\n    public void Publish(string topic,\n                        string msg) {\n        if (!topics.TryGetValue(topic,\n                                out var list)) {\n            return;\n        }\n        foreach (Subscriber s in list) {\n            s.Deliver(msg);\n        }\n    }\n}",
+      "time": "Publish O(s), TryPoll O(1)",
+      "space": "O(unread messages)",
+      "complexityWhy": "s is the number of subscribers of the topic. `Publish` does one dictionary lookup and one enqueue per subscriber: O(s). `Subscribe` and `TryPoll` are O(1). Memory is every message still sitting unread in some inbox, counted once per subscriber that has not read it, so a subscriber that never polls grows without limit. That is the reason a real queue bounds each inbox or expires old messages."
+    },
+    {
+      "id": "ood-round-p4",
+      "title": "Job scheduler",
+      "difficulty": "Hard",
+      "prompt": "Design a job scheduler. A job has a type, a time before which it must not run, and some work. Workers repeatedly ask the scheduler for a job to run and tell it when the job is finished. A job may start at or after its time, earlier jobs go first, and at most one job of each type may be running at any moment. The design must be testable without waiting for real time to pass.",
+      "insight": "**Key insight:** Two structures carry the design: a `PriorityQueue` keyed by `RunAt` keeps the earliest job on top, and the `busy` set holds types already running, where `busy.Add` returning false means skip this one. Skipped jobs are put back after the scan so they cannot block other types, and `now` is a parameter, so tests never wait on real time.\n\nClasses: `Job` is plain data. `Scheduler` owns the two structures that matter.\n\nKey structures: a `PriorityQueue<Job, DateTime>` keyed by `RunAt` keeps the earliest job on top, and a `HashSet<string>` named `busy` holds the types that are running.\n\n`TryStart(now)` pops jobs while the top one is due. `busy.Add(type)` returns true only if the type was free, so it tests and marks in one call; the first such job is the pick. Due jobs whose type is busy are set aside and put back afterwards, so they do not block a later job of another type. `Finish` frees the type. Passing `now` in is what makes the class testable.\n\nFollow-ups: repeating jobs (schedule again in `Finish`), cancelling (a set of cancelled ids, checked when a job is popped), several workers (one lock around the three methods, see {{concurrency}}).\n\nThe trace has s1 (sync, 9:00), s2 (sync, 9:05) and m1 (mail, 9:10), with every call made at 9:15: what each call pops, and what it returns.",
+      "trace": "queue by time: s1 s2 m1    now = 9:15\n\ncall        pops            returns\nTryStart    s1              s1\nTryStart    s2 (sync busy)\n            m1              m1\nTryStart    s2 (sync busy)  null\nFinish(s1)\nTryStart    s2              s2",
+      "code": "class Job {\n    public string Type;\n    public DateTime RunAt;\n    public Action Work;\n}\n\nclass Scheduler {\n    private readonly PriorityQueue<Job, DateTime>\n        due = new();\n    private readonly HashSet<string> busy = new();\n\n    public void Schedule(Job j) {\n        due.Enqueue(j, j.RunAt);\n    }\n\n    public Job TryStart(DateTime now) {\n        var skipped = new List<Job>();\n        Job pick = null;\n        while (pick == null && due.Count > 0\n               && due.Peek().RunAt <= now) {\n            Job j = due.Dequeue();\n            if (busy.Add(j.Type)) pick = j;\n            else skipped.Add(j);\n        }\n        foreach (Job j in skipped) Schedule(j);\n        return pick;\n    }\n\n    public void Finish(Job j) {\n        busy.Remove(j.Type);\n    }\n}",
+      "time": "Schedule O(log n), TryStart O(k log n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of scheduled jobs. `Schedule` is one heap insert (a `PriorityQueue` is a heap, see {{heap}}): O(log n). `TryStart` pops the pick plus k due jobs whose type is busy and pushes those k back: O((k + 1) log n). Usually k is small, but many due jobs of one busy type make every call re-scan them; the fix is a separate waiting list per busy type, moved back into the queue by `Finish`. `Finish` is a hash-set removal, O(1). The queue holds the n jobs and the set at most one entry per type."
+    }
+  ],
+  "questions": [
+    {
+      "id": "ood-round-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "In a parking lot design, the time a car entered is needed to work out the fee when it leaves. Which class should own the entry time?",
+      "options": [
+        "`Vehicle`, because it is the car that entered",
+        "`Spot`, because the car is standing on it",
+        "`Ticket`, because it is a fact about one visit",
+        "`ParkingLot`, in a field that `Park` sets"
+      ],
+      "answer": 2,
+      "explanation": "Ask whose fact it is. The entry time describes one visit, and the ticket is the object that stands for a visit, so it lives there and `Leave` can read it from the ticket handed in. A vehicle may come back tomorrow and a spot hosts many cars a day, so either would need its entry time overwritten or a list of them. A single field on the lot could hold only one car's time.",
+      "after": 3
+    },
+    {
+      "id": "ood-round-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "In Snake and Ladder, which class should decide whose turn is next?",
+      "options": [
+        "`Game`, which holds a `Queue` of the players",
+        "`Player`, each one pointing to the next player",
+        "`Dice`, because a roll is what ends a turn",
+        "`Board`, because it holds the snakes and ladders"
+      ],
+      "answer": 0,
+      "explanation": "Turn order is a fact about the game as a whole, so the game owns it: take the player at the front of the queue, play, and put them at the back. If each player pointed to the next, the order would be spread over several objects and adding or removing a player would mean rewiring them. The dice should only produce numbers, which is what lets a test replace it. The board describes the layout and has no reason to know who is playing.",
+      "after": 6
+    },
+    {
+      "id": "ood-round-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A parking lot charges per started hour. The interviewer adds: \"Next month there will be a flat weekend rate, and more rules will follow.\" Which design absorbs that with the least change?",
+      "options": [
+        "A `switch` on the day of the week inside `ParkingLot.Leave`",
+        "An `IFeePolicy` interface; the lot is given a policy and calls `Fee`",
+        "A `WeekendParkingLot` subclass that overrides `Leave`",
+        "A `CalculateFee` method on `Ticket` with an `isWeekend` flag"
+      ],
+      "answer": 1,
+      "explanation": "The fee is the part that was announced as changing, so it gets its own seam: each rule is a class implementing `IFeePolicy`, and a new rule is new code plus one line where the lot is built. A `switch` in `Leave` or a flag on `Ticket` means editing working code for every new rule. The subclass is the tempting runner-up, but it ties the fee rule to the kind of lot, repeats the bookkeeping in `Leave`, and needs a new subclass for every combination of rules.",
+      "after": 5
+    },
+    {
+      "id": "ood-round-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A Snake and Ladder board has 100 squares, 8 snakes and 8 ladders. Which representation of the snakes and ladders fits the round best?",
+      "options": [
+        "`Snake` and `Ladder` classes that derive from an abstract `Jump`",
+        "A `Cell[100]` array in which every `Cell` has a `Type` enum",
+        "Two `List<(int, int)>` lists that are scanned on every move",
+        "One `Dictionary<int, int>` from a start square to its destination"
+      ],
+      "answer": 3,
+      "explanation": "A snake and a ladder behave identically: land on one square, move to another. One dictionary captures both, and a move is a single `TryGetValue`. Separate classes add a hierarchy with no difference in behaviour to justify it. A hundred cell objects model the 84 squares where nothing happens. Two lists work but cost a scan per move and split one idea in two.",
+      "after": 6
+    },
+    {
+      "id": "ood-round-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A message queue delivers by copying each message into every subscriber's own inbox queue. New requirement: a subscriber that joins late must be able to read a topic from its very first message. Which design absorbs this best?",
+      "options": [
+        "One message list per topic; each subscriber keeps the index of its next message",
+        "Per-subscriber inboxes; a new subscriber copies another subscriber's inbox",
+        "Per-subscriber inboxes; publishers send every old message again on request",
+        "Per-subscriber inboxes, plus a second broker that keeps the history"
+      ],
+      "answer": 0,
+      "explanation": "With inboxes, a message exists only in the queues of those who were subscribed when it was published, and it is gone once read, so there is no history to give a late joiner. Keeping one list per topic and an index per subscriber makes the history the primary data: a late joiner starts at index 0, and a normal one at the current length. Another subscriber's inbox holds only what that subscriber has not read yet. Re-publishing would deliver duplicates to everyone else, and a second broker stores everything twice.",
+      "after": 7
+    },
+    {
+      "id": "ood-round-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`Park` picks the first spot where `s.Free && s.Size >= v.Size`. Follow-up: electric cars may only use spots that have a charger, and more matching rules are expected. Which change absorbs this best?",
+      "options": [
+        "Add `if (v.IsElectric)` branches to `Park`, `Leave` and the fees",
+        "Create an `ElectricParkingLot` subclass that overrides `Park`",
+        "Add `Fits(Vehicle v)` to `Spot`; `Park` tests `s.Free && s.Fits(v)`",
+        "Keep a separate list of spots for each kind of vehicle"
+      ],
+      "answer": 2,
+      "explanation": "Whether a vehicle may use a spot is a rule about the spot's own data (its size, whether it has a charger), so the spot should answer it. `Park` then stays one line and every later matching rule changes only `Fits`. Branches in three methods smear the rule across the lot. A subclass duplicates the search and cannot serve both kinds of car from one lot. Separate lists are the runner-up: they work for strict categories, but a spot that suits several kinds must be in several lists, and each new rule means a new list and new code to keep them in step.",
+      "after": 5
+    },
+    {
+      "id": "ood-round-q07",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A scheduler keeps its jobs in a `PriorityQueue<Job, DateTime>` and takes the earliest due job from the top. Follow-up: a job must be cancellable by id at any time before it starts. Which change fits the existing design best?",
+      "options": [
+        "On each cancel, dequeue everything and enqueue all but that one job",
+        "Keep a `HashSet` of cancelled ids; drop a job found in it when it is dequeued",
+        "Replace the queue with a `List<Job>` that is re-sorted after each change",
+        "Cancel by setting the job's `RunAt` field to `DateTime.MaxValue`"
+      ],
+      "answer": 1,
+      "explanation": "A heap (the structure inside `PriorityQueue`, see {{heap}}) gives cheap access to its top only, so reaching into the middle is the wrong tool. Recording the cancellation and skipping the job when it surfaces (lazy deletion) makes cancel O(1) and adds one set lookup per dequeue. Rebuilding the queue is O(n log n) for every cancel. A re-sorted list makes every schedule and cancel pay for a sort. Changing `RunAt` on a job that is already queued does not move it: the queue ordered it by the time it was enqueued with, so its position and its data now disagree.",
+      "after": 8
+    },
+    {
+      "id": "ood-round-q08",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The interviewer says only: \"Design a parking lot.\" What should your first five minutes produce?",
+      "options": [
+        "A class diagram that covers vehicles, payments, reservations and gates",
+        "Working code for `Park`, since any parking lot is certain to need it",
+        "A plan for the database tables and the services that will own them",
+        "Two or three agreed use cases, and a stated list of what is out of scope"
+      ],
+      "answer": 3,
+      "explanation": "The prompt is deliberately vague, and the first thing being assessed is whether you pin it down. Agreeing on the use cases (a car enters and gets a spot; it leaves and pays) and on what you are leaving out tells you which classes are needed and protects the remaining 40 minutes. A big diagram invents requirements nobody stated. Coding at once risks building the wrong thing. Tables and services belong to a system design round; here everything stays in memory.",
+      "after": 2
+    },
+    {
+      "id": "ood-round-q09",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these tasks belongs to an object-oriented design round, as opposed to a system design round?",
+      "options": [
+        "Deciding which class owns the entry time, then writing `Leave`",
+        "Choosing how to replicate the database across regions",
+        "Estimating requests per second and sizing a cache tier",
+        "Placing a message broker between two backend services"
+      ],
+      "answer": 0,
+      "explanation": "An object-oriented design round stays inside one program: classes, who owns which data, and working code for the main path. Replication, capacity estimates and brokers between services are about many machines and are the material of system design, where no code is written. Noticing which round you are in matters, because the same prompt (\"design a parking lot\") can be asked in either.",
+      "after": 1
+    },
+    {
+      "id": "ood-round-q10",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Why does `Game` take an `IDice` in its constructor, when it could create a `Random` inside `PlayTurn`?",
+      "options": [
+        "Calling through an interface is faster than calling `Random`",
+        "A test can pass in scripted rolls and check an exact outcome",
+        "An interface makes the dice safe to share between threads",
+        "The open-closed principle forbids `new` inside a method"
+      ],
+      "answer": 1,
+      "explanation": "With a random source buried inside the game, no test can say \"roll 6, 6, 3\" and assert who wins; it could only check loose properties. Passing the dice in lets the test supply fixed rolls and the real program supply a random one, with `Game` unchanged. An interface call is not faster, and an interface says nothing about thread safety. The open-closed principle ({{oop-solid}}) is about adding behaviour without editing working code; it does not ban `new`.",
+      "after": 6
+    },
+    {
+      "id": "ood-round-q11",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Requirement: cars, motorcycles and trucks park in the lot, and the only difference between them is the size of spot they need. Which model fits the round best?",
+      "options": [
+        "An abstract `Vehicle` with `Car`, `Motorcycle` and `Truck` subclasses",
+        "A separate `ParkingLot` subclass for each kind of vehicle",
+        "A `Size` enum for vehicles and spots, and no vehicle subclasses",
+        "An `IVehicle` interface and a factory that creates each kind"
+      ],
+      "answer": 2,
+      "explanation": "The vehicles differ in one piece of data and in no behaviour, so one enum value each says everything the design needs. The class hierarchy is the tempting answer because it looks object-oriented, but three subclasses that only return a different size are extra code with nothing gained; introduce them later if a kind starts to behave differently. A lot per vehicle kind splits one lot into several, and a factory (a class that exists only to create objects, see {{design-patterns}}) adds machinery for objects that take one line to create.",
+      "after": 4
+    },
+    {
+      "id": "ood-round-q12",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Follow-up: two entry gates may call `Park` at the same moment on the same `ParkingLot`. `Park` scans for a free spot and then sets `Free = false`. Which statements are correct? Select all that apply.",
+      "options": [
+        "Both calls can choose the same spot, because finding it and marking it are two steps",
+        "Putting the find and the mark inside one `lock` block stops two calls choosing the same spot",
+        "Declaring `Free` as `volatile` fixes it, because both gates then see the latest value",
+        "`Leave` should take the same lock, because it writes the `Free` flags that `Park` reads",
+        "Replacing `List<Spot>` with a thread-safe list type fixes it, with `Park` left unchanged"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "Find-then-mark is check-then-act: both threads can run the check before either marks, and both get the same spot. Making the two steps one critical section fixes that, and every other method that touches the spots, such as `Leave`, must use the same lock or it can interleave with them. `volatile` only makes the latest value visible; the gap between reading `Free` and writing it remains. A thread-safe list makes each single call safe, but `Park` is a sequence of calls. The reasoning is covered in {{concurrency}}.",
+      "after": 9
+    },
+    {
+      "id": "ood-round-q13",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Twenty minutes into a 45-minute design round you have six classes sketched with their fields, and no method body written. What is the best next move?",
+      "options": [
+        "Implement the main use case end to end, leaving the rest as signatures",
+        "Complete every class and interface first, so that nothing is missing",
+        "Add locking to each class now, before the single-threaded code exists",
+        "Start again with fewer classes, so that the sketch is cleaner"
+      ],
+      "answer": 0,
+      "explanation": "The round expects working code for the core path, and there are about 25 minutes left for it, the walkthrough and the follow-up. One use case implemented from start to finish proves the design; unfinished parts can stay as signatures and be described. Polishing the sketch spends the time on what is already good enough. Concurrency is a likely follow-up, but it is added to code that works, not before it. Restarting throws away 20 minutes.",
+      "after": 14
+    },
+    {
+      "id": "ood-round-q14",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Agreed scope: one lot, cars only for now, an hourly fee, and the interviewer has said the fee rules will change. Which of these would be over-engineering in the first version? Select all that apply.",
+      "options": [
+        "An `IFeePolicy` interface with a single `HourlyFee` implementation",
+        "An `IVehicleFactory` with a `CarFactory` to create the vehicles",
+        "An `ISpotRepository` wrapping the `List<Spot>`, in case a database is added later",
+        "Passing the current time into `Park` and `Leave` as a parameter",
+        "An event system so that display boards can subscribe to spot changes"
+      ],
+      "answers": [
+        1,
+        2,
+        4
+      ],
+      "explanation": "An abstraction earns its place when a requirement points at it. The fee rule was announced as changing, so `IFeePolicy` is justified even with one implementation, and passing the time in costs nothing and is what makes the fee testable. Nothing in the scope mentions several ways to create vehicles, a database, or display boards, so the factory (a class that creates the vehicles), the repository (a class that hides where the spots are stored) and the event system are guesses that cost minutes and add classes to explain. If one of them arrives as a follow-up, say where it would go and add it then.",
+      "after": 4
+    },
+    {
+      "id": "ood-round-q15",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Game` is the lesson's Snake and Ladder: players start at 0, the last square (12 here) must be reached exactly, and a roll that would pass it is not taken. `FixedDice` returns the given rolls in order. Who wins, and where is the other player?",
+      "code": "var jumps = new Dictionary<int, int> {\n    [4] = 10, [11] = 3\n};\nvar game = new Game(12,\n    new FixedDice(4, 6, 1, 6), jumps,\n    new List<string> { \"A\", \"B\" });\nstring w = game.Play();",
+      "options": [
+        "B wins; A is on 11",
+        "B wins; A is on 3",
+        "B wins; A is on 10",
+        "A wins; B is on 6"
+      ],
+      "answer": 1,
+      "explanation": "A rolls 4 and lands on 4, the foot of a ladder, so A goes to 10. B rolls 6 and is on 6. A rolls 1 and lands on 11, the head of a snake, so A drops to 3. B rolls 6, lands exactly on 12 and wins. Leaving A on 11 forgets the snake, and leaving A on 10 forgets A's second turn. A cannot have won: from 10 only a roll of 2 reaches 12.",
+      "after": 16
+    },
+    {
+      "id": "ood-round-q16",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "`due` holds four jobs: a (backup, 8:00), b (backup, 8:10), c (email, 8:20) and d (email, 9:00). `busy` is empty. `TryStart` is called three times with `now` = 8:30, and `Finish` is never called. What do the three calls return?",
+      "code": "public Job TryStart(DateTime now) {\n    var skipped = new List<Job>();\n    Job pick = null;\n    while (pick == null && due.Count > 0\n           && due.Peek().RunAt <= now) {\n        Job j = due.Dequeue();\n        if (busy.Add(j.Type)) pick = j;\n        else skipped.Add(j);\n    }\n    foreach (Job j in skipped) Schedule(j);\n    return pick;\n}",
+      "options": [
+        "a, then b, then c",
+        "a, then c, then d",
+        "a, then null, then null",
+        "a, then c, then null"
+      ],
+      "answer": 3,
+      "explanation": "The first call pops a; `busy.Add(\"backup\")` succeeds, so a is returned. The second call pops b, but backup is busy, so b is set aside; it then pops c, email is free, so c is returned and b goes back in the queue. The third call pops b again (still blocked) and stops at d, which is not due until 9:00, so it returns null. Returning b ignores the one-per-type rule, returning d ignores the time check, and returning null on the second call assumes a blocked job stops the scan.",
+      "after": 8
+    },
+    {
+      "id": "ood-round-q17",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Broker` copies each published message into the inbox queue of every subscriber registered for that topic at that moment. `TryPoll` removes and returns the oldest message in a subscriber's inbox. What does this print?",
+      "code": "var broker = new Broker();\nvar a = new Subscriber(\"a\");\nvar b = new Subscriber(\"b\");\nbroker.Subscribe(\"orders\", a);\nbroker.Publish(\"orders\", \"o1\");\nbroker.Subscribe(\"orders\", b);\nbroker.Publish(\"orders\", \"o2\");\na.TryPoll(out string x);\nb.TryPoll(out string y);\nConsole.Write(x + \" \" + y);",
+      "options": [
+        "o1 o1",
+        "o2 o2",
+        "o1 o2",
+        "o1 and nothing after it"
+      ],
+      "answer": 2,
+      "explanation": "When o1 is published only a is subscribed, so only a's inbox receives it. When o2 is published both are subscribed: a's inbox is [o1, o2] and b's is [o2]. Each `TryPoll` takes the oldest message of its own inbox, so x is o1 and y is o2. b never sees o1 because it subscribed too late, and a gets o1 before o2 because an inbox is first in, first out. b's inbox is not empty, so y is not null.",
+      "after": 7
+    },
+    {
+      "id": "ood-round-q18",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "`lot` is the lesson's template `ParkingLot`: `Park` returns a ticket for the first free spot, in list order, whose size is at least the vehicle's, or `null`. The spots in list order are 1 (Small), 2 (Medium), 3 (Large). What is `t4`?",
+      "code": "var t1 = lot.Park(Size.Small, now);\nvar t2 = lot.Park(Size.Small, now);\nvar t3 = lot.Park(Size.Medium, now);\nlot.Leave(t1);\nvar t4 = lot.Park(Size.Large, now);",
+      "options": [
+        "`null`",
+        "A ticket for spot 1",
+        "A ticket for spot 2",
+        "A ticket for spot 3"
+      ],
+      "answer": 0,
+      "explanation": "The first small car takes spot 1. The second small car finds spot 1 taken and takes spot 2, the next that fits. The medium car is left with spot 3. `Leave(t1)` frees spot 1, which is Small, so the large vehicle finds no free spot that is big enough and `Park` returns null even though the lot is not full. Spot 3 would be the answer only if the medium car had not been pushed into it, and spots 1 and 2 are too small for a large vehicle.",
+      "after": 13
+    },
+    {
+      "id": "ood-round-q19",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete `Park`. A vehicle of size `v` may use a free spot of its own size or larger; the method returns `null` when there is none.",
+      "code": "public Ticket Park(Size v, DateTime now) {\n    foreach (Spot s in spots) {\n        if ([[1]] && s.Size [[2]] v) {\n            s.Free = [[3]];\n            return new Ticket {\n                Spot = s, In = now\n            };\n        }\n    }\n    return null;\n}",
+      "blanks": [
+        {
+          "options": [
+            "!s.Free",
+            "s.Free",
+            "s != null"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            ">=",
+            "<=",
+            "=="
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "true",
+            "s.Free",
+            "false"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A spot qualifies when it is free and at least as large as the vehicle: `s.Free && s.Size >= v`. With `==` a small car would be refused a larger spot even when it is the only one free, and `<=` would put a truck in a small spot. `s != null` does not test whether the spot is taken. The chosen spot must then be marked taken with `s.Free = false`; leaving it `true` hands the same spot to the next caller.",
+      "after": 13
+    },
+    {
+      "id": "ood-round-q20",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete one turn of Snake and Ladder. Squares are numbered 1 to `size`. A player must land exactly on `size` to win, and a roll that would pass it is not taken. `Land(sq)` applies a snake or ladder. The method returns the winner, or `null` if the game goes on.",
+      "code": "public string PlayTurn() {\n    string p = turn.Dequeue();\n    int next = pos[p] + dice.Roll();\n    if (next [[1]] size) pos[p] = Land(next);\n    if (pos[p] [[2]] size) return p;\n    turn.[[3]](p);\n    return null;\n}",
+      "blanks": [
+        {
+          "options": [
+            "<",
+            ">=",
+            "<="
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "==",
+            "!=",
+            "<"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "Dequeue",
+            "Enqueue",
+            "Peek"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The move is taken when it stays on the board, and the last square is on the board, so the test is `next <= size`. With `<` a roll that lands exactly on the last square would be refused, so the winning move could never be made; `>=` would accept only moves that reach or pass the end. The player has won when their position equals `size`. Otherwise they go to the back of the queue with `Enqueue`, so the next call serves the next player.",
+      "after": 6
+    },
+    {
+      "id": "ood-round-q21",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "The fee is 2 per started hour, and at least one hour is always charged. `t.In` is the time the car entered. Complete the policy.",
+      "code": "class HourlyFee : IFeePolicy {\n    public decimal Fee(Ticket t, DateTime now) {\n        TimeSpan stay = now - t.In;\n        double h = Math.[[1]](stay.TotalHours);\n        return (decimal)Math.[[2]](h, 1) * 2m;\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "Floor",
+            "Ceiling",
+            "Round"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "Max",
+            "Min",
+            "Abs"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "\"Per started hour\" means rounding up: 2.5 hours is 3 started hours, which is `Math.Ceiling`. `Floor` would charge 2 hours for that stay, and `Round` would undercharge any stay just over a whole hour, such as 2.2 hours. `Math.Max(h, 1)` enforces the minimum of one hour for a stay of zero length; `Math.Min(h, 1)` would cap every fee at one hour.",
+      "after": 5
+    },
+    {
+      "id": "ood-round-q22",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "A topic keeps every message in `log`, and `next[sub]` is the index of the next message that subscriber will read. A new subscriber must receive only messages published after it subscribed. `Poll` returns the next unread message, or `null` when the subscriber has read everything.",
+      "code": "class Topic {\n    private readonly List<string> log = new();\n    private readonly Dictionary<string, int> next\n        = new();\n\n    public void Publish(string m) => log.Add(m);\n\n    public void Subscribe(string sub) {\n        next[sub] = [[1]];\n    }\n\n    public string Poll(string sub) {\n        int at = next[sub];\n        if (at [[2]] log.Count) return null;\n        next[sub] = [[3]];\n        return log[at];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "log.Count - 1",
+            "log.Count"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "<",
+            "==",
+            "!="
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "at + 1",
+            "at",
+            "log.Count"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A subscriber that should see only future messages starts at `log.Count`, the index the next published message will get. Starting at 0 replays the whole history, and `log.Count - 1` re-delivers the last old message. The subscriber has caught up when its index equals `log.Count`, so that is when `Poll` returns null. Each successful poll advances the index by exactly one; leaving it at `at` returns the same message forever, and jumping to `log.Count` skips everything else that is unread.",
+      "after": 7
+    },
+    {
+      "id": "ood-round-q23",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the scheduler's `TryStart`. A job may start at or after its `RunAt`. `busy` is a `HashSet<string>` of job types that are running, and at most one job of a type may run at a time. Due jobs that cannot start yet must stay scheduled.",
+      "code": "public Job TryStart(DateTime now) {\n    var skipped = new List<Job>();\n    Job pick = null;\n    while (pick == null && due.Count > 0\n           && due.Peek().RunAt [[1]] now) {\n        Job j = due.Dequeue();\n        if (busy.[[2]](j.Type)) pick = j;\n        else skipped.Add(j);\n    }\n    foreach (Job j in skipped) [[3]];\n    return pick;\n}",
+      "blanks": [
+        {
+          "options": [
+            "<=",
+            "<",
+            ">="
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "Contains",
+            "Remove",
+            "Add"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "Finish(j)",
+            "Schedule(j)",
+            "busy.Add(j.Type)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A job is due when its time is now or earlier: `RunAt <= now`; `<` would hold back a job whose time is exactly now. `busy.Add` returns true only when the type was not already in the set, so it checks that the type is free and marks it running in one call. `Contains` and `Remove` are true in the opposite case, when the type is already running. Jobs that were due but blocked go back into the queue with `Schedule(j)`; `Finish(j)` would free a type that some other job is still running under.",
+      "after": 8
+    },
+    {
+      "id": "ood-round-q24",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Put the steps of an object-oriented design round in the order the lesson's method uses.",
+      "lines": [
+        "// Agree on scope and 2-3 use cases",
+        "// Turn nouns into classes, verbs into methods",
+        "// Decide which class owns which data",
+        "// Write class and method signatures",
+        "// Implement the main use case",
+        "// Walk one scenario through the code",
+        "// Take the follow-up change"
+      ],
+      "explanation": "Scope comes first, because the use cases are what the nouns and verbs are read from. The classes must exist before data can be assigned to them, and ownership decides which fields and methods appear in the signatures. Signatures come before bodies so the interviewer can redirect the design while it is cheap. Only code that exists can be walked through, and the follow-up is applied to a design that already works.",
+      "after": 2
+    },
+    {
+      "id": "ood-round-q25",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`topics` is a `Dictionary<string, List<Subscriber>>`. Arrange the body of `Subscribe(topic, s)` so that `s` is added to the topic's list, creating the list the first time a topic is used. `Dictionary.Add` throws if the key already exists.",
+      "lines": [
+        "if (!topics.TryGetValue(topic, out var list)) {",
+        "    list = new List<Subscriber>();",
+        "    topics.Add(topic, list);",
+        "}",
+        "list.Add(s);"
+      ],
+      "explanation": "This is the get-or-create idiom. `TryGetValue` fetches the existing list; only when the topic is new is a list created and then stored. Storing before creating would put `null` in the dictionary. `topics.Add` must stay inside the block, because `Add` throws `ArgumentException` when the key is already present, which it is for every existing topic. `list.Add(s)` must come after the block, so that it runs for existing topics as well as new ones.",
+      "after": 14
+    },
+    {
+      "id": "ood-round-q26",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "Squares are numbered 1 to `size`, and `Land` may be called with any of them. `jump[sq]` holds the destination of the snake or ladder that starts on `sq`, or 0 when there is none. Tap the buggy line.",
+      "code": "class Board {\n    public readonly int Size;\n    private readonly int[] jump;\n    public Board(int size) {\n        Size = size;\n        jump = new int[size];\n    }\n    public void AddJump(int from, int to) {\n        jump[from] = to;\n    }\n    public int Land(int sq) {\n        return jump[sq] == 0 ? sq : jump[sq];\n    }\n}",
+      "bugLine": 6,
+      "fix": "        jump = new int[size + 1];",
+      "explanation": "An array of length `size` has indices 0 to `size - 1`, but the squares run from 1 to `size`, so `Land(size)`, the winning square, reads past the end and throws `IndexOutOfRangeException`. Allocating `size + 1` cells and leaving index 0 unused lets square numbers be used directly as indices. `AddJump` and `Land` are correct for that layout: 0 can mean \"no jump\" because no jump ever leads to square 0.",
+      "after": 14
+    },
+    {
+      "id": "ood-round-q27",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`open` is the `HashSet<Ticket>` of tickets that have not been handed in yet. `Leave` must reject a ticket that was already used, because its spot may now hold another car. Tap the buggy line.",
+      "code": "public decimal Leave(Ticket t, DateTime now) {\n    if (!open.Contains(t)) {\n        throw new InvalidOperationException();\n    }\n    t.Spot.Free = true;\n    return fees.Fee(t, now);\n}",
+      "bugLine": 2,
+      "fix": "    if (!open.Remove(t)) {",
+      "explanation": "`Contains` only looks. The ticket stays in `open`, so handing it in a second time passes the check again and sets `Free = true` on a spot that may have been given to someone else in between. `Remove` returns true only if the ticket was present and takes it out in the same call, so the second attempt is refused. Freeing the spot and asking the fee policy are correct.",
+      "after": 5
+    },
+    {
+      "id": "ood-round-q28",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "A handler is allowed to call `Unsubscribe` or `Subscribe` from inside its own callback. `Publish` must deliver `msg` to every handler that was registered when `Publish` was called, without throwing. Tap the buggy line.",
+      "code": "class Bus {\n    List<Action<string>> subs = new();\n    public void Subscribe(Action<string> h) {\n        subs.Add(h);\n    }\n    public void Unsubscribe(Action<string> h) {\n        subs.Remove(h);\n    }\n    public void Publish(string msg) {\n        foreach (var h in subs) {\n            h(msg);\n        }\n    }\n}",
+      "bugLine": 10,
+      "fix": "        foreach (var h in subs.ToArray()) {",
+      "explanation": "A `List<T>` may not be changed while a `foreach` is running over it: when a handler adds or removes a subscription, the loop's next step throws `InvalidOperationException`. Looping over a snapshot (`subs.ToArray()`) delivers to exactly the handlers that were registered at the start, and lets the real list change freely. `Subscribe` and `Unsubscribe` are correct; the fault is that `Publish` enumerates the live list while running code it does not control.",
+      "after": 7
+    },
+    {
+      "id": "ood-round-q29",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "A unit test must hand the game a sequence of rolls of its own choosing, such as 6, 6, 3, and then check who wins. Which version of `Game` lets the test supply the rolls directly, without changing `Game` itself?",
+      "optionsAreCode": true,
+      "options": [
+        "private readonly Random dice;\npublic Game() {\n    dice = new Random();\n}",
+        "private readonly Random dice;\npublic Game(int seed) {\n    dice = new Random(seed);\n}",
+        "private static readonly Random dice\n    = new Random(663);\npublic Game() { }",
+        "private readonly IDice dice;\npublic Game(IDice dice) {\n    this.dice = dice;\n}"
+      ],
+      "answer": 3,
+      "explanation": "When the game receives its dice through the constructor, the test passes an `IDice` that returns 6, 6, 3 and the real program passes one backed by `Random`. A `Random` created inside the game cannot be told what to roll. A seed makes the sequence repeat from run to run, but you still do not choose the numbers, and the test would depend on how `Random` happens to turn that seed into rolls. A static generator has the same problem and is also shared by every game.",
+      "after": 6
+    },
+    {
+      "id": "ood-round-q30",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`free` is a `Dictionary<Size, Stack<Spot>>` with an entry for each of the three sizes (`Small < Medium < Large`); `free[z]` holds the free spots of size `z`. Which body returns a free spot of the **smallest** size that fits a vehicle of size `v`, or `null` when nothing fits?",
+      "optionsAreCode": true,
+      "options": [
+        "for (Size z = Size.Large; z >= v; z--) {\n    if (free[z].Count > 0) return free[z].Pop();\n}\nreturn null;",
+        "for (Size z = v; z <= Size.Large; z++) {\n    if (free[z].Count > 0) return free[z].Pop();\n}\nreturn null;",
+        "for (Size z = v; z < Size.Large; z++) {\n    if (free[z].Count > 0) return free[z].Pop();\n}\nreturn null;",
+        "if (free[v].Count > 0) return free[v].Pop();\nreturn null;"
+      ],
+      "answer": 1,
+      "explanation": "Start at the vehicle's own size and move up, returning the first non-empty stack: that is the smallest size that fits, and the loop must include `Size.Large`. Counting down from `Large` also finds a spot that fits, but the largest one, wasting big spots on small cars. Stopping at `z < Size.Large` never looks at the large spots, so a large vehicle always gets null. Checking only `free[v]` refuses a small car when small spots are gone but larger ones are free.",
+      "after": 15
+    },
+    {
+      "id": "ood-round-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In an object-oriented design round the data structures are usually simple: a dictionary, a queue. What is mainly being judged?",
+      "options": [
+        "The speed: choosing the fastest data structure for every step",
+        "The scale: how the design copes with many servers and users",
+        "The patterns: how many named design patterns the code uses",
+        "The model: one clear job per class, one owner per piece of data"
+      ],
+      "answer": 3,
+      "explanation": "The round judges the model: whether each class has one clear job, each piece of data has one owner, a new rule can be added without rewriting what works, and the code can be tested. A dictionary and a queue are normally all the structures needed, so raw speed is rarely the point. Servers and scale belong to a system design round, and using patterns is not a goal in itself."
+    },
+    {
+      "id": "ood-round-c02",
+      "after": 3,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A food delivery design has customers, restaurants, orders and couriers. A customer picks a delivery address each time they order, and may send different orders to different places. Asking \"whose fact is this?\", which class should own the delivery address?",
+      "options": [
+        "`Customer`, because it is the customer who chose it",
+        "`Order`, because it is a fact about one order",
+        "`Courier`, because the courier travels to it",
+        "`Restaurant`, because the food is sent from there"
+      ],
+      "answer": 1,
+      "explanation": "The address can differ from one order to the next, so it is a fact about a single order, just as the entry time is a fact about one visit and lives on the ticket. A customer has many orders, so a field on `Customer` could hold only one address, or would need a list and a way to match its entries to orders. A courier and a restaurant each serve many orders, so they have the same problem."
+    },
+    {
+      "id": "ood-round-c03",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`busy` is a `HashSet<string>` that holds only `\"email\"`. The scheduler runs `busy.Add(\"email\")` and then `busy.Add(\"report\")`. What do the two calls return?",
+      "options": [
+        "true, then true",
+        "true, then false",
+        "false, then true",
+        "false, then false"
+      ],
+      "answer": 2,
+      "explanation": "`HashSet.Add` returns true only when the item was not in the set and has now been added. `\"email\"` is already there, so the first call returns false and changes nothing: an email job is running, so that job is set aside. `\"report\"` is new, so the second call returns true and marks the type as running in the same step, which is why `TryStart` needs no separate `Contains` check."
+    },
+    {
+      "id": "ood-round-c04",
+      "after": 9,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A vending machine design is finished and working. Its `Buy` method checks the stock and then lowers it. Which follow-up is paired with the place where it should land?",
+      "options": [
+        "\"Also sell hot drinks\": one lock around `Buy`",
+        "\"Two terminals call `Buy` at once\": a new enum value",
+        "\"Accept a new kind of coin\": a rewrite of `Buy`",
+        "\"10% off after 8 pm\": a new pricing policy class"
+      ],
+      "answer": 3,
+      "explanation": "A price that depends on the time of day is a new rule, and a new rule lands in a new policy class while the callers stay as they are. Hot drinks and a new coin are new types: they land as an enum value or as a class behind an interface, not as a lock or a rewrite. Two terminals at once is the thread-safety follow-up: checking the stock and lowering it must happen as one step, so `Buy` gets one lock, and an enum value does nothing for that."
+    },
+    {
+      "id": "ood-round-c05",
+      "after": 10,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A candidate describes the four classes of a parking lot design. Which description points to one of the mistakes that sink the round?",
+      "options": [
+        "`Spot`: knows its size and whether it is free",
+        "`Ticket`: records one visit, with its spot and entry time",
+        "`HourlyFee`: works out the fee for one ticket",
+        "`ParkingLot`: finds spots, bills, prints receipts, saves files"
+      ],
+      "answer": 3,
+      "explanation": "You should be able to say each class's job in one sentence, and the first three pass that test. A lot that also bills, prints and stores is the one giant class: every change lands in it, and the fee rule cannot be swapped without touching the parking logic. Split it by responsibility: the lot finds and frees spots, and a fee policy works out the price."
+    },
+    {
+      "id": "ood-round-c06",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Four minutes are left in a design round. `Park` works and you have walked a car through it, but `Leave` has only a signature. What is the best use of the time?",
+      "options": [
+        "Type `Leave` as fast as you can and say nothing until the end",
+        "Say what `Leave` would do and where the fee rule would plug in",
+        "Delete the `Leave` signature so that the design looks complete",
+        "Add two more classes to show how far the design could grow"
+      ],
+      "answer": 1,
+      "explanation": "When time is running out, a clear plan for the unfinished part scores better than silence: say what `Leave` does (it frees the spot and asks the fee policy for the price) and where it goes. Racing through it without a word risks ending on broken code that nobody heard explained. Removing the signature hides a use case that was agreed, and extra classes add scope when the agreed scope is not finished."
+    },
+    {
+      "id": "ood-round-c07",
+      "after": 12,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Agreed scope for a parking lot: a car enters and gets a spot; it leaves and pays by the hour. The candidate then spends ten minutes on a `Reservation` class and a `UserAccount` class. Which of the lesson's common mistakes is this?",
+      "options": [
+        "Coding before the scope has been agreed",
+        "Using inheritance for everything",
+        "Inventing requirements that nobody asked for",
+        "Putting everything into one giant class"
+      ],
+      "answer": 2,
+      "explanation": "Reservations and accounts are not in the agreed use cases, so the minutes spent on them are taken from the code that was asked for. The scope was agreed before any code, so this is not coding too early. No subclasses are involved, and adding classes is the opposite of one giant class."
+    },
+    {
+      "id": "ood-round-c08",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A car enters at 14:10 and leaves at 17:15 on the same day. What does this policy charge?",
+      "code": "class HourlyFee : IFeePolicy {\n    public decimal Fee(Ticket t, DateTime now) {\n        TimeSpan stay = now - t.In;\n        double h = Math.Ceiling(stay.TotalHours);\n        return (decimal)Math.Max(h, 1) * 2m;\n    }\n}",
+      "options": [
+        "2",
+        "6",
+        "6.17",
+        "8"
+      ],
+      "answer": 3,
+      "explanation": "The stay is 3 hours and 5 minutes, about 3.08 hours. `Math.Ceiling` rounds that up to 4 started hours, `Math.Max(4, 1)` leaves it at 4, and 4 times 2 is 8. 6 is what `Floor` or `Round` would charge, 6.17 charges the exact time, and 2 mistakes the one-hour minimum for a one-hour cap."
+    },
+    {
+      "id": "ood-round-c09",
+      "after": 17,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "In the worked message queue, `mail` and `audit` both subscribe to `orders`, and `audit` never calls `TryPoll`. A publisher then sends 1,000 messages to `orders`. What happens?",
+      "options": [
+        "`Publish` blocks after the first message until `audit` reads it",
+        "`mail` stops receiving until `audit` has caught up with it",
+        "Messages for `audit` are dropped once its inbox holds one",
+        "Nothing blocks: `mail` gets them all, and `audit`'s inbox grows"
+      ],
+      "answer": 3,
+      "explanation": "Each subscriber has its own inbox queue, and `Publish` only copies the message into each inbox and returns, so a reader that never reads holds up nobody. `mail` can poll all 1,000 messages at its own pace. The price is memory: `audit`'s inbox has no limit and now holds 1,000 unread messages, which is why a real queue caps each inbox or expires old messages."
+    },
+    {
+      "id": "ood-round-c10",
+      "after": 18,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "`due` holds 51 jobs, all of them due: 50 jobs of type `sync` with the earlier times, and one job `m1` of type `mail` with the latest time. `busy` contains only `sync`. How many jobs does one call of this `TryStart` dequeue, and what does it return?",
+      "code": "public Job TryStart(DateTime now) {\n    var skipped = new List<Job>();\n    Job pick = null;\n    while (pick == null && due.Count > 0\n           && due.Peek().RunAt <= now) {\n        Job j = due.Dequeue();\n        if (busy.Add(j.Type)) pick = j;\n        else skipped.Add(j);\n    }\n    foreach (Job j in skipped) Schedule(j);\n    return pick;\n}",
+      "options": [
+        "1 job; it returns null, because `sync` is busy",
+        "1 job; it returns `m1`, which it finds straight away",
+        "51 jobs; it returns `m1`, and the other 50 are put back",
+        "51 jobs; it returns `m1`, and the other 50 are dropped"
+      ],
+      "answer": 2,
+      "explanation": "The loop keeps popping while it has no pick and the top job is due. Each of the 50 `sync` jobs fails `busy.Add` and is set aside; the 51st pop is `m1`, whose type is free, so it becomes the pick. The 50 skipped jobs are then scheduled again, so nothing is lost, but every call repeats this work for as long as `sync` stays busy. That is the k in the O(k log n) cost."
+    }
+  ]
+}

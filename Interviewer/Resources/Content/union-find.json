@@ -1,0 +1,1051 @@
+{
+  "id": "union-find",
+  "title": "Union Find",
+  "tagline": "Tracks which items share a group under a stream of merges, answering 'same group?' in near-constant amortised time.",
+  "lesson": {
+    "idea": "Union-find (also called disjoint set union, DSU) tracks which items belong to the same group while groups keep merging. It has two operations. `Union(a, b)` merges the groups of `a` and `b`. `Find(x)` returns one fixed member that stands for x's whole group, so two items are in the same group exactly when `Find` gives the same answer for both.\n\nEverything lives in one `int[] parent`. Every item points at a parent, a **root** points at itself, and the root is the member that `Find` returns. `Union(a, b)` finds both roots and, if they differ, hangs one root under the other. There are no child lists and no edge lists, only upward pointers. The invariant to protect (the rule that must hold after every operation) is that only **roots** are ever linked, and that `size` and the group counter change only when a merge really happens.\n\nTwo cheap tricks keep the trees flat. **Path compression** makes every node visited by `Find` point straight at the root. **Union by size** (or rank) always hangs the smaller tree under the larger. Together they make every operation effectively constant time: O(alpha(n)) amortised (averaged over a run of calls), where alpha(n) is at most 4 for any input you will ever see.\n\nThe structure only ever merges. It cannot split a group or remove an edge, and it knows nothing about edge direction or path length, so it answers 'connected?' but never 'by which path?'.",
+    "deepDive": [
+      {
+        "title": "The problem: groups that keep merging",
+        "blocks": [
+          {
+            "text": "You have `n` items, and facts arrive one at a time: \"a and b are connected\". Two people become friends, a cable joins two computers, two accounts turn out to share an email. Between the facts you must answer questions: are x and y in the same group now? How many groups are there?\n\nTwo obvious designs each fail one half. Keep the raw links and search through them for every question (a depth-first search, DFS, which the {{dfs-graph}} lesson teaches): adding a link is instant, but each question walks the whole web of links. Or keep a group label on every item: a question is one comparison, but merging two groups means relabelling every member of one of them."
+          },
+          {
+            "figure": "               add a link   same group?\nsearch again   O(1)         O(V + E)\nrelabel        O(n)         O(1)\nunion-find     about O(1)   about O(1)"
+          },
+          {
+            "text": "**Union-find** does both in almost constant time. The name is its two operations: **Find** (which group is x in?) and **Union** (merge the groups of a and b). It is also called a disjoint set union, or DSU."
+          }
+        ]
+      },
+      {
+        "title": "One array of parent pointers",
+        "blocks": [
+          {
+            "text": "Each group elects one member as its **representative**. Then \"same group?\" becomes \"same representative?\".\n\nThe whole structure is one array, `parent`. `parent[x]` is some other member of x's group, one step closer to the representative. The representative points at itself and is called the **root**. Drawn out, each group is a tree whose arrows point **up**:"
+          },
+          {
+            "figure": "index:    0  1  2  3  4  5\nparent:   0  0  2  0  1  1\n\n      0          2\n     / \\\n    3   1\n       / \\\n      4   5"
+          },
+          {
+            "text": "There are two groups: {0, 1, 3, 4, 5} with root 0, and {2} alone. To find the group of 5, follow the pointers: 5 goes to 1, 1 goes to 0, and 0 points at itself, so the root is 0. Nothing stores children. Nobody ever asks \"who is in this group\", only \"which group is x in\", and upward pointers are enough for that."
+          }
+        ]
+      },
+      {
+        "title": "Find and Union, the plain version",
+        "blocks": [
+          {
+            "text": "At the start every item is alone, so every item is its own root: `parent[i] = i`."
+          },
+          {
+            "code": "int[] parent = new int[n];\nfor (int i = 0; i < n; i++) parent[i] = i;\n\nint Find(int x) {\n    while (parent[x] != x) x = parent[x];\n    return x;\n}\n\nvoid Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra != rb) parent[rb] = ra;\n}"
+          },
+          {
+            "text": "`Union` finds both roots and, if they differ, hangs one root under the other. Here is `parent` after every call, with n = 6:"
+          },
+          {
+            "figure": "               0 1 2 3 4 5\nstart          0 1 2 3 4 5\nUnion(0, 3)    0 1 2 0 4 5\nUnion(1, 4)    0 1 2 0 1 5\nUnion(4, 5)    0 1 2 0 1 1\nUnion(3, 5)    0 0 2 0 1 1"
+          },
+          {
+            "text": "In `Union(4, 5)`, item 4 is not a root. `Find(4)` is 1, so 5 is hung under 1. In `Union(3, 5)` the roots are 0 and 1, and the single write `parent[1] = 0` moves the whole group {1, 4, 5}: all of them reach 1, and 1 now reaches 0. The result is the picture above.\n\n**Link the roots, never the arguments.** Suppose `Union(3, 5)` had written `parent[5] = 3`. The array becomes 0 1 2 0 1 3. Now `Find(5)` is 0 but `Find(4)` is still 1: items 4 and 5 were in one group and have been torn apart, because only 5 moved."
+          }
+        ]
+      },
+      {
+        "title": "Why the plain version is too slow",
+        "blocks": [
+          {
+            "text": "`Find` costs one step per level it climbs, and nothing stops the trees from growing tall. Four unlucky unions on five items:"
+          },
+          {
+            "figure": "               0 1 2 3 4\nUnion(1, 0)    1 1 2 3 4\nUnion(2, 1)    1 2 2 3 4\nUnion(3, 2)    1 2 3 3 4\nUnion(4, 3)    1 2 3 4 4\n\n0 -> 1 -> 2 -> 3 -> 4     a chain"
+          },
+          {
+            "text": "`Find(0)` now takes 4 steps. With 100,000 items it takes 99,999, on every call, and you are back to O(n) per question. The cost of `Find` is the depth of the node, so the whole game is keeping the trees **shallow**. Two small fixes do that."
+          }
+        ]
+      },
+      {
+        "title": "Fix 1: union by size",
+        "blocks": [
+          {
+            "text": "Keep a second array where `size[r]` is the number of items in the tree of root `r` (all 1 at the start). When merging, hang the **smaller** tree under the root of the larger one."
+          },
+          {
+            "code": "bool Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra == rb) return false;\n    if (size[ra] < size[rb]) {\n        (ra, rb) = (rb, ra);\n    }\n    parent[rb] = ra;\n    size[ra] += size[rb];\n    return true;\n}"
+          },
+          {
+            "text": "The swap makes `ra` the bigger root. The same four unions as before:"
+          },
+          {
+            "figure": "               0 1 2 3 4\nUnion(1, 0)    1 1 2 3 4\nUnion(2, 1)    1 1 1 3 4\nUnion(3, 2)    1 1 1 1 4\nUnion(4, 3)    1 1 1 1 1\n\nbefore:  0 -> 1 -> 2 -> 3 -> 4\nafter:   0, 2, 3 and 4 all -> 1"
+          },
+          {
+            "text": "In `Union(2, 1)` root 2 has size 1 and root 1 has size 2, so 2 goes under 1, not the other way round. The chain never forms.\n\nWhy it works: an item gets one level deeper only when its tree is hung under another tree, and that other tree is at least as big. So each extra level means the item's group at least **doubled**. A group can double only log2(n) times before it contains everything. No item is ever deeper than log2(n): about 10 levels for a thousand items, 20 for a million.\n\n**Union by rank** is the same idea with a different measure: store an upper bound on each tree's height and hang the lower tree under the taller. Size is the handier one, because problems often ask how big a group is. Only a root's entry is meaningful: read `size[Find(x)]`."
+          }
+        ]
+      },
+      {
+        "title": "Fix 2: path compression",
+        "blocks": [
+          {
+            "text": "`Find` climbs a path to the root. Having learned the root, it can re-point every item on that path **straight at the root**, so nobody has to climb that path again."
+          },
+          {
+            "code": "int Find(int x) {\n    if (parent[x] != x) {\n        parent[x] = Find(parent[x]);\n    }\n    return parent[x];\n}"
+          },
+          {
+            "text": "The recursive call returns the root, and the assignment stores it as x's new parent. On the chain from before:"
+          },
+          {
+            "figure": "before:  0 -> 1 -> 2 -> 3 -> 4\nparent:  1 2 3 4 4\n\nFind(0) climbs 0, 1, 2, 3, 4 (root)\nthen, on the way back:\n  parent[3] = 4      1 2 3 4 4\n  parent[2] = 4      1 2 4 4 4\n  parent[1] = 4      1 4 4 4 4\n  parent[0] = 4      4 4 4 4 4\n\nafter:   0, 1, 2 and 3 all -> 4"
+          },
+          {
+            "text": "That one call was slow. Every later `Find` on any of those items is a single step. A slow call pays for itself by flattening the tree."
+          }
+        ]
+      },
+      {
+        "title": "Both fixes together, step by step",
+        "blocks": [
+          {
+            "text": "Put the size-based `Union` and the compressing `Find` in one class, add a counter `Count` that starts at n and drops by one on every successful union, and you have the lesson's template. The same calls as in the plain trace, plus two more:"
+          },
+          {
+            "figure": "               parent\n               0 1 2 3 4 5   Count\nstart          0 1 2 3 4 5   6\nUnion(0, 3)    0 1 2 0 4 5   5\nUnion(1, 4)    0 1 2 0 1 5   4\nUnion(4, 5)    0 1 2 0 1 1   3\nUnion(3, 5)    1 1 2 0 1 1   2\nUnion(0, 4)    no change     2\nFind(3)        1 1 2 1 1 1   2"
+          },
+          {
+            "text": "`Union(3, 5)` differs from the plain version. The roots are 0 (size 2) and 1 (size 3), so the smaller root 0 goes under 1. `Union(0, 4)` finds root 1 twice, returns `false` and leaves `Count` alone: the two were already connected.\n\nAfter `Union(3, 5)` item 3 still points at 0, which is no longer a root. That is fine. `Find(3)` climbs 3, 0, 1 and then re-points 3 at 1. It is also why you must never test `parent[a] == parent[b]`: before that `Find`, `parent[3]` is 0 and `parent[4]` is 1 although they are in the same group. Always compare `Find(a) == Find(b)`."
+          }
+        ]
+      },
+      {
+        "title": "What you build on it",
+        "blocks": [
+          {
+            "bullets": [
+              "How many groups: run all the unions, read `Count`.",
+              "Same group: `Find(a) == Find(b)`.",
+              "How big is x's group: `size[Find(x)]`.",
+              "Cheapest way to connect everything: sort the links by cost and keep a link only when `Union` returns `true`. This method is called Kruskal's algorithm."
+            ]
+          },
+          {
+            "text": "The `bool` from `Union` is the most used part. When links have no direction (an undirected graph), a link whose two ends **already** share a root adds nothing new: it closes a cycle, a loop of links. Feed the links in one at a time and watch for `false`:"
+          },
+          {
+            "figure": "link 0-1   roots 0, 1   joined\nlink 1-2   roots 0, 2   joined\nlink 3-4   roots 3, 4   joined\nlink 0-2   roots 0, 0   false: cycle"
+          },
+          {
+            "text": "Items must be indexes `0..n-1`. Anything else is mapped first: strings through a `Dictionary<string, int>`, a grid cell (r, c) as `r * cols + c`. If labels run from 1 to n, allocate n + 1 slots."
+          }
+        ]
+      },
+      {
+        "title": "What near-constant means",
+        "blocks": [
+          {
+            "figure": "                 per Find or Union\nneither fix      O(n)\none fix only     O(log n)\nboth fixes       O(alpha(n))\nmemory           O(n), two int arrays"
+          },
+          {
+            "text": "With both fixes, any run of m operations costs O(m * alpha(n)) in total. Alpha is the inverse Ackermann function. It grows so slowly that it is at most 4 for any n a computer could ever hold. In plain words: each operation costs a handful of steps however large the input is, so you may treat it as O(1). In an interview say \"effectively constant, inverse Ackermann\" and move on.\n\nThe bound is **amortised**: it is a promise about the total over many calls, not about each call. One `Find` can still climb a long path. But that climb flattens the path, so the same expensive walk cannot happen twice."
+          }
+        ]
+      },
+      {
+        "title": "When it fits, and when it does not",
+        "blocks": [
+          {
+            "bullets": [
+              "Links arrive over time and questions come in between: union-find. This is its home ground.",
+              "The links are all known up front and you look at them once: one DFS or BFS walk ({{dfs-graph}}, {{bfs-graph}}) is just as fast and needs no extra structure.",
+              "You need the actual path, or the fewest steps: BFS. Union-find knows **whether**, never **how**.",
+              "The links have a direction (prerequisites): {{topological-sort}} or DFS. Union-find ignores direction and would report cycles that do not exist.",
+              "Links are removed: it cannot split a group. If all the operations are known up front, process them backwards so each removal becomes a union."
+            ]
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Edges or 'these two are the same' facts arrive one at a time and you must answer connectivity or count groups as you go.",
+      "Detect the first edge that closes a cycle in an **undirected** graph (find the one extra edge that was added, or check that the edges form a single connected graph with no cycle).",
+      "Merge records that share any key: accounts sharing an email, synonyms, variables declared equal.",
+      "The cheapest set of edges that connects every node (a minimum spanning tree, built by Kruskal's algorithm): take edges in weight order and keep one only if it joins two different components.",
+      "Cells or nodes get switched on over time and you report the number of groups after each addition (the worked problem Number of islands II).",
+      "'Earliest moment everything is connected': sort events by time, union in order, stop when the counter reaches 1."
+    ],
+    "notWhen": [
+      "If the graph is static and you traverse it once, or you need the actual path, use DFS or BFS ({{dfs-graph}}, {{bfs-graph}}): same O(V + E), no extra structure, and it can return the route.",
+      "If edges are directed (prerequisites, `a < b` constraints), use {{topological-sort}} or the three-state DFS cycle check from {{dfs-graph}}: union-find ignores direction and reports cycles that are not there.",
+      "If you need the shortest path or a distance, use BFS when every edge counts as one step, or Dijkstra's algorithm when edges have different lengths (a search that always expands the closest node not yet finished). Both are taught in {{bfs-graph}}. Union-find only knows whether a connection exists.",
+      "If edges are deleted as you go, plain union-find cannot split a set; when all operations are known up front, replay them in reverse so deletions become unions."
+    ],
+    "template": "class DSU {\n    int[] parent, size;\n    public int Count;\n    public DSU(int n) {\n        parent = new int[n];\n        size = new int[n];\n        Count = n;\n        for (int i = 0; i < n; i++) {\n            parent[i] = i;\n            size[i] = 1;\n        }\n    }\n    public int Find(int x) {\n        if (parent[x] != x) {\n            parent[x] = Find(parent[x]);\n        }\n        return parent[x];\n    }\n    public bool Union(int a, int b) {\n        int ra = Find(a), rb = Find(b);\n        if (ra == rb) return false;\n        if (size[ra] < size[rb]) {\n            (ra, rb) = (rb, ra);\n        }\n        parent[rb] = ra;\n        size[ra] += size[rb];\n        Count--;\n        return true;\n    }\n}",
+    "templateNotes": [
+      "`parent[i] = i` means every element starts as its own root; `Count` starts at `n` and drops by one per successful merge.",
+      "`Find` is the only way to ask which set `x` is in. Never compare `parent[a]` with `parent[b]` directly: those entries may be stale.",
+      "The line `parent[x] = Find(parent[x])` is path compression: on the way back out of the recursion every visited node is re-pointed at the root.",
+      "`Union` links **roots** (`ra`, `rb`), never the raw arguments. The swap makes `ra` the larger tree so the smaller one is hung beneath it.",
+      "The `bool` result is what most problems key on: `false` means `a` and `b` were already connected, so this edge closes a cycle or is redundant.",
+      "For items that are not small integers (emails, strings, grid cells) map each one to an index first: a `Dictionary<string, int>`, or `r * cols + c` for a cell."
+    ],
+    "walkthrough": "Take `n = 5`: `parent = [0,1,2,3,4]`, every size 1, `Count = 5`.\n\n`Union(0, 1)`: roots 0 and 1, sizes tie so no swap, `parent[1] = 0`, `size[0] = 2`, `Count = 4`.\n\n`Union(2, 3)`: `parent[3] = 2`, `size[2] = 2`, `Count = 3`.\n\n`Union(1, 3)`: `Find(1)` is 0 and `Find(3)` is 2. Sizes tie (2 and 2), so 2 is hung under 0: `parent[2] = 0`, `size[0] = 4`, `Count = 2`. Now `parent = [0,0,0,2,4]`; node 3 still points at 2.\n\n`Find(3)`: 3 is not a root, so it recurses to 2, then to 0, and on the way back sets `parent[3] = 0`. Now `parent = [0,0,0,0,4]`.\n\n`Union(0, 3)`: both roots are 0, so it returns `false` and `Count` stays 2. The groups are {0,1,2,3} and {4}.",
+    "time": "O(alpha(n)) amortised per operation",
+    "space": "O(n)",
+    "complexityWhy": "With path compression **and** union by size, m operations on n elements cost O(m * alpha(n)), where alpha is the inverse Ackermann function (at most 4 for any realistic n), plus O(n) to initialise. With only one of the two optimisations the bound is O(log n) per operation; with neither, a chain can form and a single `Find` is O(n). Space is two `int` arrays of length n; the recursive `Find` also uses stack equal to the tree height, which union by size keeps at O(log n).",
+    "pitfalls": [
+      "Linking the arguments instead of their roots (`parent[b] = a`): the rest of b's old tree is left behind in the wrong set.",
+      "Comparing `parent[a] == parent[b]`, or counting distinct `parent[i]` values, instead of calling `Find`: a parent entry is only guaranteed to be the root right after compression.",
+      "Decrementing the component counter on every `Union` call rather than only when the roots differ.",
+      "Sizing the arrays `n` when nodes are labelled `1..n`: index `n` is out of range. Allocate `n + 1` or subtract 1 from every label.",
+      "Reading `size[x]` for a node that is not a root: only the entry at a root is meaningful, so use `size[Find(x)]`.",
+      "Using union-find to detect cycles in a **directed** graph: edges 0->1, 0->2, 1->2 contain no directed cycle, yet the third union returns false."
+    ],
+    "csharpTips": [
+      "`(ra, rb) = (rb, ra);` swaps two locals with a tuple assignment; no temporary is needed.",
+      "A recursive `Find` without union by size can recurse n deep on a chain and overflow the stack. The iterative path-halving form `while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }` never recurses. Each step re-points `x` at its grandparent and then moves there, so a walk halves the path it climbs.",
+      "`new int[n]` is zero-filled, so the `parent[i] = i` loop is mandatory. Use `Array.Fill(parent, -1)` when you want a 'not present yet' marker for cells that are added later.",
+      "Map strings to ids with `if (!id.TryGetValue(s, out int k)) { k = id.Count; id[s] = k; }`, which costs one hash lookup when the string is already known."
+    ]
+  },
+  "problems": [
+    {
+      "id": "union-find-p1",
+      "title": "Number of provinces",
+      "difficulty": "Easy",
+      "prompt": "`isConnected` is an n x n matrix where `isConnected[i][j] == 1` means cities `i` and `j` are directly linked (the matrix is symmetric and its diagonal is all 1). A province is a maximal group of cities connected directly or indirectly. Return the number of provinces.\n\nExample: `[[1,1,0],[1,1,0],[0,0,1]]` gives 2: cities 0 and 1 form one province and city 2 is alone.",
+      "insight": "**Key insight:** Every `1` in `isConnected` is a statement that two cities belong to the same group, so union them and let the counter do the counting: `dsu.Count` starts at n, one group per city, and drops by one only when a `Union` actually joins two different groups. The matrix is symmetric, so scanning `j > i` sees each link once.\n\nEvery 1 in the matrix is a 'same group' fact, so union the two cities and let the counter do the work: it starts at n and drops once per union that actually joins two groups. Only the upper triangle (`j > i`) needs scanning because the matrix is symmetric. The code uses the `DSU` class from the lesson template.\n\nThe graph here is fixed, so a DFS from every unvisited city (the components pattern in {{dfs-graph}}) counts provinces just as well, and it is worth saying so. Union-find earns its place when links keep arriving.",
+      "code": "public int FindCircleNum(int[][] isConnected) {\n    int n = isConnected.Length;\n    var dsu = new DSU(n);\n    for (int i = 0; i < n; i++) {\n        for (int j = i + 1; j < n; j++) {\n            if (isConnected[i][j] == 1) {\n                dsu.Union(i, j);\n            }\n        }\n    }\n    return dsu.Count;\n}",
+      "time": "O(n^2 * alpha(n))",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of cities. Reading the upper triangle is n(n-1)/2 cells and each may trigger one near-constant `Union`, so the matrix scan dominates. The DSU stores two arrays of length n; the input matrix is not counted as extra space."
+    },
+    {
+      "id": "union-find-p2",
+      "title": "Redundant connection",
+      "difficulty": "Medium",
+      "prompt": "A tree (a connected undirected graph with no cycle) on nodes `1..n` had one extra edge added, giving n undirected edges in `edges`. Return an edge that can be removed so that the rest is a tree again; if several qualify, return the one that appears last in the input.\n\nExample: `[[1,2],[1,3],[2,3]]` gives `[2,3]`.",
+      "insight": "**Key insight:** Add the edges in input order, unioning each pair. As long as no cycle exists every `Union` succeeds, so the first edge whose endpoints **already share a root** is the one that closes the single cycle, and because it is the last of that cycle's edges in input order it is exactly the edge the problem asks for.\n\nProcess the edges in input order and union their endpoints. While the edges so far contain no cycle every union succeeds. The first edge whose endpoints **already share a root** closes the only cycle, and because it is that cycle's last edge in input order it is exactly the one asked for. Labels run 1..n, so the `DSU` (lesson template) is built with n + 1 slots and index 0 stays unused.",
+      "code": "public int[] FindRedundant(int[][] edges) {\n    var dsu = new DSU(edges.Length + 1);\n    foreach (var e in edges) {\n        if (!dsu.Union(e[0], e[1])) return e;\n    }\n    return new int[0];\n}",
+      "time": "O(n * alpha(n))",
+      "space": "O(n)",
+      "complexityWhy": "n is both the node count and the edge count. Each edge costs one `Union`, which is two `Find` calls at amortised O(alpha(n)). The DSU arrays hold n + 1 entries. Removing each edge in turn and re-checking with a DFS walk ({{dfs-graph}}) would cost O(n^2)."
+    },
+    {
+      "id": "union-find-p3",
+      "title": "Minimum cost to connect all cities",
+      "difficulty": "Medium",
+      "prompt": "There are `n` cities `0..n-1`, and `edges[i] = [a, b, cost]` is a road you may build between `a` and `b`. Return the minimum total cost that connects every city, or -1 if it cannot be done.\n\nExample: `n = 4`, `edges = [[0,1,1],[1,2,2],[0,2,3],[2,3,4]]` gives 7: roads of cost 1, 2 and 4 are built, and the cost-3 road is skipped because it would close a cycle.",
+      "insight": "**Key insight:** Sort the roads by cost and take each one only if `Union` reports it joins two separate groups; a road whose endpoints are already connected adds cost but no connectivity, and the roads that already link them each cost no more. This greedy builds the cheapest spanning tree. Stop when `dsu.Count` hits 1, and answer -1 if it never does.\n\nThis is Kruskal's algorithm, which builds a minimum spanning tree: the cheapest set of edges that connects every node. Sort the roads by cost and take each one only if `Union` reports that it joins two different components; a road inside one component is never needed because its endpoints are already joined by roads that each cost no more. Stop early once `Count` is 1. If the counter never reaches 1 the cities cannot all be connected. The comparison uses `CompareTo` rather than `a[2] - b[2]`, which can overflow for large costs. Uses the `DSU` class from the lesson template.",
+      "code": "public int MinCost(int n, int[][] edges) {\n    Array.Sort(edges,\n        (a, b) => a[2].CompareTo(b[2]));\n    var dsu = new DSU(n);\n    int total = 0;\n    foreach (var e in edges) {\n        if (dsu.Union(e[0], e[1])) {\n            total += e[2];\n            if (dsu.Count == 1) break;\n        }\n    }\n    return dsu.Count == 1 ? total : -1;\n}",
+      "time": "O(E log E)",
+      "space": "O(n)",
+      "complexityWhy": "E is the number of roads and n the number of cities. Sorting costs O(E log E) and dominates: the union pass is only O(E * alpha(n)). The DSU arrays use O(n), and `Array.Sort` works in place, adding only O(log E) stack."
+    },
+    {
+      "id": "union-find-p4",
+      "title": "Number of islands II",
+      "difficulty": "Hard",
+      "prompt": "A `rows` x `cols` grid starts as all water. `adds[i] = [r, c]` turns that cell into land (the same cell may be listed twice). After each addition report the number of islands, where land cells touching horizontally or vertically form one island.\n\nExample: a 3 x 3 grid with `adds = [[0,0],[0,1],[1,2],[2,1],[1,1]]` gives `[1,1,2,3,1]`: the last cell joins three islands into one.",
+      "insight": "**Key insight:** Land is only ever added, never removed, so the island count can be maintained incrementally instead of recounted. A new land cell is first its own island (`count++`), and each neighbouring land cell with a **different root** merges into it (`count--`); a neighbour already in the same root changes nothing. `parent[id] == -1` marks water, so no separate grid is needed.\n\nThe graph only ever gains nodes and edges, which is exactly what union-find handles and what a fresh flood fill per query (recounting the islands with a BFS or DFS over the whole grid, as in {{bfs-matrix}}) would redo from scratch. Give cell (r, c) the id `r * cols + c` and let `parent[id] == -1` mean water. A new land cell starts as its own island (`count++`), then every union with a land neighbour that has a different root removes one island (`count--`).\n\nReading the code: `d` packs the four directions into one array, and the pairs `(d[k], d[k + 1])` are (0,1), (1,0), (0,-1), (-1,0). `fresh` is false for a repeated cell, so the neighbour loop is skipped and nothing changes. `Find(id)` is called again for every neighbour because the previous union may have changed the cell's root.\n\n`Find` is the iterative path-halving form: each step re-points `x` at its grandparent and moves there.",
+      "code": "public List<int> NumIslands2(\n        int rows, int cols, int[][] adds) {\n    int[] parent = new int[rows * cols];\n    Array.Fill(parent, -1);\n    int[] d = { 0, 1, 0, -1, 0 };\n    var res = new List<int>();\n    int count = 0;\n    int Find(int x) {\n        while (parent[x] != x) {\n            parent[x] = parent[parent[x]];\n            x = parent[x];\n        }\n        return x;\n    }\n    foreach (var p in adds) {\n        int id = p[0] * cols + p[1];\n        bool fresh = parent[id] == -1;\n        if (fresh) { parent[id] = id; count++; }\n        for (int k = 0; fresh && k < 4; k++) {\n            int r = p[0] + d[k];\n            int c = p[1] + d[k + 1];\n            if (r < 0 || r >= rows) continue;\n            if (c < 0 || c >= cols) continue;\n            int nb = r * cols + c;\n            if (parent[nb] == -1) continue;\n            int ra = Find(id), rb = Find(nb);\n            if (ra == rb) continue;\n            parent[ra] = rb;\n            count--;\n        }\n        res.Add(count);\n    }\n    return res;\n}",
+      "time": "O(rows * cols + k log(rows * cols))",
+      "space": "O(rows * cols)",
+      "complexityWhy": "k is the number of additions. Allocating and filling `parent` is O(rows * cols), which can dominate when k is small. Each addition does at most 4 unions; with path halving but no union by size each `Find` is O(log(rows * cols)) amortised, and adding a size array would bring that down to alpha. For a huge, sparse grid a `Dictionary<int, int>` as the parent map avoids the O(rows * cols) setup."
+    }
+  ],
+  "questions": [
+    {
+      "id": "union-find-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A social app receives friendship pairs `(a, b)` one at a time for `n` users; `n` and the number of pairs are both up to 10^5. After **each** pair it must report how many separate friend groups exist. Which approach fits?",
+      "options": [
+        "Rebuild an adjacency list and run BFS from every unvisited user after each pair",
+        "Union-find with a group counter that drops on each successful union",
+        "Topological sort of the users, re-run whenever a new pair arrives",
+        "Dijkstra from user 0, counting the users whose distance stays infinite"
+      ],
+      "answer": 1,
+      "explanation": "Connectivity under a stream of merges, with a query after every one, is the textbook union-find case: each pair costs near-constant amortised time and the counter is always current. Re-running BFS ({{bfs-graph}}) gives right answers but costs O(n + m) per pair, which is quadratic at this scale. {{topological-sort}} is for directed dependencies, and {{bfs-graph|Dijkstra's algorithm}} computes shortest distances from one source when links have different lengths, which says nothing about groups that do not contain user 0.",
+      "after": 10
+    },
+    {
+      "id": "union-find-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given an unweighted, undirected graph that does not change, return the **fewest number of edges** on a route from `s` to `t` (or -1 if there is none). Which approach fits?",
+      "options": [
+        "Union-find: union every edge, then compare `Find(s)` with `Find(t)`",
+        "DFS from `s`, returning the depth at which `t` is first reached",
+        "BFS from `s`, returning the level at which `t` is first reached",
+        "Kruskal's algorithm, then count the tree edges between `s` and `t`"
+      ],
+      "answer": 2,
+      "explanation": "BFS ({{bfs-graph}}) explores nodes in order of distance, so the level at which `t` first appears is the minimum edge count. Union-find can only say **whether** `s` and `t` are connected; it stores no paths and no distances. DFS reaches `t` by some path, not necessarily the shortest one, and the spanning tree built by Kruskal's algorithm (the cheapest set of edges that connects everything) does not preserve shortest routes either.",
+      "after": 10,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "union-find-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You are given constraints of the form `x < y` between named variables and must decide whether integer values can be assigned so that all of them hold. Which approach fits?",
+      "options": [
+        "Add a directed edge x -> y per constraint and test for a directed cycle (topological sort)",
+        "Union-find: union x and y per constraint and fail when they already share a root",
+        "Union-find: union x and y per constraint and succeed if one component remains",
+        "BFS two-colouring of the undirected constraint graph, failing on an odd cycle"
+      ],
+      "answer": 0,
+      "explanation": "`<` is a **directed** relation: the constraints can be satisfied exactly when the directed graph has no cycle, which Kahn's algorithm ({{topological-sort}}) or a three-state DFS ({{dfs-graph}}) detects. Union-find treats every constraint as symmetric, so `a < b`, `a < c`, `b < c` would be flagged as a cycle even though 1, 2, 3 satisfies it. It is the right tool for the look-alike with `==` and `!=`, where equality really is symmetric and transitive. Two-colouring (painting the nodes with two colours so that every edge joins different colours) fails on the same example, because that triangle is a cycle of odd length.",
+      "after": 11,
+      "uses": "topological-sort"
+    },
+    {
+      "id": "union-find-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Each record is a name followed by a list of emails. Two records belong to the same person if they share **any** email, directly or through a chain of other records. You must output one merged record per person. Which approach fits?",
+      "options": [
+        "Sort the records by name and merge neighbours whose names are equal",
+        "Group the records in a dictionary keyed by each record's first email",
+        "Trie of all the emails, merging records whose emails share a prefix",
+        "Union-find over record indices, with a dictionary from email to first record"
+      ],
+      "answer": 3,
+      "explanation": "Sharing an email is a 'same set' fact and the chains make it transitive, which is exactly what union-find maintains: when an email was already seen in record k, union the current record with k. Equal names do not imply the same person, so sorting by name merges strangers. Keying on the first email misses records linked through any other address, and email prefixes have nothing to do with identity.",
+      "after": 10
+    },
+    {
+      "id": "union-find-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A network has `n` machines and `m` cables. All `q` operations are given up front, each either 'cut cable i' or 'are x and y connected right now?'. With n, m and q up to 10^5, which approach answers every query in near-linear total time?",
+      "options": [
+        "Union-find in forward order, handling a cut by resetting `parent[x] = x` for the cable's endpoint",
+        "Process the operations in reverse: start from the final network and turn each cut into a union",
+        "Union-find in forward order, rebuilding the whole structure from scratch after every cut",
+        "Run a fresh BFS from `x` over the cables that are currently intact for every query"
+      ],
+      "answer": 1,
+      "explanation": "Union-find can merge but cannot split, so a cut cannot be applied directly. Because every operation is known in advance, replay them backwards: build the DSU from the cables that are never cut, and each cut met in reverse becomes an ordinary `Union`; the answers are collected and reversed at the end. Resetting `parent[x] = x` does not work because other nodes hang under `x` and compression has erased which edge linked what. A BFS ({{bfs-graph}}) per query or a rebuild per cut is correct but costs O(q * (n + m)).",
+      "after": 10
+    },
+    {
+      "id": "union-find-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You may lay fibre between certain pairs of buildings, each pair at a given cost. Choose links of **minimum total cost** so that every building can reach every other. Which approach fits?",
+      "options": [
+        "Dijkstra from building 0, keeping the edges of its shortest-path tree",
+        "BFS from building 0, keeping the first link that reaches each building",
+        "Sort links by cost; keep each one whose endpoints have different union-find roots",
+        "Sort links by cost and keep the cheapest n - 1 of them"
+      ],
+      "answer": 2,
+      "explanation": "This is a minimum spanning tree (the cheapest set of links that connects everything), and Kruskal's algorithm builds it greedily: cheapest link first, skipped if union-find says its endpoints are already connected. {{bfs-graph|Dijkstra's shortest-path algorithm}} minimises each building's distance from the source, which is a different objective and can produce a costlier tree. BFS ignores costs entirely. Simply taking the n - 1 cheapest links can include a cycle and leave some building disconnected.",
+      "after": 11
+    },
+    {
+      "id": "union-find-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A DSU on `n` elements uses **both** path compression and union by size. What is the total cost of `m` Find/Union calls, after the O(n) setup?",
+      "options": [
+        "O(m * alpha(n)): near-constant amortised per call",
+        "O(m log n): a logarithm on every call",
+        "O(m * n): a full chain walk on every call",
+        "O(m log m): the calls have to be sorted first"
+      ],
+      "answer": 0,
+      "explanation": "With both optimisations the amortised cost per operation is the inverse Ackermann function alpha(n), which is at most 4 for any n that fits in memory. O(log n) per call is the bound when only **one** of the two optimisations is used. O(n) per call needs neither: unions can then build a chain. The structure itself never sorts anything.",
+      "after": 9
+    },
+    {
+      "id": "union-find-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A DSU uses union by size, but its `Find` just walks parent pointers with **no** path compression. What is the worst-case cost of one `Find` on `n` elements?",
+      "options": [
+        "O(n)",
+        "O(alpha(n))",
+        "O(1)",
+        "O(log n)"
+      ],
+      "answer": 3,
+      "explanation": "A node gets one step deeper only when its tree is the smaller side of a merge, and the merged tree is then at least twice the size of the tree it was in. A set cannot double more than log2(n) times, so no node is deeper than log2(n). O(n) is what happens with **no** balancing at all, and alpha(n) needs compression in addition to size balancing.",
+      "after": 9
+    },
+    {
+      "id": "union-find-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Kruskal's algorithm runs on a connected graph with `V` vertices and `E` edges given in arbitrary order, using a DSU with both optimisations. What dominates the running time?",
+      "options": [
+        "The union-find calls: O(E * V)",
+        "Sorting the edges: O(E log E)",
+        "The union-find calls: O(E * alpha(V))",
+        "Initialising the DSU: O(V^2)"
+      ],
+      "answer": 1,
+      "explanation": "The edge pass makes at most E unions at amortised alpha(V) each, which is essentially linear. The sort before it costs O(E log E) and is the bottleneck; if the edges arrive already sorted, or the weights are small integers that can be sorted by counting into buckets (see {{sorting-algorithms}}), the whole algorithm drops to near-linear. DSU setup is O(V), not O(V^2), and a union never costs O(V) when both optimisations are present.",
+      "after": 16
+    },
+    {
+      "id": "union-find-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Accounts Merge: `n` accounts hold `E` emails in total, each up to `L` characters. You union accounts through a `Dictionary<string, int>`, group the emails by root, and **sort** each group. What is the worst-case total time?",
+      "options": [
+        "O(E * alpha(n))",
+        "O(E * L)",
+        "O(E * L * log E)",
+        "O(n * E * L)"
+      ],
+      "answer": 2,
+      "explanation": "Hashing or comparing an email costs O(L), not O(1), so the dictionary pass is O(E * L) and the unions add only O(E * alpha(n)). The final sort dominates: in the worst case all emails land in one group, giving O(E log E) comparisons at up to O(L) each. O(E * alpha(n)) forgets both the string cost and the sort, and O(E * L) forgets the sort. Nothing in the algorithm compares every account with every email.",
+      "after": 17
+    },
+    {
+      "id": "union-find-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Number of Provinces: `isConnected[i][j]` is 1 when cities `i` and `j` are directly connected, and you must count the groups of cities that are connected directly or through other cities. The input is this `n` x `n` adjacency matrix, and you union `i` and `j` for every 1 above the diagonal. What are the time and the **extra** space?",
+      "options": [
+        "O(n^2 * alpha(n)) time, O(n) space",
+        "O(n * alpha(n)) time, O(n) space",
+        "O(n^2 * alpha(n)) time, O(n^2) space",
+        "O(n^3) time, O(n) space"
+      ],
+      "answer": 0,
+      "explanation": "Every cell above the diagonal must be read, so there are about n^2 / 2 checks, each followed by at most one near-constant union: O(n^2 * alpha(n)). The DSU holds two arrays of length n, so the extra space is O(n); the matrix is input, not extra. O(n * alpha(n)) would be right for an edge list with O(n) edges, not for a dense matrix. O(n^3) is the cost of working out reachability for every pair of cities with three nested loops, which is unnecessary here.",
+      "after": 14
+    },
+    {
+      "id": "union-find-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A DSU has a recursive, compressing `Find`, but `Union(a, b)` is just `parent[Find(a)] = Find(b)` with no size or rank. The calls are `Union(0, 1)`, `Union(1, 2)`, ..., `Union(n - 2, n - 1)`. How deep does the **next** call, `Find(0)`, recurse?",
+      "options": [
+        "About log n frames: compression has halved the paths",
+        "About alpha(n) frames: compression alone is enough",
+        "One frame: node 0 already points at the root",
+        "About n frames: the unions have built a chain"
+      ],
+      "answer": 3,
+      "explanation": "Every one of those unions is called on elements that are roots at that moment, so its `Find` calls return immediately and compress nothing; the result is the chain 0 -> 1 -> ... -> n - 1. `Find(0)` then recurses through all n nodes before it compresses them, which for n around 10^5 or more can overflow the stack in C#. Compression alone gives O(log n) **amortised**, which still allows a single expensive call. Union by size stops the chain from forming, and an iterative `Find` removes the recursion risk.",
+      "after": 13
+    },
+    {
+      "id": "union-find-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the constructor. `Find` treats `parent[x] == x` as 'x is a root', `size[r]` is the number of elements in the tree rooted at `r`, and `Count` is the number of sets.",
+      "code": "public DSU(int n) {\n    parent = new int[n];\n    size = new int[n];\n    Count = [[1]];\n    for (int i = 0; i < n; i++) {\n        parent[i] = [[2]];\n        size[i] = [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "n",
+            "0",
+            "n - 1"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "0",
+            "i",
+            "-1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i",
+            "0",
+            "1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Before any union every element is alone: it is its own root (`parent[i] = i`), its tree has one element (`size[i] = 1`), and there are `n` sets. Leaving `parent` at the default 0 would silently put everything in element 0's set, and -1 does not satisfy the `parent[x] == x` root test that `Find` uses. A size of 0 would break 'smaller under larger' and any answer that reads group sizes.",
+      "after": 7
+    },
+    {
+      "id": "union-find-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete `Union` so that the smaller tree is hung under the larger, `size` stays correct at the surviving root, and the result says whether a merge happened.",
+      "code": "bool Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra == rb) return [[1]];\n    if (size[ra] < size[rb]) {\n        (ra, rb) = (rb, ra);\n    }\n    [[2]];\n    size[ra] += [[3]];\n    Count--;\n    return true;\n}",
+      "blanks": [
+        {
+          "options": [
+            "false",
+            "true",
+            "a == b"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "parent[ra] = rb",
+            "parent[rb] = ra",
+            "parent[b] = ra"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "size[rb]",
+            "size[b]",
+            "1"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "After the swap `ra` is the root of the larger tree, so the smaller root is re-pointed with `parent[rb] = ra` and `ra` absorbs `size[rb]`. `parent[b] = ra` moves only the node `b`, leaving the rest of its old tree behind. `parent[ra] = rb` hangs the larger tree under the smaller and leaves the new root's size stale. `size[b]` is only meaningful when `b` happens to be a root. Returning `false` when the roots match is what lets callers detect a redundant edge.",
+      "after": 7
+    },
+    {
+      "id": "union-find-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete this iterative `Find`: the first loop locates the root, the second re-points every node on the path directly at it.",
+      "code": "int Find(int x) {\n    int root = x;\n    while ([[1]]) {\n        root = parent[root];\n    }\n    while (x != root) {\n        int next = parent[x];\n        [[2]];\n        x = next;\n    }\n    return root;\n}",
+      "blanks": [
+        {
+          "options": [
+            "root != x",
+            "parent[root] != root",
+            "parent[root] != x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "parent[x] = root",
+            "parent[root] = x",
+            "parent[next] = x"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A root is the node that is its own parent, so the climb continues while `parent[root] != root`. `root != x` is false immediately (the two start equal), so no climbing would happen, and `parent[root] != x` stays true all the way up and spins forever at the real root. In the second pass `next` saves the old parent before `parent[x] = root` overwrites it. `parent[root] = x` and `parent[next] = x` both point a node at its own descendant, creating a cycle that hangs later calls.",
+      "after": 6
+    },
+    {
+      "id": "union-find-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the check that an undirected graph on nodes `0..n-1` is a tree (connected, no cycle). `DSU.Union` returns `false` when its arguments are already connected.",
+      "code": "bool ValidTree(int n, int[][] edges) {\n    if (edges.Length != [[1]]) return false;\n    var dsu = new DSU(n);\n    foreach (var e in edges) {\n        if ([[2]]) return false;\n    }\n    return true;\n}",
+      "blanks": [
+        {
+          "options": [
+            "n",
+            "n - 1",
+            "n + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dsu.Union(e[0], e[1])",
+            "!dsu.Union(e[0], e[1])",
+            "e[0] == e[1]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A tree on n nodes has exactly n - 1 edges, and n - 1 edges with **no cycle** must connect everything, so one count check plus cycle detection is enough. A failed `Union` means the edge's endpoints were already connected, so the edge closes a cycle: that is when to return false. Returning false when `Union` succeeds rejects the very first edge, and testing `e[0] == e[1]` only catches self-loops. With `n` edges on `n` nodes there is always a cycle, so that count would reject every real tree.",
+      "after": 15
+    },
+    {
+      "id": "union-find-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Number of Islands II: `Add` turns cell (r, c) into land and returns the island count. `parent[id] == -1` means water, `dirs` holds the four (dr, dc) offsets, and `Union` returns `true` only when it merges two different sets. Complete it.",
+      "code": "int Add(int r, int c) {\n    int id = r * cols + c;\n    if (parent[id] != -1) return count;\n    parent[id] = id;\n    count++;\n    foreach (var (dr, dc) in dirs) {\n        int nr = r + dr, nc = c + dc;\n        if (nr < 0 || nr >= rows) continue;\n        if (nc < 0 || nc >= cols) continue;\n        int nb = [[1]];\n        if ([[2]]) continue;\n        if (Union(id, nb)) [[3]];\n    }\n    return count;\n}",
+      "blanks": [
+        {
+          "options": [
+            "nr * rows + nc",
+            "nr * cols + nc",
+            "nr + nc * cols"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "parent[nb] != -1",
+            "parent[nb] == nb",
+            "parent[nb] == -1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "count++",
+            "count--",
+            "count = 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The neighbour's id must use the same mapping as `id`: row times **cols** plus column. The other formulas address a different cell, or run off the array when the grid is not square. Water neighbours (`parent[nb] == -1`) are skipped because they belong to no set yet. The new cell was counted as one new island, so each union that really merges two sets removes one: `count--`. A cell touching the same island on two sides triggers only one successful union, which is why the decrement is tied to the result of `Union`.",
+      "after": 17
+    },
+    {
+      "id": "union-find-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`logs[i] = [time, a, b]` records a friendship, and the logs are **not** sorted. `dsu` already holds the `n` people. Arrange the code that returns the earliest time at which everyone is connected, or -1.",
+      "lines": [
+        "Array.Sort(logs, (x, y) => x[0].CompareTo(y[0]));",
+        "foreach (var log in logs) {",
+        "    dsu.Union(log[1], log[2]);",
+        "    if (dsu.Count == 1) return log[0];",
+        "}",
+        "return -1;"
+      ],
+      "explanation": "The logs must be in time order before any union; otherwise the union that completes the group may carry a late timestamp when an earlier log would have done the job. Inside the loop the union comes first and the check second: testing `Count` before the union would report the timestamp of the log **after** the one that connected everyone, or miss it entirely when it is the last log. `return -1` is reached only if the counter never hits 1.",
+      "after": 8
+    },
+    {
+      "id": "union-find-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Kruskal's algorithm on `n` nodes: `edges[i] = [a, b, w]` is already sorted by `w` ascending, and `total` and `used` start at 0. Arrange the rest so that it returns the weight of the minimum spanning tree, or -1 if the graph is disconnected.",
+      "lines": [
+        "foreach (var e in edges) {",
+        "    if (!dsu.Union(e[0], e[1])) continue;",
+        "    total += e[2];",
+        "    if (++used == n - 1) break;",
+        "}",
+        "return used == n - 1 ? total : -1;"
+      ],
+      "explanation": "An edge is first tested with `Union`; if its endpoints already share a root it would close a cycle and is skipped before anything is counted. Only then is its weight added, and only after adding is the edge counter checked: breaking before `total += e[2]` would drop the final edge's weight. A spanning tree (edges that connect all n nodes without a cycle) has exactly n - 1 edges, so `used` falling short of that after the loop means the graph was not connected.",
+      "after": 16
+    },
+    {
+      "id": "union-find-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Accounts Merge, final phase: `owner` maps each email to an account index and all unions are done. Arrange the loop that fills `groups` (a `Dictionary<int, List<string>>`) with the emails belonging to each root account.",
+      "lines": [
+        "foreach (var kv in owner) {",
+        "    int root = dsu.Find(kv.Value);",
+        "    if (!groups.ContainsKey(root)) {",
+        "        groups[root] = new List<string>();",
+        "    }",
+        "    groups[root].Add(kv.Key);",
+        "}"
+      ],
+      "explanation": "Each email is filed under the **root** of the account that first held it, so `Find` runs before the dictionary is touched; grouping by `kv.Value` directly would split one person across several lists. The list has to exist before `Add`, so the `ContainsKey` block comes first, and `Add` sits after that block's closing brace so that it runs for every email rather than only the first one of each group. Reading `groups[root]` for a missing key would throw `KeyNotFoundException`.",
+      "after": 11
+    },
+    {
+      "id": "union-find-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should merge the sets containing `a` and `b` (smaller tree under larger) and return whether a merge happened. Tap the buggy line.",
+      "code": "bool Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra == rb) return false;\n    if (size[ra] < size[rb]) {\n        (ra, rb) = (rb, ra);\n    }\n    parent[b] = ra;\n    size[ra] += size[rb];\n    Count--;\n    return true;\n}",
+      "bugLine": 7,
+      "fix": "    parent[rb] = ra;",
+      "explanation": "Only roots may be linked. `parent[b] = ra` re-points the single node `b`: every other node in `b`'s old tree, including its old root, stays in the old set, so later `Find` calls disagree about who is connected. After the swap `b` may not even belong to the smaller tree. The fix is `parent[rb] = ra`, which moves the whole tree at once. The size update and the counter on the following lines are correct.",
+      "after": 7
+    },
+    {
+      "id": "union-find-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "Redundant Connection: nodes are labelled `1..n` and `edges` has exactly `n` entries. This should return the first edge whose endpoints are already connected. `new DSU(k)` allocates indices `0..k-1`, and the design uses node labels directly as indices (index 0 stays unused). Tap the buggy line.",
+      "code": "int[] FindRedundant(int[][] edges) {\n    int n = edges.Length;\n    var dsu = new DSU(n);\n    foreach (var e in edges) {\n        if (!dsu.Union(e[0], e[1])) {\n            return e;\n        }\n    }\n    return new int[0];\n}",
+      "bugLine": 3,
+      "fix": "    var dsu = new DSU(n + 1);",
+      "explanation": "Labels run from 1 to n, but `new DSU(n)` only has indices 0..n-1, so the first edge touching node n throws `IndexOutOfRangeException`. Allocating `n + 1` slots (index 0 simply stays unused) fixes it. The loop is right: `Union` returning false means 'already connected', which is exactly the edge that closes the cycle, and the fallback return is never reached for valid input.",
+      "after": 15
+    },
+    {
+      "id": "union-find-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the number of connected components of an undirected graph on nodes `0..n-1`. `DSU` is the standard class (compressing `Find`, union by size) with its `parent` array made public. Tap the buggy line.",
+      "code": "int CountGroups(int n, int[][] edges) {\n    var dsu = new DSU(n);\n    foreach (var e in edges) {\n        dsu.Union(e[0], e[1]);\n    }\n    var roots = new HashSet<int>();\n    for (int i = 0; i < n; i++) {\n        roots.Add(dsu.parent[i]);\n    }\n    return roots.Count;\n}",
+      "bugLine": 8,
+      "fix": "        roots.Add(dsu.Find(i));",
+      "explanation": "`parent[i]` is only guaranteed to be the root right after `Find(i)` has compressed it. After the unions (0,1), (2,3), (1,3) on four nodes the array is `[0,0,0,2]`: node 3 still points at 2, so the set of raw parents is {0, 2} and the method returns 2 instead of 1. Calling `dsu.Find(i)` gives the true root of every node. Counting the nodes with `Find(i) == i`, or reading a counter kept inside `Union`, would also be correct.",
+      "after": 12
+    },
+    {
+      "id": "union-find-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Select the correct `Find` with path compression: it must terminate and return the root of `x`'s set.",
+      "optionsAreCode": true,
+      "options": [
+        "int Find(int x) {\n    if (parent[x] == x) return x;\n    parent[x] = Find(x);\n    return parent[x];\n}",
+        "int Find(int x) {\n    if (parent[x] == x) return x;\n    Find(parent[x]);\n    return parent[x];\n}",
+        "int Find(int x) {\n    if (parent[x] == x) return x;\n    parent[x] = Find(parent[x]);\n    return parent[x];\n}",
+        "int Find(int x) {\n    while (parent[x] != x) {\n        parent[x] = parent[parent[x]];\n    }\n    return x;\n}"
+      ],
+      "answer": 2,
+      "explanation": "The correct version recurses on the **parent**, stores the returned root in `parent[x]`, and returns it. `Find(x)` calls itself with the same argument and never terminates. Calling `Find(parent[x])` without using its result returns the direct parent, which is wrong for any node two or more levels below the root. The `while` version never advances `x`: once `parent[x]` has reached the root it still differs from `x`, so the loop spins forever for any node that is not a root.",
+      "after": 6
+    },
+    {
+      "id": "union-find-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Each string in `eqs` is `\"a==b\"` or `\"a!=b\"` over one-letter variable names. `Find` and `Union` work on a 128-entry `parent` array, so a `char` can be passed directly. Select the code that returns `true` exactly when all the equations can hold together.",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (var s in eqs) {\n    if (s[1] == '=') Union(s[0], s[3]);\n    else if (Find(s[0]) == Find(s[3]))\n        return false;\n}\nreturn true;",
+        "foreach (var s in eqs)\n    if (s[1] == '=') Union(s[0], s[3]);\nforeach (var s in eqs)\n    if (s[1] == '!' && Find(s[0]) == Find(s[3]))\n        return false;\nreturn true;",
+        "foreach (var s in eqs)\n    if (s[1] == '!') Union(s[0], s[3]);\nforeach (var s in eqs)\n    if (s[1] == '=' && Find(s[0]) != Find(s[3]))\n        return false;\nreturn true;",
+        "foreach (var s in eqs)\n    if (s[1] == '=') Union(s[0], s[3]);\nforeach (var s in eqs)\n    if (s[1] == '!' && s[0] == s[3])\n        return false;\nreturn true;"
+      ],
+      "answer": 1,
+      "explanation": "Equality is symmetric and transitive, so all `==` facts must be merged **first**; only then is each `!=` checked against the finished groups. The single-pass version depends on input order: for `[\"a!=b\", \"a==b\"]` it sees different roots at the first string and wrongly returns true. Comparing the two characters only catches `a!=a` and misses `a==b` with `a!=b`. Unioning on `!=` gets the relation backwards: 'different' is not transitive, so it cannot be modelled as a set.",
+      "after": 11
+    },
+    {
+      "id": "union-find-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "After all unions on `n` nodes, count the unordered pairs of nodes that lie in **different** components. `dsu.Size(x)` returns `size[Find(x)]`. Select the correct code.",
+      "optionsAreCode": true,
+      "options": [
+        "long res = 0;\nfor (int i = 0; i < n; i++) {\n    if (dsu.Find(i) != i) continue;\n    long s = dsu.Size(i);\n    res += s * (n - s);\n}\nreturn res / 2;",
+        "long res = 0;\nfor (int i = 0; i < n; i++) {\n    if (dsu.Find(i) != i) continue;\n    long s = dsu.Size(i);\n    res += s * (n - s);\n}\nreturn res;",
+        "long res = 0;\nfor (int i = 0; i < n; i++) {\n    long s = dsu.Size(i);\n    res += s * (n - s);\n}\nreturn res / 2;",
+        "long res = 0;\nfor (int i = 0; i < n; i++) {\n    if (dsu.Find(i) != i) continue;\n    long s = dsu.Size(i);\n    res += s * (s - 1);\n}\nreturn res / 2;"
+      ],
+      "answer": 0,
+      "explanation": "Visit each component once, at its root (`Find(i) == i`). A component of size s has s * (n - s) pairs with one node inside and one outside; summing over all components counts every cross pair twice, once from each side, hence the final `/ 2`. Without the root filter a component of size s is added s times, and returning `res` undivided doubles the answer. `s * (s - 1) / 2` counts pairs **inside** a component, the opposite of what was asked. For 3 nodes with the single edge (0,1) the answer is 2, and only the first version produces it.",
+      "after": 8
+    },
+    {
+      "id": "union-find-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A DSU with `n = 6` (so `Count` starts at 6) receives `Union(0,1)`, `Union(2,3)`, `Union(1,0)`, `Union(4,5)`, `Union(3,5)`. What is `Count` afterwards?",
+      "options": [
+        "1",
+        "3",
+        "4",
+        "2"
+      ],
+      "answer": 3,
+      "explanation": "The counter drops only when a union joins two different sets. `Union(0,1)` and `Union(2,3)` each merge two singletons: 6 -> 5 -> 4. `Union(1,0)` finds the same root on both sides and changes nothing. `Union(4,5)` gives 3, and `Union(3,5)` joins {2,3} with {4,5}, leaving 2 sets: {0,1} and {2,3,4,5}. An answer of 1 comes from decrementing on the redundant call as well.",
+      "after": 7
+    },
+    {
+      "id": "union-find-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "With `parent = [0,1,2,3,4]` and every size 1, the calls are `Union(0,1)`, `Union(2,3)`, `Union(3,1)`, `Union(4,1)`. What is `parent` afterwards?",
+      "code": "int Find(int x) {\n    if (parent[x] != x) {\n        parent[x] = Find(parent[x]);\n    }\n    return parent[x];\n}\nvoid Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra == rb) return;\n    if (size[ra] < size[rb]) {\n        (ra, rb) = (rb, ra);\n    }\n    parent[rb] = ra;\n    size[ra] += size[rb];\n}",
+      "options": [
+        "[2, 0, 2, 2, 2]",
+        "[2, 2, 2, 2, 2]",
+        "[2, 2, 4, 2, 4]",
+        "[0, 0, 0, 2, 0]"
+      ],
+      "answer": 1,
+      "explanation": "`Union(0,1)` sets `parent[1] = 0` and `Union(2,3)` sets `parent[3] = 2`. In `Union(3,1)` the roots are `ra = 2` and `rb = 0` with sizes 2 and 2: a tie means no swap, so `parent[0] = 2` and the array is `[2,0,2,2,4]`. `Union(4,1)` first runs `Find(1)`, which climbs 1 -> 0 -> 2 and **compresses** `parent[1]` to 2. Then sizes 1 < 4 trigger the swap, so 4 is hung under 2: `[2,2,2,2,2]`. `[2,0,2,2,2]` forgets the compression, `[2,2,4,2,4]` forgets the size swap, and `[0,0,0,2,0]` hangs 2 under 0 in the third call, as if the tie went to the second argument's root.",
+      "after": 7
+    },
+    {
+      "id": "union-find-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about union-find are true? Select all that apply.",
+      "options": [
+        "`Find` with path compression writes to `parent`, even though it is logically a read-only query.",
+        "Right after `Union(a, b)` returns, `parent[a] == parent[b]` is guaranteed.",
+        "The standard structure has no efficient way to remove an edge and split a set.",
+        "A failed union detects a cycle in a directed graph just as it does in an undirected one.",
+        "Union by size alone, without compression, already keeps every tree O(log n) tall.",
+        "The set counter should decrease on every `Union` call."
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "Compression re-points nodes during `Find`, so even queries mutate the arrays. Merges are one-way: the arrays do not remember which edge joined what, so splitting is not supported. Size balancing alone bounds the height by log2(n), because a node only gets deeper when its set at least doubles. After `Union(a, b)` only the **roots** are linked; `parent[a]` and `parent[b]` can still differ until `Find` compresses them. Direction is invisible to union-find (0->1, 0->2, 1->2 would be reported as a cycle), and the counter drops only when the two roots were different.",
+      "after": 10
+    },
+    {
+      "id": "union-find-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "An undirected graph has `n` nodes and you feed its edge list to a DSU. Which checks are, **on their own**, enough to conclude that the graph is a tree? Select all that apply.",
+      "options": [
+        "The edge count is n - 1 and no `Union` call returned false.",
+        "The edge count is n - 1 and `Count` is 1 after all unions.",
+        "No `Union` call returned false and `Count` is 1 after all unions.",
+        "The edge count is n - 1.",
+        "No `Union` call returned false.",
+        "`Count` is 1 after all unions."
+      ],
+      "answers": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "A tree is connected and acyclic, and on n nodes it has exactly n - 1 edges; any **two** of these three properties imply the third, which is why each two-part check works. A single property is never enough: n - 1 edges can form a cycle plus an isolated node, an acyclic graph may be a forest of several trees, and a connected graph can carry extra edges that close cycles. In DSU terms 'acyclic' is 'no union failed' and 'connected' is '`Count == 1`'.",
+      "after": 17
+    },
+    {
+      "id": "union-find-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Five items, 0 to 4, each start in a group of their own. After `Union(0, 1)`, `Union(3, 4)` and `Union(1, 3)`, which statement is true?",
+      "options": [
+        "`Find(0)` and `Find(4)` differ, because 0 and 4 were never passed to the same `Union`",
+        "`Find(2)` returns the same item as `Find(0)`, because 2 lies between 1 and 3",
+        "`Find(0)` and `Find(4)` return the same item, because their groups were merged",
+        "`Find(1)` and `Find(3)` are equal, but `Find(0)` and `Find(4)` still differ"
+      ],
+      "answer": 2,
+      "explanation": "`Union` merges the **whole groups** of its two arguments, not just the two items. `Union(1, 3)` joins {0, 1} with {3, 4}, so all four now share one representative and `Find` returns it for each of them. Item 2 was never in a union, so it is still alone; group membership has nothing to do with numeric neighbours."
+    },
+    {
+      "id": "union-find-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A chat app calls `Union` for every new friendship. Which request can the union-find structure **not** answer?",
+      "options": [
+        "Are users x and y in the same friend group right now?",
+        "Is user x the member that `Find` returns for its own group?",
+        "Do the users x, y and z all belong to one single group?",
+        "Which chain of friendships leads from user x to user y?"
+      ],
+      "answer": 3,
+      "explanation": "The structure keeps only upward parent pointers, so it knows **whether** two items are connected (compare their `Find` results) but not through which links. The other three requests are all answered by `Find`: compare two results, compare three, or compare `Find(x)` with x itself. Recovering an actual route needs the links themselves and a graph search."
+    },
+    {
+      "id": "union-find-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Before union-find, one obvious design keeps a group label on every item, so 'same group?' is one comparison of two labels. Which operation makes that design slow?",
+      "options": [
+        "Answering 'same group?': the web of links has to be walked every time",
+        "Merging two groups: every member of one of them has to be relabelled",
+        "Adding a new item: all the existing labels have to be shifted by one",
+        "Counting the groups: every pair of items has to be compared once"
+      ],
+      "answer": 1,
+      "explanation": "With labels a question is O(1), but a merge must rewrite the label of every member of one group, O(n) in the worst case. Walking the links on every question is the cost of the **other** simple design, the one that stores raw links and searches them. Union-find exists because it makes both the merge and the question almost constant time."
+    },
+    {
+      "id": "union-find-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Items 0 to 5 have `parent = [1, 1, 3, 3, 2, 0]`. What is the root of item 4?",
+      "options": [
+        "2",
+        "3",
+        "1",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "Follow the pointers until an item points at itself: 4 goes to 2, 2 goes to 3, and `parent[3]` is 3, so the root is 3. Answering 2 stops after one step: `parent[4]` is only one step closer to the representative, not the representative. Item 1 is the root of the other group, {0, 1, 5}."
+    },
+    {
+      "id": "union-find-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Items 0 to 5 have `parent = [0, 0, 2, 2, 4, 3]`. How many groups are there?",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "6"
+      ],
+      "answer": 1,
+      "explanation": "Each group has exactly one root, an item that points at itself, so count those: items 0, 2 and 4, three groups. Counting the distinct values in the array gives 4, which is wrong: the value 3 appears because 5 points at 3, but 3 is not a root (it points on to 2). The groups are {0, 1}, {2, 3, 5} and {4}."
+    },
+    {
+      "id": "union-find-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "With the plain version below and `parent` starting as `[0, 1, 2, 3, 4]`, what is `parent` after `Union(1, 2)`, `Union(3, 4)`, `Union(2, 4)`?",
+      "code": "int Find(int x) {\n    while (parent[x] != x) x = parent[x];\n    return x;\n}\nvoid Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra != rb) parent[rb] = ra;\n}",
+      "options": [
+        "[0, 1, 1, 3, 2]",
+        "[0, 1, 1, 1, 1]",
+        "[0, 1, 1, 3, 1]",
+        "[0, 1, 1, 1, 3]"
+      ],
+      "answer": 3,
+      "explanation": "The first two calls write `parent[2] = 1` and `parent[4] = 3`. In `Union(2, 4)` neither argument is a root: `Find(2)` is 1 and `Find(4)` is 3, so the single write is `parent[3] = 1`. Item 4 keeps pointing at 3 and still reaches root 1 through it. `[0, 1, 1, 3, 2]` links the arguments themselves, and `[0, 1, 1, 1, 1]` assumes every member is rewritten, which never happens."
+    },
+    {
+      "id": "union-find-c07",
+      "after": 3,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "Two groups exist: {0, 1} with `parent[1] = 0`, and {2, 3} with `parent[3] = 2`. A buggy `Union(a, b)` writes `parent[b] = a` without calling `Find`. After the buggy `Union(1, 3)`, what has gone wrong?",
+      "options": [
+        "Items 0 and 1 are split: `Find(1)` no longer returns 0",
+        "Items 2 and 3 are split: `Find(3)` is 0 but `Find(2)` is still 2",
+        "Item 3 has become the root of the merged group of four",
+        "Nothing: all four items now reach root 0, as they should"
+      ],
+      "answer": 1,
+      "explanation": "The write `parent[3] = 1` moves only item 3: it now climbs 3, 1, 0. Item 2 was the root of the old group and nothing re-pointed it, so it stays behind alone, although 2 and 3 were together before the call. Linking the two **roots** (`parent[2] = 0`) would have moved the whole group with one write."
+    },
+    {
+      "id": "union-find-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "With the plain `Union(a, b)`, which hangs the root of b under the root of a, four items start alone. After which calls does `Find(0)` have the most steps to climb?",
+      "options": [
+        "`Union(0, 2)`, `Union(0, 3)`, `Union(0, 1)`",
+        "`Union(2, 0)`, `Union(2, 3)`, `Union(2, 1)`",
+        "`Union(2, 0)`, `Union(3, 2)`, `Union(1, 3)`",
+        "`Union(2, 0)`, `Union(3, 2)`, `Union(3, 1)`"
+      ],
+      "answer": 2,
+      "explanation": "In that sequence every call hangs the current root under an item that was still alone, so the tree becomes the chain 0 -> 2 -> 3 -> 1 and `Find(0)` climbs 3 steps. When 0 is always the first argument it stays the root (0 steps); when everything is hung under 2 the climb is 1 step; and ending with `Union(3, 1)` puts 1 under the root 3 instead of on top of it, leaving 2 steps. The cost of `Find` is the depth of the item, and nothing in the plain version stops a chain from forming."
+    },
+    {
+      "id": "union-find-c09",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Union by size, as in the code below, on three items with `parent = [0, 1, 2]` and every size 1. What is `parent` after `Union(0, 1)` and then `Union(2, 1)`?",
+      "code": "bool Union(int a, int b) {\n    int ra = Find(a), rb = Find(b);\n    if (ra == rb) return false;\n    if (size[ra] < size[rb]) {\n        (ra, rb) = (rb, ra);\n    }\n    parent[rb] = ra;\n    size[ra] += size[rb];\n    return true;\n}",
+      "options": [
+        "[0, 0, 0]",
+        "[2, 0, 2]",
+        "[0, 0, 1]",
+        "[0, 2, 2]"
+      ],
+      "answer": 0,
+      "explanation": "`Union(0, 1)` is a tie, so there is no swap: `parent[1] = 0` and `size[0]` becomes 2. In `Union(2, 1)` the roots are 2 (size 1) and 0 (size 2); because `size[ra] < size[rb]` they are swapped and the smaller root 2 goes under 0. `[2, 0, 2]` is what the version without the swap produces: the bigger tree hung under the smaller, one level deeper for two items instead of one."
+    },
+    {
+      "id": "union-find-c10",
+      "after": 5,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "With union by size, complete the method that returns how many items are in the group of `x`.",
+      "code": "int GroupSize(int x) {\n    return [[1]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "size[x]",
+            "size[parent[x]]",
+            "size[Find(x)]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`Union` updates `size` only at the surviving root, so only a root's entry is meaningful. `size[x]` is the size x's tree had when x was last a root: after `Union(0, 1)` on fresh items, `size[1]` is still 1 although the group has 2 items. `size[parent[x]]` fails the same way whenever x's parent is not the root."
+    },
+    {
+      "id": "union-find-c11",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "On `new DSU(5)` from the template the calls are `Union(3, 4)`, `Union(1, 2)`, `Union(2, 0)`, `Union(4, 0)`. All five items end in one group. Which item is its root?",
+      "options": [
+        "0",
+        "1",
+        "3",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "After the first three calls the groups are {3, 4} with root 3 (size 2) and {0, 1, 2} with root 1 (size 3). In `Union(4, 0)` the roots are `ra = 3` and `rb = 1`; `size[3] < size[1]`, so they are swapped and the smaller root 3 is hung under 1. Answering 3 forgets the swap (the first argument's root does not automatically win), and 4 or 0 would link the arguments instead of their roots."
+    },
+    {
+      "id": "union-find-c12",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Strings are mapped to ids with the snippet below, starting from an empty `Dictionary<string, int> id`. The strings arrive in the order \"b\", \"a\", \"b\", \"c\". Which id does \"c\" get?",
+      "code": "if (!id.TryGetValue(s, out int k)) {\n    k = id.Count;\n    id[s] = k;\n}",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ],
+      "answer": 2,
+      "explanation": "A new string gets `id.Count`, the number of strings seen so far, so \"b\" gets 0 and \"a\" gets 1. The second \"b\" is already known, so `TryGetValue` returns its 0 and nothing is added. When \"c\" arrives the dictionary holds two entries, so it gets 2. Answering 3 uses the position in the input, which would leave a gap in the ids and waste a slot of the `parent` array."
+    },
+    {
+      "id": "union-find-c13",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Number of islands II on a grid with 2 rows and 3 columns, all water at first. The cells (0,0), (1,1) and (0,1) are turned into land in that order. What is reported after each addition?",
+      "options": [
+        "[1, 2, 1]",
+        "[1, 2, 2]",
+        "[1, 2, 3]",
+        "[1, 1, 1]"
+      ],
+      "answer": 0,
+      "explanation": "The first two cells touch only diagonally, so they are separate islands: 1, then 2. Cell (0,1) first counts as a new island (3), then touches (0,0) on its left and (1,1) below, and each union with a different root removes one island: 3 - 2 = 1. `[1, 2, 2]` stops after the first neighbour, and `[1, 1, 1]` treats diagonal cells as touching."
+    }
+  ]
+}

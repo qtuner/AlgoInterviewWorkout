@@ -1,0 +1,48 @@
+name: Windows app
+
+on:
+  push:
+    paths: ["windows/**", "Interviewer/Resources/Content/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", "Interviewer/Resources/Content/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Test the core (plan, prompts, Claude clients, Run)
+        run: dotnet test tests/AlgoReps.Core.Tests --nologo
+
+      - name: Build the app
+        run: dotnet publish src/AlgoReps.Windows -c Release -r win-x64 --self-contained false -o ../publish --nologo
+
+      - name: Launch it and take screenshots
+        shell: pwsh
+        run: |
+          $env:ALGOREPS_DATA = "$env:RUNNER_TEMP\algoreps-data"
+          $shots = "$env:GITHUB_WORKSPACE\screenshots"
+          $p = Start-Process -FilePath ..\publish\AlgoReps.exe -ArgumentList "--screenshots", $shots -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "The app didn't finish in 3 minutes" }
+          Get-Content "$shots\log.txt"
+          if (-not (Select-String -Path "$shots\log.txt" -Pattern '^ok$' -Quiet)) { throw "Screenshots failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlgoReps-windows-x64
+          path: publish

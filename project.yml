@@ -1,0 +1,82 @@
+name: AlgoReps
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  AlgoReps:
+    type: application
+    platform: iOS
+    sources:
+      - path: Interviewer
+        excludes:
+          - "Resources/Content"
+      - path: Interviewer/Resources/Content
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        PRODUCT_NAME: AlgoReps
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: Algo Interview Workout
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+  AlgoRepsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: InterviewerTests
+    dependencies:
+      - target: AlgoReps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AlgoReps.app/AlgoReps"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  AlgoRepsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: InterviewerUITests
+    dependencies:
+      - target: AlgoReps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AlgoReps
+schemes:
+  AlgoReps:
+    build:
+      targets:
+        AlgoReps: all
+        AlgoRepsTests: [test]
+        AlgoRepsUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AlgoRepsTests
+        - AlgoRepsUITests

@@ -1,0 +1,1159 @@
+{
+  "id": "memory-model",
+  "title": "How C# Holds Your Data",
+  "tagline": "Know what a variable really holds, so you can tell a copy from an alias and stop losing data to shared lists.",
+  "lesson": {
+    "headings": {
+      "when": "Think copy or alias when",
+      "complexity": "Cost of sharing and copying"
+    },
+    "idea": "A C# variable holds one of two things. For a **value type** (`int`, `bool`, `char`, `double`, a `struct`, a tuple) it holds the data itself. For a **reference type** (any `class`, every array, `string`, `List<T>`, `Dictionary<K, V>`) it holds a **reference**: the address of an object that lives elsewhere, in an area of memory called the heap.\n\nAssignment and parameter passing always copy what the variable holds. Copy an `int` and you have two independent numbers. Copy a `List<int>` variable and you have two names for **one** list: add an item through either name and both see it. A second name for the same object is an **alias**, and unintended aliases are behind the classic interview bugs: every entry of the result turns out to be the same list, or changing one row of a grid changes them all.\n\nThe cure is always the same question: do I want to share this object, or do I need my own copy? Sharing is free. A copy costs O(n) and has to be asked for explicitly: `new List<int>(path)`, `(int[])row.Clone()`.\n\nThe rest of the topic is that model applied: what a method can change for its caller (the contents of an object yes, the caller's variable no, unless `ref` or `out` is used), why strings are safe to share (they cannot be changed), what `==` compares, where `null` comes from, and why very deep recursion crashes (each call's variables sit in a small region called the stack).",
+    "deepDive": [
+      {
+        "title": "Two places data lives: stack and heap",
+        "blocks": [
+          {
+            "text": "When a C# program runs, its data sits in two areas of memory. Knowing which one holds what explains nearly every \"why did my list change?\" bug.\n\nThe **stack** holds one **frame** for every method call that is in progress. A frame is a small block containing that call's parameters and local variables. Calling a method puts a new frame on top; returning removes it, and its variables are gone. The stack is fast, automatic and small: typically about 1 MB.\n\nThe **heap** is a large pool for **objects**: everything created with `new` (arrays, lists, dictionaries, instances of your classes) and every string. An object stays on the heap for as long as something still refers to it, which can be long after the method that created it has returned."
+          },
+          {
+            "code": "void Demo() {\n    int count = 3;\n    int[] nums = { 10, 20, 30 };\n}"
+          },
+          {
+            "figure": "stack frame of Demo     heap\n+---------------+\n| count = 3     |\n| nums  = ref --+---->  [10, 20, 30]\n+---------------+"
+          },
+          {
+            "text": "`count` holds the number 3 itself. `nums` does not hold the array. It holds a **reference**: the address of the array object on the heap, drawn as an arrow. That difference is the whole topic.\n\nAsked \"stack versus heap?\", say: the stack holds the parameters and local variables of the calls in progress and is cleaned up automatically when a call returns; the heap holds objects, which live until nothing refers to them any more."
+          }
+        ]
+      },
+      {
+        "title": "Value types and reference types",
+        "blocks": [
+          {
+            "text": "Every C# type is one of two kinds, and the kind decides what a variable of that type holds."
+          },
+          {
+            "bullets": [
+              "**Value types**: the variable holds the data itself. `int`, `long`, `double`, `bool`, `char`, every `enum`, every `struct`, and tuples such as `(int r, int c)`.",
+              "**Reference types**: the variable holds a reference to an object on the heap, or `null`, meaning no object. Every `class`, every array (`int[]` too, although its elements are value types), `string`, `List<T>`, `Dictionary<K, V>`."
+            ]
+          },
+          {
+            "text": "A quick test: declared with `class`, or an array, or a string? Reference type. Declared with `struct`, or a built-in number, `bool` or `char`? Value type.\n\nA value is stored wherever its variable is. A local `int` is in the stack frame. An `int` field of an object is inside that object, on the heap. The ints of an `int[]` are inside the array object, on the heap. So \"value types live on the stack\" is only half true.\n\nThe sentence to say when asked for the difference: a value-type variable holds its data directly and assignment copies the data; a reference-type variable holds a reference to an object on the heap, so assignment copies the reference and both variables see the same object."
+          }
+        ]
+      },
+      {
+        "title": "What assignment copies",
+        "blocks": [
+          {
+            "text": "Assignment always copies **what is in the variable**. That one rule covers everything. For a value type the variable contains the data, so the data is copied and the two variables are independent. For a reference type the variable contains a reference, so the reference is copied and both variables now point at the **same object**. A second name for the same object is called an **alias**."
+          },
+          {
+            "code": "int a = 5;\nint b = a;         // copies the number\nb++;               // a is still 5\n\nint[] p = { 5 };\nint[] q = p;       // copies the reference\nq[0]++;            // p[0] is now 6"
+          },
+          {
+            "figure": "a = 5     b = 6\n\np ---+\n     +--->  [6]     one array, two names\nq ---+"
+          },
+          {
+            "text": "Two different actions get confused. **Changing the object** (`q[0] = 9`, `list.Add(x)`, `node.val = 1`) is seen through every alias, because there is only one object. **Re-pointing a variable** (`q = new int[1]`) changes that one variable only; `p` still points at the old array."
+          },
+          {
+            "code": "var x = new List<int> { 1, 2 };\nvar y = x;\ny.Add(3);                // x.Count is 3\ny = new List<int>();     // x.Count is still 3"
+          }
+        ]
+      },
+      {
+        "title": "What a method call copies",
+        "blocks": [
+          {
+            "text": "Passing an argument is an assignment to the parameter, so the same rule applies. By default C# passes arguments **by value**: the parameter receives a copy of what the caller's variable holds. For a reference type that is a copy of the reference, so the method works on the caller's object."
+          },
+          {
+            "code": "void Change(int[] arr, int n) {\n    arr[0] = 99;        // the caller sees this\n    n = 99;             // the caller does not\n    arr = new int[3];   // nor this\n    arr[1] = 7;         // goes to the new array\n}\n\nint[] data = { 1, 2, 3 };\nint k = 5;\nChange(data, k);\n// data is [99, 2, 3] and k is 5"
+          },
+          {
+            "text": "Three consequences worth saying aloud in an interview. A method **can** change the contents of an array or list it was given: `Array.Sort(a)` inside your method reorders the caller's array, a side effect you should mention or avoid by copying first. A method **cannot** make the caller's variable point somewhere else. And a method can never change a caller's `int`, `bool` or struct."
+          }
+        ]
+      },
+      {
+        "title": "ref and out: passing the variable itself",
+        "blocks": [
+          {
+            "text": "Sometimes you do want a method to change the caller's variable. `ref` passes the **variable itself** instead of a copy of its contents: the parameter becomes another name for the caller's variable. Both the declaration and the call must say `ref`."
+          },
+          {
+            "code": "void Swap(ref int a, ref int b) {\n    int t = a;\n    a = b;\n    b = t;\n}\n\nint x = 1, y = 2;\nSwap(ref x, ref y);     // x is 2, y is 1"
+          },
+          {
+            "text": "`out` is the same mechanism with rules that suit an extra return value: the caller's variable does not have to be assigned beforehand, and the method **must** assign it before it returns. It is the pattern behind every `Try...` method."
+          },
+          {
+            "code": "if (int.TryParse(\"42\", out int n)) {\n    // n is 42 here\n}\nif (dict.TryGetValue(key, out var val)) {\n    // val is the stored value\n}"
+          },
+          {
+            "text": "Asked for the difference: with `ref` the caller passes an existing value that the method may read and replace; with `out` the method must produce the value and may not read it first.\n\nYou rarely need `ref` in interview code. To change what is inside an object, the plain reference is enough. To swap two array elements, the tuple form needs no helper: `(a[i], a[j]) = (a[j], a[i]);`."
+          }
+        ]
+      },
+      {
+        "title": "Aliasing bugs you will actually write",
+        "blocks": [
+          {
+            "text": "**Bug 1: the same list stored many times.** Code that collects many answers often keeps one working list and adds it to the results:"
+          },
+          {
+            "code": "var res = new List<List<int>>();\nvar cur = new List<int>();\nforeach (int x in new[] { 1, 2, 3 }) {\n    cur.Add(x);\n    res.Add(cur);        // stores a reference\n}\n// wanted: [1]  [1,2]  [1,2,3]\n// got:    [1,2,3]  [1,2,3]  [1,2,3]"
+          },
+          {
+            "text": "`res` holds three references to **one** list, so every entry shows that list's final contents. The fix is to store a **snapshot**, a copy made at that moment: `res.Add(new List<int>(cur));`. Backtracking solutions (searches that build each candidate answer in one working list, adding and removing items as they go; see {{backtracking-basic}}) hit this constantly with `res.Add(path)`.\n\n**Bug 2: one row shared by every row of a grid.**"
+          },
+          {
+            "code": "var row = new int[3];\nvar grid = new int[2][];\ngrid[0] = row;\ngrid[1] = row;           // the same array again\ngrid[0][0] = 7;          // grid[1][0] is 7 too"
+          },
+          {
+            "figure": "grid --->  [ ref , ref ]\n              |     |\n              +--+--+\n                 v\n             [7, 0, 0]"
+          },
+          {
+            "text": "The fix is `new int[cols]` inside the loop, once per row. The same trap hides in `Array.Fill(g, new List<int>())` and in `Enumerable.Repeat(new int[3], n)`: the `new` runs once, and every slot receives the same reference.\n\n**Bug 3: a copy that is not deep enough.** `Clone()`, `ToArray()`, `ToList()` and `new List<T>(other)` make a **shallow copy**: a new outer container whose items are copied by the usual rule. For an `int[]` that is a complete copy. For an `int[][]` or a `List<List<int>>` the items are references, so the new outer container still shares every inner row. A **deep copy** copies the inner rows as well:"
+          },
+          {
+            "code": "var deep = new int[g.Length][];\nfor (int r = 0; r < g.Length; r++) {\n    deep[r] = (int[])g[r].Clone();\n}"
+          }
+        ]
+      },
+      {
+        "title": "Strings: references that act like values",
+        "blocks": [
+          {
+            "text": "`string` is a reference type: a string variable holds a reference to an object on the heap, and assigning it copies only the reference. But a string is **immutable**: once created, its characters never change. `s[0] = 'x'` does not compile, and methods such as `ToUpper`, `Replace`, `Trim` and `Substring` return a **new** string and leave the original alone."
+          },
+          {
+            "code": "string a = \"hi\";\nstring b = a;       // same object, for now\nb += \"!\";           // builds a NEW string for b\na.ToUpper();        // result thrown away\n// a is \"hi\" and b is \"hi!\""
+          },
+          {
+            "text": "Because nobody can change a string, sharing one is harmless, and strings never cause aliasing bugs. The price is that every \"change\" allocates a new string, which is why building text in a loop needs `StringBuilder`. The common slip is forgetting to keep the result: write `s = s.Trim();`, not `s.Trim();`.\n\n`==` on strings compares the characters, not the references, so `a == b` does what you expect."
+          }
+        ]
+      },
+      {
+        "title": "struct versus class",
+        "blocks": [
+          {
+            "text": "A `class` is a reference type and a `struct` is a value type. The fields can look identical; the copying does not."
+          },
+          {
+            "code": "struct PointS { public int X, Y; }\nclass PointC { public int X, Y; }\n\nvar s1 = new PointS { X = 1 };\nvar s2 = s1;        // copies both fields\ns2.X = 9;           // s1.X is still 1\n\nvar c1 = new PointC { X = 1 };\nvar c2 = c1;        // copies the reference\nc2.X = 9;           // c1.X is 9"
+          },
+          {
+            "text": "The struct trap is changing a copy without noticing. Reading `list[0]` from a `List<T>` of structs hands you a **copy**, so `var p = list[0]; p.X = 5;` changes only `p`; the list is unchanged until you write it back with `list[0] = p;`. (Writing `list[0].X = 5` directly is a compile error for exactly this reason.) An **array** element is different: `arr[0].X = 5` changes the element in place. Tuples are structs, so all of this applies to `(int x, int y)` as well.\n\nThe interview answer to \"struct or class?\": use a class by default. A struct suits small, simple values (a point, a pair of indices) that are cheap to copy and have no identity of their own, and it is best made immutable. A struct cannot inherit from another struct or class, a struct variable can never be `null`, and an array of structs stores the values side by side in one block instead of as references to separate objects."
+          }
+        ]
+      },
+      {
+        "title": "null and default values",
+        "blocks": [
+          {
+            "text": "`null` is the value of a reference variable that points at no object. Using a member through it (`.Length`, `.Count`, `[0]`, any method call) throws `NullReferenceException`, the most common runtime error in C#.\n\nWhat makes null easy to hit is **default values**. The fields of a new object and the elements of a new array are filled in automatically: numbers get 0, `bool` gets `false`, a struct gets all of its fields defaulted, and **every reference type gets null**. That includes `string` (null, not an empty string), arrays and lists."
+          },
+          {
+            "code": "var counts = new int[3];       // [0, 0, 0]\nvar names = new string[2];     // [null, null]\nvar g = new List<int>[3];      // three nulls\nvar grid = new int[2][];       // two null rows\n\ng[0].Add(1);                   // throws\nint len = names[0].Length;     // throws"
+          },
+          {
+            "text": "`new List<int>[3]` creates an array that can hold three lists. It creates no lists. You still need the loop: `for (int i = 0; i < 3; i++) g[i] = new List<int>();`. Jagged arrays are the same: each row has to be created.\n\nLocal variables are the exception: they get no default at all, and the compiler refuses to let you read a local before you have assigned it.\n\nThe tools for null: `x == null` to test; `x?.Count` to get null instead of an exception when `x` is null; `x ?? y` to use `y` when `x` is null. Together: `int n = list?.Count ?? 0;`."
+          }
+        ]
+      },
+      {
+        "title": "Equality: same object or same contents",
+        "blocks": [
+          {
+            "text": "\"Are these equal?\" has two meanings. **Reference equality**: the two variables point at the same object. **Value equality**: the contents match. Which one `==` gives you depends on the type."
+          },
+          {
+            "figure": "type             == is true for\nint, char, bool  equal values\nstring           equal characters\ntuple (1, 2)     equal items\nrecord           equal property values\nyour own class   the same object only\narray, List<T>   the same object only"
+          },
+          {
+            "code": "int[] a = { 1, 2 };\nint[] b = { 1, 2 };\nbool r1 = a == b;               // false\nbool r2 = a.Equals(b);          // false\nbool r3 = a.SequenceEqual(b);   // true\n\nvar t1 = (1, 2);\nvar t2 = (1, 2);\nbool r4 = t1 == t2;             // true"
+          },
+          {
+            "text": "This decides what works as a key. `HashSet<T>` and `Dictionary<K, V>` find keys with the key type's `Equals` and `GetHashCode` methods. For ints, strings, tuples and records those look at the contents, so a second `(2, 3)` finds the first one. For arrays and lists they look at the identity of the object: a `HashSet<int[]>` treats two arrays with equal contents as two different keys, and `Contains(new[] { 2, 3 })` is always false.\n\nSo a visited set of cells is a `HashSet<(int, int)>`, and a key built from an array's contents is a string made with `string.Join(\",\", arr)`.\n\nA `record` is a type for which the compiler writes content-based `Equals`, `GetHashCode` and `==` for you: after `record Point(int X, int Y);`, the test `new Point(1, 2) == new Point(1, 2)` is true. With a plain `class Point` it is false unless you override `Equals` and `GetHashCode` yourself. A plain `struct` sits in between: its built-in `Equals` compares the fields, but `==` does not compile until you write the operator."
+          }
+        ]
+      },
+      {
+        "title": "Boxing and garbage collection",
+        "blocks": [
+          {
+            "text": "**Boxing** happens when a value type is stored in a variable of type `object` (or of an interface type). The runtime allocates a small object on the heap, copies the value into it, and the variable holds a reference to that box. Casting back with `(int)o` copies the value out again (unboxing). Boxing costs an allocation each time and it changes what `==` means: two boxes holding 5 are two different objects. Generic collections such as `List<int>` store the values directly and never box."
+          },
+          {
+            "code": "object o1 = 5;               // boxes\nobject o2 = 5;               // a second box\nbool same = o1 == o2;        // false\nbool eq = o1.Equals(o2);     // true\nint n = (int)o1;             // unboxes: 5"
+          },
+          {
+            "text": "**Garbage collection (GC).** You never free memory in C#. From time to time the garbage collector finds every object that is still **reachable** and reclaims all the others. Reachable means you can get to the object by following references from a **root**: a local variable or parameter of a method that is still running, or a static field. An object that no chain of references leads to is **unreachable**, and its memory can be reused."
+          },
+          {
+            "code": "var a = new int[1000];    // array 1\na = new int[10];          // array 1 is now\n                          // unreachable"
+          },
+          {
+            "text": "Two facts worth saying. The collector follows reachability and does not count references, so two objects that point at each other but are reachable from no root are both collected: cycles are not a problem. And a \"memory leak\" in C# means objects that are still reachable although nobody needs them, typically held by a static list or cache that only ever grows."
+          }
+        ]
+      },
+      {
+        "title": "Deep recursion, the stack and threads",
+        "blocks": [
+          {
+            "text": "Every call in progress occupies a stack frame, so a recursive method that is 100,000 levels deep has 100,000 frames alive at once. The stack is small, so deep recursion runs out of it. The runtime then throws `StackOverflowException`, which cannot be caught: the process ends.\n\nHow deep is safe depends on the size of the frames. A few thousand levels is fine; hundreds of thousands is not. That matters when the depth follows the input: a linked list (a chain of nodes, each holding a reference to the next; see {{linked-list}}) of 100,000 nodes handled recursively, a depth-first search (DFS; see {{dfs-tree}}) on a tree that is one long chain, a flood fill (spreading from one grid cell to every cell connected to it; see {{bfs-matrix}}) over a grid of a million cells.\n\nThe fix is to move the pending work from the call stack to the heap: a loop with your own `Stack<T>` or `Queue<T>`, which can grow as far as memory allows.\n\nThe sentence for the interview: \"The recursion depth is O(n) in the worst case, so for very large inputs I would switch to an explicit stack.\"\n\nOne last piece of vocabulary. Each **thread** (an independent line of execution inside the program; several can run at once) has its own stack, so every thread has its own local variables, but all the threads of a process share one heap. Two threads holding references to the same object can both change it, and that sharing is where threading bugs come from. The {{concurrency}} lesson continues from there."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "You add a working list to a result (`res.Add(path)`) and keep changing it afterwards: store a copy.",
+      "You build a grid or an array of lists: every row or slot needs its own `new`.",
+      "A method receives an array or list and sorts, clears or edits it: the caller's data changes too. Say so, or copy first.",
+      "You use something as a `Dictionary` key or put it in a `HashSet`: arrays and lists compare by reference, tuples and strings by content.",
+      "A struct or tuple is read out of a list and then modified: the change went to a copy.",
+      "The recursion can go as deep as the input is long (a linked list, a chain-shaped tree, a large grid): the stack may overflow."
+    ],
+    "notWhen": [
+      "If you need an independent array or list, `b = a` is not a copy; it is a second name for the same object. Use `a.Clone()`, `a.ToArray()` or `new List<int>(a)`.",
+      "If a method should change the caller's list, call a method on it (`list.Clear()`). Assigning the parameter (`list = new List<int>()`) only re-points the method's own variable.",
+      "If a container holds references (`int[][]`, `List<List<int>>`), `Clone()` is a shallow copy: the outer container is new but the inner rows are still shared. Copy each row for a deep copy.",
+      "If you want to compare contents, `==` and `Equals` on arrays and lists are the wrong tool: they ask \"same object?\". Use `SequenceEqual`.",
+      "If you only need to change what is inside an object, you do not need `ref`. It is for making the caller's variable hold a different object or a different value."
+    ],
+    "template": "int[][] NewGrid(int rows, int cols) {\n    var g = new int[rows][];\n    for (int r = 0; r < rows; r++) {\n        g[r] = new int[cols];\n    }\n    return g;\n}\nint[][] DeepCopy(int[][] src) {\n    var copy = new int[src.Length][];\n    for (int r = 0; r < src.Length; r++) {\n        copy[r] = (int[])src[r].Clone();\n    }\n    return copy;\n}\nvoid Snapshot(List<int> path,\n              List<List<int>> res) {\n    res.Add(new List<int>(path));\n}\nvoid Swap(ref int a, ref int b) {\n    int t = a;\n    a = b;\n    b = t;\n}",
+    "templateNotes": [
+      "`g[r] = new int[cols]` runs once per row, so every row is its own array. `new int[rows][]` alone creates only the outer array, with every row `null`.",
+      "`src[r].Clone()` copies one row of ints. `Clone` returns `object`, hence the cast. Cloning only the outer array (`src.Clone()`) would share every row.",
+      "`new List<int>(path)` copies the items into a new list at that moment. `res.Add(path)` would store a reference to the one working list.",
+      "`ref` appears in the declaration **and** at the call: `Swap(ref x, ref y)`. Without it the method swaps its own copies.",
+      "Each copy costs O(size of what is copied). An alias costs O(1), which is why C# never copies an object unless you ask.",
+      "To swap two elements in interview code the tuple form needs no helper: `(a[i], a[j]) = (a[j], a[i]);`."
+    ],
+    "walkthrough": "`var g = NewGrid(2, 3)` creates the outer array with two null rows, then gives each row its own array of three zeros.\n`var copy = DeepCopy(g)` builds a second outer array and clones each row, so there are now four row arrays in total.\n`copy[0][0] = 5` changes one cell of the copy and `g[0][0]` is still 0. With `copy = g`, or with `g.Clone()`, it would be 5 as well.\n\n`path` is [1, 2] and `Snapshot(path, res)` stores a new list [1, 2].\n`path.Add(3)` then makes `path` [1, 2, 3] while `res[0]` stays [1, 2]. Had the method stored `path` itself, `res[0]` would now show [1, 2, 3].\n\n`int x = 1, y = 2; Swap(ref x, ref y);` leaves x = 2 and y = 1, because `a` and `b` are the caller's variables themselves. Without `ref` the method would swap two copies and the caller would see no change.",
+    "walkthroughTrace": "g = NewGrid(2, 3)\n  g[0] -> [0, 0, 0]\n  g[1] -> [0, 0, 0]   (a second array)\n\ncopy = DeepCopy(g);  copy[0][0] = 5\n  copy[0] -> [5, 0, 0]\n  g[0]    -> [0, 0, 0]   unchanged\n\npath = [1, 2];  Snapshot(path, res)\npath.Add(3)\n  path   = [1, 2, 3]\n  res[0] = [1, 2]\n\nx = 1, y = 2;  Swap(ref x, ref y)\n  x = 2, y = 1",
+    "time": "O(1) to share, O(n) to copy",
+    "space": "O(1) to share, O(n) to copy",
+    "complexityWhy": "Assigning or passing a reference is O(1) and allocates nothing, however large the object is. A copy is paid for item by item: `new List<int>(path)` and `Clone()` on a row are O(n) time and space for n items, and `DeepCopy` is O(rows * cols). That is why a backtracking solution that snapshots a path of length n for each result spends O(n) per result on the copies alone. `NewGrid` is O(rows * cols) because every cell is set to zero, and `Swap` is O(1).",
+    "pitfalls": [
+      "`res.Add(path)` in backtracking: every stored entry is the same list, usually empty by the end. Add `new List<int>(path)`.",
+      "Filling a grid or an adjacency list (an array holding one list of neighbours for each node of a graph; see {{dfs-graph}}) with one shared object: `Array.Fill(g, new List<int>())`, or assigning the same `row` to every index.",
+      "Expecting `list = new List<int>()` or `arr = new int[n]` inside a method to affect the caller. It re-points the parameter only.",
+      "Using `int[]` or `List<int>` as a dictionary key or `HashSet` item and expecting equal contents to match.",
+      "Forgetting that `new List<int>[n]`, `new int[n][]` and `new string[n]` are full of `null`.",
+      "Calling `s.Trim()`, `s.ToUpper()` or `s.Replace(...)` without using the result. Strings never change in place.",
+      "Modifying a struct or tuple taken out of a list (`var p = list[i]; p.X++;`) and not writing it back."
+    ],
+    "csharpTips": [
+      "Copies: `(int[])a.Clone()` or `a.ToArray()` for an array, `new List<int>(list)` for a list, `new HashSet<int>(set)` for a set. All of them are shallow.",
+      "Keys with content equality: `(int, int)` tuples, `string`, and `record` types. `string.Join(\",\", arr)` turns the contents of an array into a usable key.",
+      "An `out` variable can be declared at the call: `if (map.TryGetValue(key, out var list))`. `ref` and `out` must be written at the call as well as in the declaration.",
+      "Null helpers: `x?.Count` gives null instead of throwing, `x ?? y` replaces null with `y`, and `x ??= new List<int>()` assigns only when `x` is null."
+    ]
+  },
+  "problems": [
+    {
+      "id": "memory-model-p1",
+      "title": "Reverse in place, or return a reversed copy",
+      "difficulty": "Easy",
+      "prompt": "Write two methods for an integer array. `ReverseInPlace` reverses the caller's array and returns nothing. `Reversed` returns a new, reversed array and must leave its argument untouched. Example: for [1, 2, 3] the first turns the caller's array into [3, 2, 1]; the second returns [3, 2, 1] while the original stays [1, 2, 3].",
+      "insight": "**Key insight:** Both methods receive a copy of the same reference, so writing `a[l]` and `a[r]` changes the caller's one array: exactly what `ReverseInPlace` wants and exactly what `Reversed` must avoid. `Reversed` never writes through `a`; it fills a fresh `res` and returns it. The signature, `void` versus a return value, tells the caller which contract they get.\n\nBoth methods receive a copy of the **reference**, so both can reach the caller's array. `ReverseInPlace` uses that on purpose: writing `a[l]` and `a[r]` changes the one shared object, so there is nothing to return. `Reversed` must not write through `a` at all; it allocates its own array and fills that.\n\nThe signature tells the caller which contract to expect: `void` suggests \"I change your data\", a return value suggests \"I hand you new data\". Interviewers like to hear you ask which of the two they want.\n\nThe trace shows what the caller sees after each call.",
+      "trace": "int[] x = { 1, 2, 3 };\n\nint[] y = Reversed(x);\n  x = [1, 2, 3]   y = [3, 2, 1]\n\nReverseInPlace(x);\n  x = [3, 2, 1]   y = [3, 2, 1]\n  (x and y are two separate arrays)",
+      "code": "void ReverseInPlace(int[] a) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        (a[l], a[r]) = (a[r], a[l]);\n        l++;\n        r--;\n    }\n}\nint[] Reversed(int[] a) {\n    var res = new int[a.Length];\n    for (int i = 0; i < a.Length; i++) {\n        res[i] = a[a.Length - 1 - i];\n    }\n    return res;\n}",
+      "time": "O(n)",
+      "space": "O(1) in place, O(n) for the copy",
+      "complexityWhy": "n is the length of the array. `ReverseInPlace` makes n / 2 swaps and uses two index variables: O(n) time and O(1) extra space. `Reversed` writes n elements into a new array: O(n) time and O(n) space, which is the price of leaving the input alone."
+    },
+    {
+      "id": "memory-model-p2",
+      "title": "All subsets: snapshot the path",
+      "difficulty": "Medium",
+      "prompt": "Return every subset of an array of distinct integers, in any order. Example: [1, 2] gives [], [2], [1] and [1, 2].",
+      "insight": "**Key insight:** Every recursive call shares the one `path` list, so adding and removing on it is fine, but `res.Add(path)` would store that same reference once per subset and all of them would be empty once the recursion unwinds. `new List<int>(path)` snapshots the current items into a list nothing else touches.\n\nOne list, `path`, is shared by the whole recursion: every call receives a copy of the same reference, adds its item, recurses and removes the item again. That sharing is deliberate and cheap.\n\nThe bug appears at the moment a finished subset is stored. `res.Add(path)` would store the reference, so `res` would end up holding four references to the single working list, which is empty once the recursion has unwound. `new List<int>(path)` copies the current items into a list that nothing else will touch.\n\nThe trace shows `res` at the end for both versions on [1, 2].",
+      "trace": "a = [1, 2]\n\nwith res.Add(new List<int>(path)):\n  res = [], [2], [1], [1, 2]\n\nwith res.Add(path):\n  res = [], [], [], []\n  (four references to one list,\n   which is empty at the end)",
+      "code": "List<List<int>> Subsets(int[] a) {\n    var res = new List<List<int>>();\n    Dfs(a, 0, new List<int>(), res);\n    return res;\n}\nvoid Dfs(int[] a, int i, List<int> path,\n         List<List<int>> res) {\n    if (i == a.Length) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    Dfs(a, i + 1, path, res);\n    path.Add(a[i]);\n    Dfs(a, i + 1, path, res);\n    path.RemoveAt(path.Count - 1);\n}",
+      "time": "O(n * 2^n)",
+      "space": "O(n * 2^n)",
+      "complexityWhy": "n is the number of items. The call tree has 2^n leaves, one per subset, and each leaf copies a path of up to n items: O(n * 2^n) time. The output holds 2^n lists with n / 2 items on average: O(n * 2^n) space. Apart from the output, the recursion is n + 1 calls deep and `path` holds at most n items: O(n) working space. The copy at each leaf is not waste; it is the cost of producing 2^n separate lists."
+    },
+    {
+      "id": "memory-model-p3",
+      "title": "Count distinct rows: arrays are not value keys",
+      "difficulty": "Medium",
+      "prompt": "Given a grid of integers, return how many different rows it has. Two rows are the same if they hold the same values in the same order. Example: the rows [1, 2], [3, 4], [1, 2] give 2.",
+      "insight": "**Key insight:** `HashSet<int[]>` compares arrays by reference, so every row is a new key and the count is always the number of rows. Turn each row into a `string` with `string.Join(\",\", row)`, which has content equality; the separator keeps [1, 23] and [12, 3] from both becoming 123.\n\nThe natural tool is a `HashSet` of rows, but a `HashSet<int[]>` compares arrays by **reference**. Every row is a different object, so every `Add` succeeds and the answer is always the number of rows.\n\nThe set needs a key with content equality. A `string` has it, so turn each row into text with `string.Join`. The separator matters: without it the rows [1, 23] and [12, 3] would both become 123.\n\nThe trace shows each row's key, what `Add` returns, and the size of the set.",
+      "trace": "grid = [1, 2], [3, 4], [1, 2]\n\nrow     key  Add    Count\n[1, 2]  1,2  true   1\n[3, 4]  3,4  true   2\n[1, 2]  1,2  false  2\n\nwith HashSet<int[]>: Count = 3",
+      "code": "int DistinctRows(int[][] grid) {\n    var seen = new HashSet<string>();\n    foreach (int[] row in grid) {\n        seen.Add(string.Join(\",\", row));\n    }\n    return seen.Count;\n}",
+      "time": "O(R * C)",
+      "space": "O(R * C)",
+      "complexityWhy": "R is the number of rows and C the number of columns. Building the key of a row reads its C values and hashing the key reads its characters once more: O(C) per row and O(R * C) in total, treating the digits of one number as a constant. The set may hold a key for every row: O(R * C) space. Comparing every pair of rows with `SequenceEqual` would need no extra space but O(R^2 * C) time."
+    },
+    {
+      "id": "memory-model-p4",
+      "title": "Deep copy a list with random pointers",
+      "difficulty": "Hard",
+      "prompt": "Each node of a linked list has a value, a `next` reference, and a `random` reference that points at any node of the list or is null. Return a deep copy: a completely new set of nodes with the same values and the same shape, in which no reference leads back into the original list.",
+      "insight": "**Key insight:** A deep copy must rebuild references, not copy them: `c.random = p.random` would point into the original list. The dictionary `map` answers which new node stands for each old node, so pass 1 creates one copy per node and pass 2 sets each copy's `next` and `random` by looking up the old targets. Keys compare by reference, so equal values stay separate nodes.\n\nA deep copy has to rebuild the **references**, not just the values. Copying a node field by field (`copy.random = old.random`) would leave the copy pointing into the original list, which is a shallow copy. The question for every reference is \"which **new** node corresponds to this old node?\", and a dictionary from old node to new node answers it. Pass 1 creates one new node per old node and records the pair. Pass 2 sets `next` and `random` of every new node by looking up the partners of the old node's targets.\n\nThe dictionary's keys are `Node` objects, and a plain class is compared by reference. Here that is exactly right: two different nodes holding the same value must stay two different keys.\n\nThe trace uses a list of three nodes. Letters name the original nodes and letters with a mark name their copies.",
+      "trace": "original: A(7) -> B(7) -> C(3)\nrandom:   A->C   B->B   C->null\n\npass 1  map = A:A'  B:B'  C:C'\npass 2  A'.next = B'    A'.random = C'\n        B'.next = C'    B'.random = B'\n        C'.next = null  C'.random = null\n\nA and B both hold 7: still two keys",
+      "code": "class Node {\n    public int val;\n    public Node next, random;\n}\nNode CopyList(Node head) {\n    var map = new Dictionary<Node, Node>();\n    for (var p = head; p != null; p = p.next) {\n        map[p] = new Node { val = p.val };\n    }\n    for (var p = head; p != null; p = p.next) {\n        Node c = map[p];\n        if (p.next != null) c.next = map[p.next];\n        if (p.random != null) {\n            c.random = map[p.random];\n        }\n    }\n    return head == null ? null : map[head];\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of nodes. Each pass visits every node once and does O(1) expected dictionary work per node: O(n) time. The dictionary holds n entries and the copy has n new nodes: O(n) space. Hashing a `Node` key is O(1), because the default hash of a class instance comes from its identity, not from its fields."
+    }
+  ],
+  "questions": [
+    {
+      "id": "memory-model-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "The caller of `Median` complains that its array comes back in a different order. Which change fixes that and still returns the same result?",
+      "code": "int Median(int[] a) {\n    Array.Sort(a);\n    return a[a.Length / 2];\n}",
+      "options": [
+        "Write `int[] b = a;` first, then sort and read `b`",
+        "Declare the parameter as `ref int[] a`",
+        "Write `var b = (int[])a.Clone();` first, then sort and read `b`",
+        "Mark the method `static` so that it cannot touch the caller"
+      ],
+      "answer": 2,
+      "explanation": "`a` is a copy of the caller's reference, so `Array.Sort(a)` reorders the caller's one and only array. `Clone` creates a second array with the same values; sorting that one leaves the original alone. `int[] b = a` copies the reference again, so `b` is just another name for the same array. `ref` gives the method more power over the caller's variable, not less, and `static` has nothing to do with which object a parameter refers to.",
+      "after": 5
+    },
+    {
+      "id": "memory-model-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You are writing a `Try...` style method. Which signature lets the caller pass a variable that has not been assigned yet, and makes the compiler check that the method always gives it a value?",
+      "options": [
+        "`bool TryFirst(List<int> list, out int first)`",
+        "`bool TryFirst(List<int> list, ref int first)`",
+        "`bool TryFirst(List<int> list, int first)`",
+        "`bool TryFirst(List<int> list, in int first)`"
+      ],
+      "answer": 0,
+      "explanation": "`out` is made for extra results: the argument may be unassigned at the call, and the method does not compile unless every path assigns it before returning. `ref` also passes the caller's variable, but the caller must assign it first and the method is not obliged to write it. A plain `int` parameter is a copy, so assigning it changes nothing for the caller. `in` passes a read-only reference: the method cannot assign it at all.",
+      "after": 5
+    },
+    {
+      "id": "memory-model-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A recursive DFS works on small inputs, but the process dies on a tree that is a single chain of 1,000,000 nodes. What is the cause, and what is the right fix?",
+      "options": [
+        "The heap is full of nodes; call `GC.Collect()` before starting the traversal",
+        "The stack overflowed; catch `StackOverflowException` and resume the traversal",
+        "Recursion is O(n^2) on a chain-shaped tree; memoise the calls to fix it",
+        "Each call adds a frame to a small stack; loop with your own `Stack<TreeNode>`"
+      ],
+      "answer": 3,
+      "explanation": "Every call that has not returned keeps a frame on the call stack, and a chain of a million nodes means a million frames at once, far more than a stack of about 1 MB can hold. An explicit `Stack<TreeNode>` keeps the pending nodes on the heap, which can grow as far as memory allows, while the loop itself uses a single frame. The heap is not the problem: a million nodes fit easily. `StackOverflowException` cannot be caught; the runtime ends the process. The traversal is O(n) either way, so memoising (storing the results of earlier calls for reuse) changes nothing.",
+      "after": 12
+    },
+    {
+      "id": "memory-model-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You need a small `Point` type with `X` and `Y`. Two points with the same coordinates must be equal under `==` and must find each other as `Dictionary` keys. Which declaration gives you that with no further code?",
+      "options": [
+        "`class Point { public int X, Y; }`",
+        "`record Point(int X, int Y);`",
+        "`struct Point { public int X, Y; }`",
+        "`sealed class Point { public int X, Y; }`"
+      ],
+      "answer": 1,
+      "explanation": "A `record` gets compiler-written `Equals`, `GetHashCode` and `==` that compare the property values, so equal coordinates mean equal points everywhere. A plain `class`, sealed or not, compares by reference: two separately created points are never equal, and a second one will not find the first in a dictionary. The plain `struct` is the tempting one: its built-in `Equals` does compare the fields, so it works as a key, but `==` does not compile for a struct unless you write the operator yourself.",
+      "after": 10
+    },
+    {
+      "id": "memory-model-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A grid search must remember which cells `(r, c)` it has visited, and `seen.Contains(...)` must be true for any cell that was added earlier. Which declaration works with the obvious `Add` and `Contains` calls?",
+      "options": [
+        "`new HashSet<int[]>()`, used with `new[] { r, c }`",
+        "`new HashSet<(int, int)>()`, used with `(r, c)`",
+        "`new HashSet<List<int>>()`, used with `new List<int> { r, c }`",
+        "`new HashSet<object>()`, used with `new[] { r, c }`"
+      ],
+      "answer": 1,
+      "explanation": "A tuple is a value type whose `Equals` and `GetHashCode` compare its items, so a second `(r, c)` with the same numbers is found. Arrays and lists are reference types that compare by identity: `Contains(new[] { r, c })` creates a brand-new object that equals nothing already in the set, so it is always false and the search never notices a visited cell. Typing the set as `object` does not help, because the array inside is still compared by reference.",
+      "after": 10
+    },
+    {
+      "id": "memory-model-q06",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these are **value types**, meaning that assigning one variable to another copies the data itself? Select all that apply.",
+      "options": [
+        "`int`",
+        "`string`",
+        "`int[]`",
+        "`(int r, int c)`",
+        "`char`",
+        "`List<int>`"
+      ],
+      "answers": [
+        0,
+        3,
+        4
+      ],
+      "explanation": "`int` and `char` are built-in value types and a tuple is a struct, so all three are copied in full on assignment. `string`, every array and `List<int>` are reference types: assignment copies only the reference, and both variables then refer to the same object. An `int[]` is a reference type even though its elements are value types. `string` is the odd one: it is a reference type, but because it cannot be modified, sharing it never causes trouble.",
+      "after": 2
+    },
+    {
+      "id": "memory-model-q07",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Inside a method you write `int[] a = new int[3];`. In the model interviewers expect, where does each part live?",
+      "options": [
+        "`a` and the three ints are all in the method's stack frame",
+        "`a` is in the stack frame; the ints are inside an array object on the heap",
+        "`a` and the three ints are all inside one object on the heap",
+        "`a` is on the heap; the three ints are in the method's stack frame"
+      ],
+      "answer": 1,
+      "explanation": "`new` creates the array object on the heap, and the three ints are stored inside that object. The local variable `a` sits in the method's stack frame and holds only a reference to the array. \"Ints are value types, so they are on the stack\" is the usual wrong turn: a value is stored wherever its container is, and here the container is a heap object. When the method returns, the frame and `a` disappear, and the array stays alive only if something else still refers to it.",
+      "after": 1
+    },
+    {
+      "id": "memory-model-q08",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "`Node` is `class Node { public Node next; }`. After the last line runs, which statement about the two `Node` objects is correct?",
+      "code": "var a = new Node();\nvar b = new Node();\na.next = b;\nb.next = a;\na = null;\nb = null;",
+      "options": [
+        "Neither can be reclaimed, because each is still referenced by the other",
+        "Both were freed at once by the two `= null` assignments",
+        "Both are unreachable, so the garbage collector may reclaim both",
+        "They leak until the program calls `GC.Collect()` or `Dispose()`"
+      ],
+      "answer": 2,
+      "explanation": "The collector keeps an object only if it can be reached by following references from a root, such as a local variable of a running method or a static field. Once both locals are null, no root leads to either node, so both are garbage even though they still point at each other: .NET does not count references, so cycles are not a problem. Setting a variable to null frees nothing by itself; the memory is reclaimed whenever the collector next runs, and no manual call is needed.",
+      "after": 11
+    },
+    {
+      "id": "memory-model-q09",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "`var box = new Box();` and `var words = new string[2];` have just run, with `Box` declared as below. Which statements are true? Select all that apply.",
+      "code": "class Box {\n    public int n;\n    public string s;\n    public bool b;\n    public int[] a;\n}",
+      "options": [
+        "`box.n` is 0 and `box.b` is false",
+        "`box.s` is an empty string",
+        "`box.a.Length` is 0",
+        "`words[0]` is null",
+        "`words.Length` is 2",
+        "`box.s.Length` throws `NullReferenceException`"
+      ],
+      "answers": [
+        0,
+        3,
+        4,
+        5
+      ],
+      "explanation": "Fields and array elements start at the default of their type: 0 for numbers, false for `bool`, and null for every reference type. So `box.n` is 0, `box.b` is false, and `box.s`, `box.a` and both elements of `words` are null. A null string is not an empty string and `box.a` is not an empty array: reading `.Length` through either one throws `NullReferenceException`. The array `words` itself does exist, with length 2; only its elements are null.",
+      "after": 9
+    },
+    {
+      "id": "memory-model-q10",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which of these expressions evaluate to `true`? Select all that apply.",
+      "options": [
+        "`(1, 2) == (1, 2)`",
+        "`new[] { 1, 2 } == new[] { 1, 2 }`",
+        "`\"ab\".ToUpper() == \"AB\"`",
+        "`new List<int> { 1 }.Equals(new List<int> { 1 })`",
+        "`new[] { 1, 2 }.SequenceEqual(new[] { 1, 2 })`"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "Tuples compare item by item and strings compare character by character, so both are true even though `ToUpper` produced a new string object. `SequenceEqual` walks two sequences and compares their items, so it is true as well. `==` on arrays and `Equals` on lists ask whether the two sides are the **same object**; each `new` creates a separate object, so both are false whatever the contents are.",
+      "after": 10
+    },
+    {
+      "id": "memory-model-q11",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Two threads run `Work` at the same time, and both were given the **same** `List<int>` as `log`. What do the two threads share?",
+      "code": "void Work(List<int> log) {\n    int count = 0;\n    for (int i = 0; i < 1000; i++) {\n        count++;\n        log.Add(i);\n    }\n}",
+      "options": [
+        "The list object only; each thread has its own `count` and `i` on its own stack",
+        "Both `count` and the list: the variables of a method are shared between threads",
+        "Nothing: each thread gets its own copy of `count` and of the list",
+        "`count` only; the list is copied when it is handed to each thread"
+      ],
+      "answer": 0,
+      "explanation": "Each thread has its own call stack, so each has its own frame for `Work` with its own `count`, its own `i` and its own copy of the reference `log`. Both copies of that reference lead to one list object on the heap, which every thread in the process can reach. So the two loops count independently but call `Add` on the same list, and `List<T>` is not safe for that without a lock (a guard that lets only one thread in at a time; see {{concurrency}}). Passing a list to a method or a thread never copies it.",
+      "after": 12
+    },
+    {
+      "id": "memory-model-q12",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "An interviewer asks when you would declare a type as a `struct` instead of a `class`. Which answer is best?",
+      "options": [
+        "When it is shared and updated from several places, since structs are passed by reference",
+        "For a type with many fields that is passed around a lot, because a struct is never copied",
+        "When the type must derive from a base class, because only structs support inheritance",
+        "For small, value-like data such as a point, which is copied on assignment and has no identity"
+      ],
+      "answer": 3,
+      "explanation": "A struct is a value type: assigning it or passing it copies all of its fields, and two structs with the same fields are interchangeable. That suits small, simple values such as coordinates, and it is why tuples are structs. Something that must be shared and updated through several variables needs a class, because every struct variable holds its own copy. Large structs are expensive precisely because they are copied, and a struct cannot inherit from another struct or class at all.",
+      "after": 8
+    },
+    {
+      "id": "memory-model-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the method and the call so that after the call `x` is 2 and `y` is 1.",
+      "code": "void Swap([[1]] int a, ref int b) {\n    int t = a;\n    a = b;\n    b = t;\n}\nint x = 1, y = 2;\nSwap([[2]], ref y);",
+      "blanks": [
+        {
+          "options": [
+            "out",
+            "ref",
+            "in"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "x",
+            "out x",
+            "ref x"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`ref` makes the parameter another name for the caller's variable, so assigning `a` and `b` inside the method changes `x` and `y`. It must be written at the call as well: `Swap(ref x, ref y)`. With `out`, the method may not read `a` before assigning it, so `int t = a` does not compile. With `in` the parameter is read-only and `a = b` does not compile. Passing plain `x` to a `ref` parameter is also a compile error.",
+      "after": 5
+    },
+    {
+      "id": "memory-model-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`Copy` must return a grid with the same values as `src`, such that changing a cell of the result never changes `src`. Complete it.",
+      "code": "int[][] Copy(int[][] src) {\n    var res = new [[1]];\n    for (int r = 0; r < src.Length; r++) {\n        res[r] = [[2]];\n    }\n    return res;\n}",
+      "blanks": [
+        {
+          "options": [
+            "int[src.Length][]",
+            "int[src.Length]",
+            "int[][src.Length]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "src[r]",
+            "new int[src[r].Length]",
+            "(int[])src[r].Clone()"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A jagged array is an outer array of references to row arrays, written `new int[rows][]`, and its rows start out null. Each row of the result must be a **new** array holding the same values, which is what `Clone` produces (it returns `object`, hence the cast). `res[r] = src[r]` copies only the reference, so both grids would share every row and a write to one would show in the other. `new int[src[r].Length]` gives independent rows, but they are full of zeros.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`map` is a `Dictionary<string, List<int>>`. Complete the method so that `x` is added to the list stored under `key`, creating that list on first use.",
+      "code": "void AddTo(string key, int x) {\n    if (!map.TryGetValue(key, out var list)) {\n        list = new List<int>();\n        [[1]];\n    }\n    [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "list = map[key]",
+            "map[key] = list",
+            "map[key] = null"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "list.Add(x)",
+            "map[key] = list",
+            "list = new List<int> { x }"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "After a failed `TryGetValue`, `list` is null, so a new list is created and its reference is stored in the dictionary with `map[key] = list`. From then on the local variable and the dictionary entry refer to the same object, so `list.Add(x)` is visible through `map[key]` with no second write. Reading `map[key]` for a missing key throws, and storing null leaves the new list unreachable from the dictionary. `list = new List<int> { x }` would re-point the local variable only; the list in the dictionary would never receive `x`.",
+      "after": 5
+    },
+    {
+      "id": "memory-model-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`name` may be null. Complete the line so that `len` is the number of characters in `name`, or 0 when `name` is null, without throwing.",
+      "code": "int Length(string name) {\n    int len = [[1]];\n    return len;\n}",
+      "blanks": [
+        {
+          "options": [
+            "name.Length",
+            "name.Length ?? 0",
+            "name?.Length ?? 0",
+            "name?.Length"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`name?.Length` evaluates to null instead of throwing when `name` is null, and its type is `int?`, an int that can also be null. `?? 0` then replaces that null with 0 and gives a plain `int`. `name.Length` throws `NullReferenceException` for a null string. `name.Length ?? 0` does not compile, because `??` needs a left side that can be null and an `int` cannot. `name?.Length` alone does not compile either: an `int?` cannot be stored in an `int` without dealing with the null case.",
+      "after": 9
+    },
+    {
+      "id": "memory-model-q17",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines to build `copy`, a grid with the same values as `src` that shares no row with it.",
+      "lines": [
+        "var copy = new int[src.Length][];",
+        "for (int r = 0; r < src.Length; r++) {",
+        "    copy[r] = new int[src[r].Length];",
+        "    for (int c = 0; c < src[r].Length; c++) {",
+        "        copy[r][c] = src[r][c];",
+        "    }",
+        "}"
+      ],
+      "explanation": "The outer array comes first; its rows start as null. For each row, allocate a new row array **before** the inner loop, then copy the values cell by cell. Allocating inside the inner loop would replace the row on every cell and keep only the last value, and writing `copy[r][c]` before the row exists throws `NullReferenceException`. The result shares nothing with `src`, which is what makes it a deep copy.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the body of `bool TryFirst(List<int> list, out int first)`. For a null or empty list it sets `first` to 0 and returns false; otherwise it sets `first` to the first item and returns true.",
+      "lines": [
+        "if (list == null || list.Count == 0) {",
+        "    first = 0;",
+        "    return false;",
+        "}",
+        "first = list[0];",
+        "return true;"
+      ],
+      "explanation": "The guard comes first, because `list[0]` on an empty list throws and `list.Count` on a null list throws; `||` tests for null before it touches `Count`. An `out` parameter must be assigned on every path before the method returns, so `first = 0` has to come before `return false`, even though the caller is expected to ignore it. Only after the guard is it safe to read `list[0]`.",
+      "after": 9
+    },
+    {
+      "id": "memory-model-q19",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "For [1, 2, 3] this should return the three lists [1], [1, 2] and [1, 2, 3]. Instead every entry of the result shows [1, 2, 3]. Tap the line that stores an alias where a copy is needed.",
+      "code": "List<List<int>> Prefixes(int[] a) {\n    var res = new List<List<int>>();\n    var cur = new List<int>();\n    foreach (int x in a) {\n        cur.Add(x);\n        res.Add(cur);\n    }\n    return res;\n}",
+      "bugLine": 6,
+      "fix": "        res.Add(new List<int>(cur));",
+      "explanation": "`res.Add(cur)` stores a reference to the one list `cur`, so after the loop `res` holds three references to the same object and each shows its final contents. `new List<int>(cur)` copies the current items into a fresh list, a snapshot that later `Add` calls cannot touch. `cur.Add(x)` is correct: the working list is meant to keep growing. The same bug appears in backtracking whenever the current path is added to the results without being copied.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q20",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Reset` is meant to count the call in `hits[0]` and empty the caller's list, so `Run` should return 1. It returns 4. Tap the buggy line.",
+      "code": "void Reset(List<int> list, int[] hits) {\n    hits[0]++;\n    list = new List<int>();\n}\nint Run() {\n    var a = new List<int> { 1, 2, 3 };\n    var hits = new int[1];\n    Reset(a, hits);\n    return a.Count + hits[0];\n}",
+      "bugLine": 3,
+      "fix": "    list.Clear();",
+      "explanation": "`list` is the method's own copy of the reference. Assigning a new list to it re-points that copy and leaves the caller's variable `a`, and the object it refers to, untouched, so `a.Count` stays 3. `list.Clear()` works through the reference and empties the one list that both variables share. `hits[0]++` on the line above is correct for the same reason: it changes the shared array, not the parameter. Passing `list` with `ref` would need both the declaration and the call to change.",
+      "after": 4
+    },
+    {
+      "id": "memory-model-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should count the rows of `grid` that differ in content, so the rows [1, 2], [3, 4], [1, 2] should give 2. It returns 1 for every non-empty grid. Tap the buggy line.",
+      "code": "int DistinctRows(int[][] grid) {\n    var set = new HashSet<string>();\n    int cnt = 0;\n    foreach (int[] row in grid) {\n        if (set.Add(row.ToString())) cnt++;\n    }\n    return cnt;\n}",
+      "bugLine": 5,
+      "fix": "        if (set.Add(string.Join(\",\", row))) cnt++;",
+      "explanation": "An array does not override `ToString`, so `row.ToString()` returns the type name `System.Int32[]` for every row. All the keys are therefore the same string and only the first `Add` succeeds. `string.Join(\",\", row)` builds a key from the values of the row, and strings compare by content, so equal rows collide and different rows do not. `HashSet<string>` is the right choice here: a `HashSet<int[]>` would compare rows by reference and count every row as distinct.",
+      "after": 18
+    },
+    {
+      "id": "memory-model-q22",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Which snippet creates a 3 x 4 grid of zeros in which every row is its own array?",
+      "optionsAreCode": true,
+      "options": [
+        "var g = new int[3][];\nvar row = new int[4];\nfor (int r = 0; r < 3; r++) g[r] = row;",
+        "var g = Enumerable\n    .Repeat(new int[4], 3)\n    .ToArray();",
+        "var g = new int[3][];\nArray.Fill(g, new int[4]);",
+        "var g = new int[3][];\nfor (int r = 0; r < 3; r++) {\n    g[r] = new int[4];\n}"
+      ],
+      "answer": 3,
+      "explanation": "`new int[4]` inside the loop runs three times and produces three separate row arrays. In the other snippets it runs **once**: the single row is assigned to every index by hand, repeated by `Enumerable.Repeat`, or handed to `Array.Fill`, and each of those copies the reference, not the array. The result looks right until you write one cell: `g[0][0] = 5` then shows up in all three rows.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q23",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "The caller holds `int[] data` of length 4 and calls `Grow` with it (writing `ref` or `out` at the call if the signature needs it). Which version compiles and leaves the caller's `data` referring to an array of length 8?",
+      "optionsAreCode": true,
+      "options": [
+        "void Grow(int[] a) {\n    a = new int[a.Length * 2];\n}",
+        "void Grow(ref int[] a) {\n    a = new int[a.Length * 2];\n}",
+        "void Grow(int[] a) {\n    Array.Resize(ref a, a.Length * 2);\n}",
+        "void Grow(out int[] a) {\n    a = new int[a.Length * 2];\n}"
+      ],
+      "answer": 1,
+      "explanation": "Making the caller's variable refer to a different array means assigning to that variable, which only a `ref` parameter can do here. With a plain parameter, `a = new int[...]` re-points the method's own copy of the reference. `Array.Resize(ref a, ...)` has the same flaw: it replaces the array held by the local parameter `a`, and the caller still holds the old one. The `out` version does not compile, because an `out` parameter counts as unassigned on entry and `a.Length` reads it first.",
+      "after": 5
+    },
+    {
+      "id": "memory-model-q24",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "void F(int[][] g, int[] row) {\n    row[0] = 7;\n    g[1] = row;\n    row = new[] { 5, 5 };\n    g[0] = row;\n    row[1] = 6;\n}\nint[][] grid = { new[] { 1, 1 }, new[] { 2, 2 } };\nF(grid, grid[0]);\nConsole.WriteLine(string.Join(\",\", grid[0])\n    + \" \" + string.Join(\",\", grid[1]));",
+      "options": [
+        "7,1 2,2",
+        "5,6 5,6",
+        "5,6 7,1",
+        "5,5 7,1",
+        "1,1 2,2"
+      ],
+      "answer": 2,
+      "explanation": "`row` starts as an alias of `grid[0]`, so `row[0] = 7` turns that array into [7, 1], and `g[1] = row` stores the same array in slot 1 of the caller's outer array. `row = new[] { 5, 5 }` re-points only the local variable; the old array stays where it was stored. `g[0] = row` puts the new array in slot 0, and `row[1] = 6` changes it to [5, 6] after it was stored, which still shows because the slot holds a reference. Result: slot 0 is [5, 6] and slot 1 is [7, 1]. Writes to `g[...]` and to array elements are changes to shared objects; only the assignment to `row` itself is local.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q25",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code": "void F(int[] a, int n) {\n    a[0] = 7;\n    a = new int[] { 0, 0 };\n    a[1] = 8;\n    n = 9;\n}\nint[] arr = { 1, 2 };\nint k = 3;\nF(arr, k);\nConsole.WriteLine($\"{arr[0]} {arr[1]} {k}\");",
+      "options": [
+        "7 8 3",
+        "7 2 3",
+        "0 8 3",
+        "1 2 3"
+      ],
+      "answer": 1,
+      "explanation": "`a[0] = 7` writes through the copied reference into the caller's array, so `arr[0]` becomes 7. `a = new int[] { 0, 0 }` then re-points the parameter at a different array, so `a[1] = 8` goes into that new array and the caller never sees it. `n` is a copy of `k`, so `n = 9` changes nothing outside. The caller prints 7, 2 and 3. \"7 8 3\" forgets that `a` was re-pointed, \"0 8 3\" assumes that the reassignment replaced the caller's array, and \"1 2 3\" assumes that the array was copied on the way in.",
+      "after": 4
+    },
+    {
+      "id": "memory-model-q26",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`S` is `struct S { public int V; }` and `C` is `class C { public int V; }`. What does this print?",
+      "code": "var s1 = new S { V = 1 };\nvar s2 = s1;\ns2.V = 5;\nvar c1 = new C { V = 1 };\nvar c2 = c1;\nc2.V = 5;\nConsole.WriteLine(s1.V + \" \" + c1.V);",
+      "options": [
+        "1 5",
+        "5 5",
+        "1 1",
+        "5 1"
+      ],
+      "answer": 0,
+      "explanation": "`s2 = s1` copies the struct's data, so `s2` is an independent value and changing it leaves `s1.V` at 1. `c2 = c1` copies a reference, so `c1` and `c2` name the same object and the write through `c2` is visible through `c1`: 5. \"5 5\" treats the struct like a class, \"1 1\" treats the class like a struct, and \"5 1\" has the two rules the wrong way round.",
+      "after": 8
+    },
+    {
+      "id": "memory-model-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "int[][] g = { new[] { 1, 2 }, new[] { 3, 4 } };\nvar h = (int[][])g.Clone();\nh[0][0] = 9;\nh[1] = new[] { 7, 7 };\nConsole.WriteLine(g[0][0] + \" \" + g[1][0]);",
+      "options": [
+        "1 3",
+        "9 7",
+        "1 7",
+        "9 3"
+      ],
+      "answer": 3,
+      "explanation": "`Clone` on a jagged array is a shallow copy: `h` is a new outer array, but its two slots hold the same row references as `g`. `h[0][0] = 9` writes into the row that both share, so `g[0][0]` is 9. `h[1] = new[] { 7, 7 }` replaces a slot of `h`'s own outer array, which `g` does not share, so `g[1]` is still [3, 4]. \"1 3\" would need a deep copy, and \"9 7\" would be right if `h` were just another name for `g`.",
+      "after": 6
+    },
+    {
+      "id": "memory-model-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print, from the first line to the third?",
+      "code": "object a = 5;\nobject b = 5;\nint c = 5;\nConsole.WriteLine(a == b);\nConsole.WriteLine(a.Equals(b));\nConsole.WriteLine(c == (int)b);",
+      "options": [
+        "True True True",
+        "False False True",
+        "False True True",
+        "True False True"
+      ],
+      "answer": 2,
+      "explanation": "Storing an `int` in an `object` variable boxes it: each assignment creates a separate object on the heap holding 5. `==` between two `object` variables compares references, and the two boxes are different objects: False. `Equals` is a virtual method, so the boxed int compares values: True. `(int)b` unboxes back to a plain int, and `==` on two ints compares values: True. Expecting True on the first line is the usual mistake, by analogy with `5 == 5`.",
+      "after": 11
+    },
+    {
+      "id": "memory-model-q29",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code": "void Shout(string s) {\n    s = s.ToUpper() + \"!\";\n}\nstring a = \"hi\";\nstring b = a;\nb += \"?\";\na.Replace(\"h\", \"H\");\nShout(a);\nConsole.WriteLine(a + \" \" + b);",
+      "options": [
+        "HI! hi?",
+        "Hi hi?",
+        "hi? hi?",
+        "hi hi?"
+      ],
+      "answer": 3,
+      "explanation": "Strings cannot be changed. `b += \"?\"` builds a new string for `b` and leaves the object `a` refers to alone. `a.Replace(...)` returns a new string that is thrown away. Inside `Shout`, `s = ...` re-points the method's own parameter, which the caller never sees. So `a` is still \"hi\" and `b` is \"hi?\". \"hi? hi?\" assumes that `b` and `a` stayed aliases, \"Hi hi?\" assumes that `Replace` works in place, and \"HI! hi?\" assumes that a method can replace the caller's string.",
+      "after": 7
+    },
+    {
+      "id": "memory-model-q30",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code": "var list = new List<(int x, int y)> { (1, 1) };\nvar p = list[0];\np.x = 9;\nvar arr = new (int x, int y)[] { (1, 1) };\narr[0].x = 9;\nConsole.WriteLine(list[0].x + \" \" + arr[0].x);",
+      "options": [
+        "1 9",
+        "9 9",
+        "1 1",
+        "9 1"
+      ],
+      "answer": 0,
+      "explanation": "A tuple is a struct. `list[0]` returns a **copy** of the item, so `p.x = 9` changes only the local `p` and the list still holds (1, 1). An array element is a variable in its own right, so `arr[0].x = 9` changes the stored tuple in place. The output is \"1 9\". \"9 9\" treats the tuple like a class, and \"1 1\" assumes that every access makes a copy; the difference between a list indexer and an array element is the point.",
+      "after": 8
+    },
+    {
+      "id": "memory-model-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `b.Count` and `c.Count` after this code runs?",
+      "code": "var a = new List<int> { 1, 2 };\nvar b = a;\nvar c = new List<int>(a);\na.Add(3);",
+      "options": [
+        "2 and 2",
+        "3 and 3",
+        "3 and 2",
+        "2 and 3"
+      ],
+      "answer": 2,
+      "explanation": "`b = a` copies the reference, so `a` and `b` are two names for one list and the `Add` shows through both: 3. `new List<int>(a)` builds a separate list holding the items `a` had at that moment, so `c` still has 2. Answering 2 and 2 treats assignment as a copy, and 3 and 3 treats the explicit copy as an alias."
+    },
+    {
+      "id": "memory-model-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A caller runs `var mine = Make();`. What happens when `Make` returns?",
+      "code": "List<int> Make() {\n    var list = new List<int> { 1, 2 };\n    return list;\n}",
+      "options": [
+        "Its frame and the list object go; `mine` gets a copy",
+        "Its frame goes, with `list`; the object stays on the heap",
+        "Its frame stays for as long as `mine` is in use",
+        "Its frame goes; the object moves from stack to heap"
+      ],
+      "answer": 1,
+      "explanation": "Returning removes the frame of `Make`, and the local variable `list` disappears with it. The list object was created on the heap, and `mine` now holds a reference to it, so it stays alive: an object lives for as long as something still refers to it. Nothing is copied and nothing moves; only the reference was handed back."
+    },
+    {
+      "id": "memory-model-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "While `Run` is executing, where is the number 3 stored?",
+      "code": "class Counter { public int hits; }\nvoid Run() {\n    var c = new Counter();\n    c.hits = 3;\n}",
+      "options": [
+        "In the stack frame of `Run`, as `int` is a value type",
+        "In the variable `c`, which holds the object's data",
+        "In a separate heap object that the `Counter` refers to",
+        "Inside the `Counter` object, which is on the heap"
+      ],
+      "answer": 3,
+      "explanation": "A value is stored wherever its variable is, and `hits` is a field of the `Counter` object, so the 3 sits inside that object on the heap. \"Value types live on the stack\" is only true of locals and parameters. The variable `c` is in the stack frame, but it holds only a reference to the object, not the object's data."
+    },
+    {
+      "id": "memory-model-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `p` hold after this code runs?",
+      "code": "int[] p = { 1, 2 };\nint[] q = p;\nq[0] = 8;\nq = new int[] { 5, 5 };\nq[1] = 9;",
+      "options": [
+        "8, 2",
+        "1, 2",
+        "8, 9",
+        "5, 9"
+      ],
+      "answer": 0,
+      "explanation": "`q = p` makes both names point at one array, so `q[0] = 8` changes the array that `p` sees. `q = new int[] { 5, 5 }` re-points only `q`; from then on `q[1] = 9` goes into the new array and `p` is untouched: 8, 2. Answering 8, 9 misses the re-pointing, and 5, 9 assumes that re-pointing `q` drags `p` along."
+    },
+    {
+      "id": "memory-model-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `a` and `x[0]` after this code runs?",
+      "code": "int a = 4;\nint b = a;\nb += 3;\nvar x = new List<int> { a };\nvar y = x;\ny[0] = b;",
+      "options": [
+        "7 and 7",
+        "4 and 4",
+        "7 and 4",
+        "4 and 7"
+      ],
+      "answer": 3,
+      "explanation": "`b = a` copies the number, so `b += 3` makes `b` 7 and leaves `a` at 4. `y = x` copies a reference, so `x` and `y` name one list and `y[0] = b` writes the 7 into the list that `x` sees. Both lines are plain assignments; what differs is what the variable holds, a value or a reference."
+    },
+    {
+      "id": "memory-model-c06",
+      "after": 7,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the second line so that `n` ends up as 2.",
+      "code": "string s = \"  hi  \";\n[[1]];\nint n = s.Length;",
+      "blanks": [
+        {
+          "options": [
+            "s.Trim()",
+            "s = s.Trim()",
+            "s.Replace(\" \", \"\")"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`Trim` returns a new string without the surrounding spaces; it cannot change `s`, because a string is immutable. Only `s = s.Trim()` stores that result, so `s` becomes `hi` and `n` is 2. `s.Trim()` and `s.Replace(...)` on a line of their own build a new string and throw it away, leaving `n` at 6."
+    },
+    {
+      "id": "memory-model-c07",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The method is still running after these three lines. Which of the two arrays can the garbage collector reclaim?",
+      "code": "var a = new int[100];\nvar b = a;\na = new int[5];",
+      "options": [
+        "The array of 100: `a` no longer refers to it",
+        "The array of 5: it was created last",
+        "Neither: both are still reachable",
+        "Both, as soon as the collector next runs"
+      ],
+      "answer": 2,
+      "explanation": "An object can be reclaimed only when no chain of references from a root leads to it. The array of 100 is still reachable through the local `b`, and the array of 5 through `a`, so neither is garbage. Re-pointing `a` removed one reference to the first array, but the collector asks whether an object can be reached at all, not whether a particular variable still points at it."
+    },
+    {
+      "id": "memory-model-c08",
+      "after": 11,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which of these lines boxes the number 5?",
+      "options": [
+        "`int x = 5;`",
+        "`long y = 5;`",
+        "`object o = 5;`",
+        "`var list = new List<int> { 5 };`"
+      ],
+      "answer": 2,
+      "explanation": "Boxing happens when a value type is stored in a variable of type `object`: the runtime allocates a small heap object and copies the 5 into it. `int x` and `long y` hold the number directly. A `List<int>` is a heap object, but it stores its ints directly inside its own array, so no box is made for the 5."
+    },
+    {
+      "id": "memory-model-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Each method below is called with a variable of the caller, and `Person` is a class. Which one cannot do its job unless its parameter is declared with `ref`?",
+      "options": [
+        "`void AddOne(List<int> list)`: appends 1 to the list",
+        "`void Zero(int[] a)`: sets every element to 0",
+        "`void Bump(int n)`: adds 1 to the caller's `int`",
+        "`void Rename(Person p)`: sets `p.Name`"
+      ],
+      "answer": 2,
+      "explanation": "Changing what is inside an object needs only the plain reference: the list, the array and the `Person` are each one object that the caller and the method share. An `int` is a value type, so `Bump` receives a copy, and adding 1 to the copy changes nothing for the caller. Only `ref int n` makes the parameter the caller's variable itself."
+    },
+    {
+      "id": "memory-model-c10",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `rows[0].Count` and `rows.Count` after this code runs?",
+      "code": "var rows = new List<List<int>> {\n    new List<int> { 1 },\n    new List<int> { 2 }\n};\nvar copy = new List<List<int>>(rows);\ncopy[0].Add(9);\ncopy.RemoveAt(1);",
+      "options": [
+        "1 and 2",
+        "2 and 2",
+        "2 and 1",
+        "1 and 1"
+      ],
+      "answer": 1,
+      "explanation": "`new List<List<int>>(rows)` is a shallow copy: a new outer list whose items are the same inner lists. `copy[0].Add(9)` therefore changes an inner list that `rows` shares, so `rows[0].Count` is 2. `copy.RemoveAt(1)` changes only the new outer list, so `rows` still has 2 rows. 1 and 2 would need a deep copy, and 2 and 1 would be right if `copy` were just another name for `rows`."
+    },
+    {
+      "id": "memory-model-c11",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`NewGrid` and `DeepCopy` are the template's methods. What is `res` after this code runs?",
+      "code": "var g = NewGrid(2, 2);\nvar h = DeepCopy(g);\nvar k = g;\ng[1][0] = 4;\nint res = h[1][0] * 10 + k[1][0];",
+      "options": [
+        "0",
+        "4",
+        "40",
+        "44"
+      ],
+      "answer": 1,
+      "explanation": "`DeepCopy` gives `h` its own outer array and its own rows, so the write to `g[1][0]` never reaches it and `h[1][0]` is still 0. `k = g` is only a second name for the same grid, so `k[1][0]` is 4, and 0 * 10 + 4 = 4. 44 treats the deep copy as an alias, and 0 treats the plain assignment as a copy."
+    },
+    {
+      "id": "memory-model-c12",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`Snapshot` is the template's method. What are `res[0].Count` and `res[1].Count` at the end?",
+      "code": "var res = new List<List<int>>();\nvar path = new List<int> { 7 };\nSnapshot(path, res);\npath.Add(8);\nSnapshot(path, res);\npath.Clear();",
+      "options": [
+        "0 and 0",
+        "2 and 2",
+        "1 and 1",
+        "1 and 2"
+      ],
+      "answer": 3,
+      "explanation": "Each call stores `new List<int>(path)`, a copy of the path as it is at that moment: first [7], then [7, 8]. Later changes to `path`, including `Clear()`, cannot touch those copies, so the counts are 1 and 2. 0 and 0 is what `res.Add(path)` would give: two references to the one working list, which ends up empty."
+    },
+    {
+      "id": "memory-model-c13",
+      "after": 15,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "`path` is a `List<int>` holding `n` items. What do `var a = path;` and `var b = new List<int>(path);` each cost?",
+      "options": [
+        "O(1) and O(n)",
+        "O(n) and O(n)",
+        "O(1) and O(1)",
+        "O(n) and O(1)"
+      ],
+      "answer": 0,
+      "explanation": "Assigning a reference copies one address, however large the list is: O(1), and nothing is allocated. `new List<int>(path)` builds a second list and copies the n items across: O(n) time and space. That difference is why C# never copies an object unless you ask, and why snapshotting a path for every result adds O(n) per result."
+    },
+    {
+      "id": "memory-model-c14",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What is `n` after this code runs?",
+      "code": "List<int> x = null;\nx ??= new List<int> { 1 };\nx ??= new List<int> { 2, 3 };\nint n = x.Count;",
+      "options": [
+        "2",
+        "1",
+        "3",
+        "It throws `NullReferenceException`"
+      ],
+      "answer": 1,
+      "explanation": "`x ??= value` assigns only when `x` is null. The first `??=` finds null and stores the one-item list; the second finds a list already there and does nothing, so `n` is 1. 2 would be right if `??=` always assigned, and nothing throws, because `x` is no longer null when `Count` is read."
+    },
+    {
+      "id": "memory-model-c15",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`Reversed` and `ReverseInPlace` are this card's methods. What are `x[0]` and `y[0]` after this code runs?",
+      "code": "int[] x = { 1, 2, 3 };\nint[] y = Reversed(x);\nReverseInPlace(x);\ny[0] = 9;",
+      "options": [
+        "9 and 9",
+        "1 and 9",
+        "3 and 9",
+        "3 and 3"
+      ],
+      "answer": 2,
+      "explanation": "`Reversed` fills a new array, so `y` is [3, 2, 1] and `x` is untouched. `ReverseInPlace(x)` writes through its copy of the reference into the caller's array, so `x` becomes [3, 2, 1] too, but it is still a different object from `y`. `y[0] = 9` therefore changes only `y`. 9 and 9 treats the two arrays as one, and 1 and 9 assumes that a method cannot change the caller's array."
+    },
+    {
+      "id": "memory-model-c16",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is the card's `Dfs` with its last line, `path.RemoveAt(path.Count - 1);`, deleted. What does `res` hold after `Dfs(a, 0, new List<int>(), res)` for `a = [1, 2]`?",
+      "code": "void Dfs(int[] a, int i, List<int> path,\n         List<List<int>> res) {\n    if (i == a.Length) {\n        res.Add(new List<int>(path));\n        return;\n    }\n    Dfs(a, i + 1, path, res);\n    path.Add(a[i]);\n    Dfs(a, i + 1, path, res);\n}",
+      "options": [
+        "[], [2], [1], [1, 2]",
+        "[], [2], [2, 1], [2, 1, 2]",
+        "[], [], [], []",
+        "[2, 1, 2] four times"
+      ],
+      "answer": 1,
+      "explanation": "Every call shares the one `path`, so an item that is never removed stays in it for every later call. The first two leaves store [] and [2]; the 2 is still there when 1 is added, giving [2, 1], and then 2 is added again: [2, 1, 2]. The snapshots are still separate lists, which rules out four identical entries; that would be the `res.Add(path)` bug, a different one."
+    },
+    {
+      "id": "memory-model-c17",
+      "after": 18,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`DistinctRows` is changed to build its keys with `string.Join(\"\", row)`, with no separator. Which pair of different rows would it now count as one?",
+      "options": [
+        "[1, 2] and [2, 1]",
+        "[11, 1] and [1, 11]",
+        "[10, 2] and [1, 2]",
+        "[5, 0] and [0, 5]"
+      ],
+      "answer": 1,
+      "explanation": "Without a separator the digits run together: [11, 1] and [1, 11] both become `111`, so the second `Add` returns false and one row is lost. The other pairs still give different text: `12` and `21`, `102` and `12`, `50` and `05`. A separator such as a comma keeps the boundary between the numbers in the key."
+    },
+    {
+      "id": "memory-model-c18",
+      "after": 19,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`CopyList` runs on a list of 4 nodes, two of which hold the value 7. How many entries does `map` hold after the first loop, and why?",
+      "options": [
+        "3: the two nodes holding 7 are equal keys",
+        "4: `Node` keys are compared by reference",
+        "4, but only if `Node` overrides `Equals`",
+        "8: one entry per old node and one per new node"
+      ],
+      "answer": 1,
+      "explanation": "`Node` is a plain class, so the dictionary compares keys by reference: four different node objects are four different keys, whatever values they hold. That is exactly what the copy needs, one new node per old node. If `Node` overrode `Equals` to compare `val`, the two 7s would collapse into one key and the copy would lose a node. Only old nodes are keys; the new nodes are the values."
+    }
+  ]
+}

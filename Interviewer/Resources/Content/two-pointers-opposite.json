@@ -1,0 +1,1011 @@
+{
+  "id": "two-pointers-opposite",
+  "title": "Two Pointers (Opposite Direction)",
+  "tagline": "Start one index at each end and walk them inward, discarding one candidate per step, so an O(n^2) pair search becomes O(n).",
+  "lesson": {
+    "idea": "Put `l` on the first element and `r` on the last. Each step looks only at the pair `(l, r)` and then moves one pointer inward (sometimes both). The loop ends when they meet, so there are at most n steps instead of the roughly n^2 / 2 pairs a brute force would test, and nothing is stored but the two indices: O(n) time, O(1) extra space.\n\nThe whole pattern rests on an **elimination argument**: from what you see at `(l, r)` you must be able to prove that one of the two endpoints cannot be part of any answer that is still undiscovered.\n\nTake the classic case: a sorted array and two values that must add up to a target. If `a[l] + a[r]` is too small, then `a[l]` is too small with every partner that is left (`a[r]` is the biggest one available), so `l` is dead and you move it. If the sum is too big, `a[r]` is dead by the mirror argument.\n\nThe invariant (the statement that stays true after every step) is: every pair that uses an index outside `[l, r]` has already been ruled out or recorded. If you cannot say why the pointer you move is safe to discard, the pattern does not apply, however tempting the two ends look.",
+    "deepDive": [
+      {
+        "title": "The problem: finding a pair",
+        "blocks": [
+          {
+            "text": "You have a **sorted** array and a target, and you must find two elements that add up to the target. This is the simplest member of a family: questions whose answer is a **pair of positions** in a sequence.\n\nThe obvious approach tries every pair: for each `i`, try every `j` after it. An array of n elements has n * (n - 1) / 2 pairs. That is 15 pairs for 6 elements, but about 5 billion for 100,000 elements. This is what O(n^2) means in practice: fine on the whiteboard example, far too slow on the real input.\n\nNotice that the brute force never uses the fact that the array is sorted. The two-pointer technique does, and that lets one comparison throw away many pairs at once."
+          }
+        ]
+      },
+      {
+        "title": "One pointer at each end",
+        "blocks": [
+          {
+            "text": "A **pointer** here is just an index variable. Put `l` (left) on the first element and `r` (right) on the last, and look at the one pair they mark."
+          },
+          {
+            "figure": "target = 18\n\nindex:   0   1   2   3   4   5\nvalue:   1   4   6   9  12  15\n         l                   r\n\n1 + 15 = 16, too small"
+          },
+          {
+            "text": "Which pointer moves? The sum must grow. 15 is the **largest** partner there is, so if 1 is too small even with 15, it is too small with every other partner. 1 cannot be in any answer: discard it with `l++`. One comparison just ruled out five pairs.\n\nThe mirror case: if the sum is too big, look at `a[r]`. Its partner `a[l]` is the **smallest** one left, so `a[r]` overshoots with every partner. Discard it with `r--`.\n\nWhat the pointers mean at every moment: every pair that could still be an answer has both of its elements inside `[l..r]`. Everything outside has been proved useless."
+          }
+        ]
+      },
+      {
+        "title": "The search, step by step",
+        "blocks": [
+          {
+            "figure": "a = [1, 4, 6, 9, 12, 15], target = 18\n\nstep  l  r  sum          move\n1     0  5  1 + 15 = 16  small, l++\n2     1  5  4 + 15 = 19  big,   r--\n3     1  4  4 + 12 = 16  small, l++\n4     2  4  6 + 12 = 18  found"
+          },
+          {
+            "text": "Four sums were computed, not 15. At step 2 the pointer that moved is `r`: 15 overshoots even with 4, the smallest value still in play, so 15 is finished."
+          }
+        ]
+      },
+      {
+        "title": "Why no pair is skipped",
+        "blocks": [
+          {
+            "text": "Picture every pair as a cell in a grid: the row is the left index, the column is the right index. The number in a cell is the step of the trace above that ruled that pair out."
+          },
+          {
+            "figure": "     r=1 r=2 r=3 r=4 r=5\nl=0   1   1   1   1   1\nl=1       3   3   3   2\nl=2           .   =   2\nl=3               .   2\nl=4                   2"
+          },
+          {
+            "text": "Step 1 crossed out the whole row `l = 0`. Step 2 crossed out the whole column `r = 5`. Step 3 crossed out the rest of row `l = 1`. Step 4 landed on the answer, marked `=`. The two cells marked `.` were never needed because the search stopped.\n\nEvery step removes a whole row or a whole column of what is left, and there are only n of each. That is how at most n - 1 steps account for all n * (n - 1) / 2 pairs.\n\nThis argument **is** the technique. Before you move a pointer you must be able to say why the element left behind cannot be part of any answer still to be found. For a pair sum on unsorted data you cannot say it, and the loop quietly walks past answers.\n\nSorted order is the usual source of that argument, but not the only one. In the worked problem Container With Most Water the heights are unsorted and the argument comes from geometry: the shorter of the two lines can only do worse with a nearer partner, so it is the one to discard."
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "code": "bool HasPair(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int sum = a[l] + a[r];\n        if (sum == target) return true;\n        if (sum < target) {\n            l++;    // a[l] is too small\n        } else {\n            r--;    // a[r] is too big\n        }\n    }\n    return false;\n}"
+          },
+          {
+            "bullets": [
+              "`r` starts at `a.Length - 1`, the last valid index. An empty array gives `r = -1` and the loop never runs.",
+              "`while (l < r)` stops when the pointers meet, so one element is never paired with itself.",
+              "Exactly one pointer moves per pass. The gap `r - l` starts at n - 1 and shrinks by one each time: at most n - 1 passes.",
+              "Not sorted yet? `Array.Sort(a)` sorts in place in O(n log n), but the original positions are lost."
+            ]
+          },
+          {
+            "text": "The lesson's template is this same loop, returning the two indices."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: mirror checks and swaps",
+        "blocks": [
+          {
+            "text": "The second use needs no sorting and no elimination argument, because the work itself is symmetric. To reverse in place, swap the outermost pair and step both pointers inward."
+          },
+          {
+            "code": "void Reverse(char[] s) {\n    int l = 0, r = s.Length - 1;\n    while (l < r) {\n        (s[l], s[r]) = (s[r], s[l]);\n        l++;\n        r--;\n    }\n}"
+          },
+          {
+            "figure": "s t r e a m    start\nm t r e a s    swap 0 and 5\nm a r e t s    swap 1 and 4\nm a e r t s    swap 2 and 3, then stop"
+          },
+          {
+            "text": "The tuple assignment swaps two slots without a temporary variable. Both pointers move every pass, so there are n / 2 passes. With an odd length the pointers meet on the middle element, which is already in its place.\n\nA palindrome test is the same walk with a comparison in place of the swap: return `false` at the first pair that differs. For the word `kayak` it compares `k` with `k`, then `a` with `a`, then both pointers sit on `y` and the loop ends: `true`."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: the extreme is at an end",
+        "blocks": [
+          {
+            "text": "Take the sorted array `[-6, -2, 1, 3, 5]` and ask for its squares in sorted order. Squaring breaks the order (36, 4, 1, 9, 25), but the **largest** square must come from one of the two ends, because the ends hold the values farthest from zero. Compare the ends, take the bigger one, write it at the back of the result, move that pointer."
+          },
+          {
+            "code": "int[] SortedSquares(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    int l = 0, r = n - 1;\n    for (int k = n - 1; k >= 0; k--) {\n        if (Math.Abs(a[l]) > Math.Abs(a[r])) {\n            res[k] = a[l] * a[l];\n            l++;\n        } else {\n            res[k] = a[r] * a[r];\n            r--;\n        }\n    }\n    return res;\n}"
+          },
+          {
+            "figure": "k  l  r  takes  res\n4  0  4  -6     [ .  .  .  . 36]\n3  1  4   5     [ .  .  . 25 36]\n2  1  3   3     [ .  .  9 25 36]\n1  1  2  -2     [ .  4  9 25 36]\n0  2  2   1     [ 1  4  9 25 36]"
+          },
+          {
+            "text": "Here every element must be placed, including the last one left, so the loop counts n slots and its final pass runs with `l == r`. Use `l < r` when you need two different elements, and let the pointers meet when the middle one needs handling too."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: fix one, scan the rest",
+        "blocks": [
+          {
+            "text": "For **three** numbers that add up to a target, sort the array, then loop `i` over it. For each `a[i]`, run the pair search on the part to the right of `i`, looking for `target - a[i]`. That is n pair searches of O(n) each: O(n^2), against O(n^3) for three nested loops. The lesson's 3Sum problem adds the handling of repeated values.\n\nThe pair search can also **count**. To count the pairs with a sum below 10 in `[1, 3, 4, 6, 8]`: 1 + 8 = 9 is below 10, and the partners in between are smaller than 8, so 1 works with every element from `l + 1` to `r`: `r - l` = 4 pairs. Add 4 in one go and move `l`. When the sum is not below 10, `a[r]` is too big for this left value and for every larger one, so move `r`. The total comes to 6 after only four comparisons.\n\nIt can also find the **closest** sum: remember the sum with the smallest `|sum - target|` seen so far and move the pointers by the same rule. The elimination argument does not change."
+          }
+        ]
+      },
+      {
+        "title": "Telling it apart from its siblings",
+        "blocks": [
+          {
+            "text": "Five neighbouring topics all move two indices. The cue is what the answer looks like:"
+          },
+          {
+            "bullets": [
+              "**Opposite ends** (this one): a pair of positions, or a mirror comparison. The data is sorted or symmetric (or the problem gives another reason to discard an end), and what lies between the pointers is not summarised.",
+              "**Same direction**: rewrite an array in place, or walk a {{linked-list|linked list}}. One pointer reads, the other marks a write position. See {{two-pointers-same}}.",
+              "**Fixed window**: \"k consecutive elements\". Both edges move together. See {{sliding-window-fixed}}.",
+              "**Longest window**: longest contiguous run with at most some limit. See {{sliding-window-longest}}.",
+              "**Shortest window**: shortest contiguous run with at least some amount. See {{sliding-window-shortest}}."
+            ]
+          },
+          {
+            "text": "A concrete test: \"two numbers in a sorted array that add up to 10\" is opposite ends, because only the two chosen values matter. \"Longest subarray with sum at most 10\" is a window, because everything between the two indices is part of the answer.\n\nTwo more look-alikes. If the array is **unsorted** and you must return original indices, use a hash map from value to index (a `Dictionary`; the {{hash-tables}} lesson works this problem as Two Sum). If you want **one** value or boundary in sorted data, use {{binary-search|binary search}}, which halves the range at every step."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "pair search, sorted input   O(n)\nsort first, then search     O(n log n)\nreverse, palindrome check   O(n)\n3Sum: fix one, scan rest    O(n^2)\nextra space                 O(1)"
+          },
+          {
+            "text": "Each pass moves a pointer inward and the pointers start n - 1 apart, so one scan is O(n). Sorting costs more than the scan, so it dominates when you have to do it. Only a few integers are stored, which is the advantage over remembering every value seen so far in a `HashSet`: that also finds a pair in O(n) time, but it needs O(n) memory."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The input is **sorted** (or you are free to sort it) and you need a pair with a given sum, or the sum closest to a target.",
+      "The check is symmetric from both ends: palindrome tests, reversing in place, comparing a sequence with its mirror image.",
+      "You want the best pair of positions where the score depends on the distance between them and on the weaker end (worked problems 2 and 4: container with most water, trapping rain water).",
+      "A k-sum problem (k values that must add up to a target, such as 3Sum): sort, fix the first element(s) with loops, and run the two pointers over the remaining suffix.",
+      "The most extreme remaining item is always at one of the two ends, as when squaring a sorted array that contains negatives.",
+      "The follow-up asks for O(1) extra space where the solution that remembers every value in a hash set ({{hash-tables}}) uses O(n)."
+    ],
+    "notWhen": [
+      "If the array is unsorted and you must return the **original indices** (the classic Two Sum problem, worked in {{hash-tables}}), use a hash map from value to index: sorting costs O(n log n) and scrambles the indices.",
+      "If you are looking for one value or one boundary in sorted data, use {{binary-search|binary search}}, which halves the range at every step: O(log n) beats an O(n) walk.",
+      "If the answer is a **contiguous** subarray or substring (longest, shortest, at most k of something), use a sliding window ({{sliding-window-longest}}, {{sliding-window-shortest}}): both pointers move left to right and the contents of the window matter.",
+      "If you are filtering an array in place, or need a pair with a given **difference**, use same-direction pointers ({{two-pointers-same}}): moving either end inward shrinks a difference, so there is no elimination rule."
+    ],
+    "template": "int[] PairSum(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int sum = a[l] + a[r];\n        if (sum == target) {\n            return new[] { l, r };\n        }\n        if (sum < target) {\n            l++;\n        } else {\n            r--;\n        }\n    }\n    return new[] { -1, -1 };\n}",
+    "templateNotes": [
+      "`while (l < r)` stops as soon as the pointers meet: no pass runs with `l == r`, so an element is never paired with itself. Use `l <= r` only when the middle element needs handling on its own.",
+      "When there is no match exactly one pointer moves, so the loop runs at most n - 1 times.",
+      "`sum < target` means `a[l]` is too small even with the largest partner left, so discard `l`. Otherwise `a[r]` is too large even with the smallest partner left, so discard `r`.",
+      "Customise three things: the value computed from `(l, r)`, the rule that picks which pointer moves, and what happens on a hit (return, record or count).",
+      "To collect every match rather than the first, record it, move **both** pointers, then skip repeated values. Both are used up: in sorted data the only value that completes `a[l]` is `a[r]`, and the reverse.",
+      "The array must be sorted ascending. Call `Array.Sort(a)` first if the order and the original indices do not matter."
+    ],
+    "walkthrough": "Take `a = [1, 3, 4, 6, 9]` and `target = 9`. Start with `l = 0`, `r = 4`: `1 + 9 = 10` is too big. Even the smallest partner makes 9 overshoot, so 9 can never work and `r` moves to 3.\n\nNow `1 + 6 = 7` is too small. Even the largest partner left leaves 1 short, so 1 can never work and `l` moves to 1.\n\nNow `3 + 6 = 9` matches and the method returns `[1, 3]`. Three sums were computed instead of the ten pairs a brute force would test.",
+    "time": "O(n)",
+    "space": "O(1)",
+    "complexityWhy": "Each iteration moves at least one pointer one step inward and the pointers start n - 1 apart, so the loop runs at most n - 1 times with O(1) work each. Only a few integers are stored. If the input is not sorted yet, the O(n log n) sort dominates; in 3Sum the scan runs once per fixed element, giving O(n^2).",
+    "pitfalls": [
+      "Running the pair-sum scan on unsorted data. The elimination argument needs sorted order; without it the answer is skipped silently.",
+      "Using `l <= r` in a pair search, which lets one element be used twice (3 + 3 from a single 3).",
+      "In container with most water, moving the taller side. The shorter line caps the height, so only moving the shorter one can ever help.",
+      "In 3Sum, forgetting to skip duplicates for the fixed element and after a hit, or skipping with `a[i] == a[i + 1]` and losing triplets such as `[-1, -1, 2]`.",
+      "Inner skip loops without an `l < r` guard, which walk off the array on inputs like a string of only punctuation.",
+      "Sorting when the problem needs the original indices, or adding `a[l] + a[r]` in `int` when values near `int.MaxValue` can overflow."
+    ],
+    "csharpTips": [
+      "Swap with a tuple: `(a[l], a[r]) = (a[r], a[l]);`. No temporary variable is needed.",
+      "`char.IsLetterOrDigit(c)` and `char.ToLower(c)` are static methods on `char`. Strings are immutable, so to reverse one call `s.ToCharArray()`, swap inside the array, then build `new string(arr)`.",
+      "`Array.Sort(a)` sorts in place in O(n log n). For 3Sum declare `var res = new List<IList<int>>();` and add `new List<int> { x, y, z }`.",
+      "If a sum can exceed the `int` range, compute `long sum = (long)a[l] + a[r];`. Plain `int` addition wraps around silently by default."
+    ]
+  },
+  "problems": [
+    {
+      "id": "two-pointers-opposite-p1",
+      "title": "Valid palindrome, ignoring punctuation and case",
+      "difficulty": "Easy",
+      "prompt": "Given a string `s`, decide whether it reads the same forwards and backwards when only letters and digits count and case is ignored. Use O(1) extra space. Example: `\"Taco cat!\"` is a palindrome (`tacocat`), `\"ab_c\"` is not.",
+      "insight": "**Key insight:** You never need the cleaned string: compare the outermost characters and skip the ones that do not count as you go. Each pass through the loop does exactly one of three things, step `l`, step `r`, or compare and move both, which keeps every `s[l]` and `s[r]` access behind a fresh `l < r` test with no extra bounds checks.\n\nA palindrome is a symmetric check, so compare the outermost pair and work inward. Rather than building a cleaned copy (O(n) space), let each pointer step over characters that do not count. Doing one thing per iteration (skip on the left, skip on the right, or compare) means `l < r` is re-checked before every index access, so no inner loops or extra guards are needed.",
+      "code": "bool IsPalindrome(string s) {\n    int l = 0, r = s.Length - 1;\n    while (l < r) {\n        if (!char.IsLetterOrDigit(s[l])) {\n            l++;\n        } else if (!char.IsLetterOrDigit(s[r])) {\n            r--;\n        } else {\n            if (char.ToLower(s[l]) !=\n                char.ToLower(s[r])) {\n                return false;\n            }\n            l++;\n            r--;\n        }\n    }\n    return true;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the length of `s`. Every iteration moves at least one pointer inward, so there are at most n iterations of O(1) work. No cleaned copy is built, so only two indices are stored."
+    },
+    {
+      "id": "two-pointers-opposite-p2",
+      "title": "Container with most water",
+      "difficulty": "Medium",
+      "prompt": "`h[i]` is the height of a vertical line drawn at x = i. Choose two lines that, together with the x-axis, hold the most water: the amount is the distance between them times the shorter height. Return that maximum. Example: `[1, 8, 6, 2, 5, 4, 8, 3, 7]` gives 49 (the lines at index 1 and 8: width 7, height 7).",
+      "insight": "**Key insight:** Start with the widest container; after that the width only shrinks, so the only way to gain area is a taller limiting line. The shorter of `h[l]` and `h[r]` caps every container that still uses it, and all of those are narrower, so that line is finished and its pointer moves while the taller one stays.\n\nStart with the widest container. Its height is capped by the shorter line, and every other container that uses that shorter line is narrower and no taller, so it cannot beat what was just measured. That line is finished: move its pointer. The taller line might still pair with something better, so it stays. On a tie either side may move, by the same argument.\n\nThe table runs the example, one row per pass: `area` is the width times the shorter height, and `move` is the pointer on the shorter line. On the tie at `l = 1`, `r = 6` the code moves `r`.",
+      "code": "int MaxArea(int[] h) {\n    int l = 0, r = h.Length - 1, best = 0;\n    while (l < r) {\n        int width = r - l;\n        int height = Math.Min(h[l], h[r]);\n        best = Math.Max(best, width * height);\n        if (h[l] < h[r]) {\n            l++;\n        } else {\n            r--;\n        }\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of lines. Each iteration moves exactly one pointer, so the loop runs exactly n - 1 times for n >= 2, with O(1) work per step and three integers of state.",
+      "trace": "h = [1, 8, 6, 2, 5, 4, 8, 3, 7]\n\nl r  h[l] h[r] area     best move\n0 8  1    7    8*1=8    8    l++\n1 8  8    7    7*7=49   49   r--\n1 7  8    3    6*3=18   49   r--\n1 6  8    8    5*8=40   49   r--\n1 5  8    4    4*4=16   49   r--\n1 4  8    5    3*5=15   49   r--\n1 3  8    2    2*2=4    49   r--\n1 2  8    6    1*6=6    49   r--"
+    },
+    {
+      "id": "two-pointers-opposite-p3",
+      "title": "3Sum: all distinct triplets summing to zero",
+      "difficulty": "Medium",
+      "prompt": "Given an integer array `a`, return every distinct triplet of values that sums to zero. A triplet may not use the same index twice, and the result must not contain the same three values twice. Example: `[-1, 0, 1, 2, -1, -4]` gives `[-1, -1, 2]` and `[-1, 0, 1]`.",
+      "insight": "**Key insight:** Fix `a[i]` and the rest is the sorted pair-sum search for `-a[i]`, which two pointers do in one pass. Sorting also lines up equal values, so duplicate triplets are avoided by skipping an `i` or `l` that repeats its previous value rather than with a set of results.\n\nSorting buys two things. For each fixed `a[i]`, finding two more values to its right that sum to `-a[i]` is exactly the sorted pair-sum problem, so the two pointers do it in O(n). And equal values sit next to each other, so repeated triplets are avoided by comparing with a neighbour, with no set of results.\n\nSkip `i` when it repeats the **previous** value: the first copy already found every triplet that starts with that value, including those that use the second copy as `l`. Comparing with the next value instead would skip the first copy and lose `[-1, -1, 2]`.\n\nAfter a hit move **both** pointers: with `a[i]` fixed, the only value that completes `a[l]` is `a[r]` and the reverse, so both are used up. Then advance `l` past copies of the value just used, or the same triplet is added again. Skipping on `r` as well is optional: once `l` holds a larger value, the old `a[r]` makes the sum positive and `r` moves on its own.\n\nThe table runs the example after sorting. Each row is one pass of the inner loop for the fixed index `i`: the sum `a[i] + a[l] + a[r]` and what the code does next. The row for `i = 2` is the duplicate skip.",
+      "code": "IList<IList<int>> ThreeSum(int[] a) {\n    Array.Sort(a);\n    var res = new List<IList<int>>();\n    for (int i = 0; i < a.Length - 2; i++) {\n        if (i > 0 && a[i] == a[i - 1]) continue;\n        int l = i + 1, r = a.Length - 1;\n        while (l < r) {\n            int sum = a[i] + a[l] + a[r];\n            if (sum < 0) {\n                l++;\n            } else if (sum > 0) {\n                r--;\n            } else {\n                res.Add(new List<int> {\n                    a[i], a[l], a[r] });\n                l++;\n                r--;\n                while (l < r &&\n                       a[l] == a[l - 1]) {\n                    l++;\n                }\n            }\n        }\n    }\n    return res;\n}",
+      "time": "O(n^2)",
+      "space": "O(log n) + output",
+      "complexityWhy": "n is the array length. Sorting is O(n log n). The outer loop fixes each element once and the inner two-pointer scan is O(n), giving O(n^2), which dominates the sort. Apart from the result list (which can itself hold on the order of n^2 triplets) the only memory is three indices and the O(log n) stack used by `Array.Sort`.",
+      "trace": "sorted: [-4, -1, -1, 0, 1, 2]\n\ni  l r  sum          action\n0  1 5  -4-1+2=-3    l++\n0  2 5  -4-1+2=-3    l++\n0  3 5  -4+0+2=-2    l++\n0  4 5  -4+1+2=-1    l++\n1  2 5  -1-1+2=0     hit, both move\n1  3 4  -1+0+1=0     hit, both move\n2                    same as a[1]: skip\n3  4 5  0+1+2=3      r--\n\nresult: [-1,-1,2] and [-1,0,1]"
+    },
+    {
+      "id": "two-pointers-opposite-p4",
+      "title": "Trapping rain water",
+      "difficulty": "Hard",
+      "prompt": "`h[i]` is the height of a bar of width 1 at position i. After rain, water settles in the dips between taller bars. Return the total units of water held. Example: `[3, 0, 2, 0, 4]` holds 7 (3 above index 1, 1 above index 2, 3 above index 3).",
+      "insight": "**Key insight:** The level above any bar is set by the lower of the two walls around it, and one side is enough at a time. If `h[l] < h[r]` the pointer `r` is resting on a bar at least as tall as `lMax`, so the right wall cannot lower the level and the water above `l` is exactly `lMax - h[l]`. Settle the lower side, move that pointer, and the mirror argument covers `r`.\n\nThe water above bar i is `min(tallest bar on its left, tallest bar on its right) - h[i]`, counting bar i itself on both sides (so it is never negative). Two precomputed arrays (the tallest bar from the left end up to each index, and the tallest from each index to the right end) give that in O(n) space; two pointers give it in O(1).\n\nKeep `lMax`, the tallest bar from index 0 to `l`, and `rMax`, the tallest from `r` to the end. Each step settles the side whose current bar is lower: update its max, add the water above that bar, move that pointer.\n\nWhy one max is enough: the pointer on the taller bar stays put, so one of the two pointers always rests on the tallest bar seen so far. If `h[l] < h[r]` that bar is `h[r]`, so `h[r] >= lMax`. The true wall to the right of `l` is at least `h[r]`, the minimum of the two walls is therefore `lMax`, and the water above `l` is `lMax - h[l]`. The mirror argument settles `r` in the other branch.\n\nThe table uses `[2, 0, 1, 4, 0, 3]` so that both branches occur (the prompt's example only ever takes the left one). `side` is the side being settled, `max` is that side's running maximum after the update (`lMax` or `rMax`), and `adds` is `max` minus the bar's height.",
+      "code": "int Trap(int[] h) {\n    int l = 0, r = h.Length - 1;\n    int lMax = 0, rMax = 0, water = 0;\n    while (l < r) {\n        if (h[l] < h[r]) {\n            lMax = Math.Max(lMax, h[l]);\n            water += lMax - h[l];\n            l++;\n        } else {\n            rMax = Math.Max(rMax, h[r]);\n            water += rMax - h[r];\n            r--;\n        }\n    }\n    return water;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is the number of bars. Each iteration settles one bar and moves one pointer, so there are n - 1 iterations of O(1) work; the one bar never settled is the tallest seen and holds no water. Five integers are stored, against two length-n arrays in the version that precomputes both maxima.",
+      "trace": "h = [2, 0, 1, 4, 0, 3]\n\nl r  h[l] h[r] side  max  adds total\n0 5  2    3    left  2    0    0\n1 5  0    3    left  2    2    2\n2 5  1    3    left  2    1    3\n3 5  4    3    right 3    0    3\n3 4  4    0    right 3    3    6\n\nl == r: stop, total 6"
+    }
+  ],
+  "questions": [
+    {
+      "id": "two-pointers-opposite-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An array of n integers is sorted ascending. Report whether any two elements at different positions sum to `target`, in O(n) time and O(1) extra space. Which approach fits?",
+      "options": [
+        "HashSet of the values seen so far",
+        "Binary search for each element's complement",
+        "Pointers at both ends, moving inward by comparing the sum",
+        "Fixed-size sliding window of two elements"
+      ],
+      "answer": 2,
+      "explanation": "Sorted order gives the elimination rule: if the sum is too small the left value can never work, and if it is too big the right value can never work, so one index is discarded per step in O(n) time and O(1) space. A HashSet is O(n) time but also O(n) space, and ignores the sorting. {{binary-search|Binary search}} per element is O(n log n). A window of two adjacent elements only tests neighbours, and the pair need not be adjacent.",
+      "after": 3
+    },
+    {
+      "id": "two-pointers-opposite-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An **unsorted** array of n integers contains exactly one pair that sums to `target`. Return the two **original indices** in O(n) expected time. Which approach fits?",
+      "options": [
+        "Dictionary from value to index, checking the complement as you scan",
+        "Sort the array, then move pointers inward from both ends",
+        "Pointers at both ends of the array as given, moving inward",
+        "Binary search for each element's complement"
+      ],
+      "answer": 0,
+      "explanation": "Without sorted order there is no rule for which end to discard, so opposite-end pointers on the raw array can walk past the answer. Sorting first costs O(n log n) and loses the original indices unless you carry them along. A `Dictionary<int, int>` from value to index finds each complement in O(1) expected time (the complement lookup taught in {{hash-tables}}), giving O(n) overall in exchange for O(n) space. {{binary-search|Binary search}} also needs sorted data.",
+      "after": 9,
+      "uses": "hash-tables"
+    },
+    {
+      "id": "two-pointers-opposite-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Vertical lines of heights `h[0..n-1]` stand at x = 0..n-1. Pick two lines so that the rectangle between them, limited by the shorter line, has maximum area. Which approach gives O(n)?",
+      "options": [
+        "Sliding window that grows while the area increases",
+        "Sort the heights descending and take the two tallest",
+        "For each line, binary search for its best partner",
+        "Start at both ends and move the pointer at the shorter line inward"
+      ],
+      "answer": 3,
+      "explanation": "Starting from the widest pair, the shorter line can never do better with a closer partner (less width, height still capped by it), so it is discarded and its pointer moves inward: n - 1 steps in total. The two tallest lines may be adjacent and hold very little, so sorting throws away the widths that matter. The area does not rise or fall monotonically as a window moves, so a sliding window (a contiguous range whose two edges only move right; see {{sliding-window-longest}}) has no valid shrink rule, and there is no sorted order to {{binary-search|binary search}} over.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given an array of **positive** integers and a value `target`, find the length of the shortest **contiguous** subarray whose sum is at least `target`, in O(n) time. Which approach fits?",
+      "options": [
+        "Start with the whole array and shrink from whichever end is smaller",
+        "Variable-size sliding window: extend right, shrink left while the sum qualifies",
+        "Sort, then move pointers inward from both ends",
+        "Prefix sums stored in a Dictionary, looking up `sum - target`"
+      ],
+      "answer": 1,
+      "explanation": "The answer is a contiguous run, and with positive values the window sum grows when the right edge advances and falls when the left edge advances: exactly the monotonic property a sliding window needs ({{sliding-window-shortest}} teaches this one). Shrinking the whole array from its ends has no safe rule, because dropping the smaller end can throw away an element the shortest subarray needs (`[2, 5, 1, 1, 1, 3]` with target 7 ends at length 3 instead of 2). Sorting destroys contiguity. The prefix-sum Dictionary (running totals stored in a table, from {{prefix-sum}}) finds subarrays with an **exact** sum, not a sum of at least `target`.",
+      "after": 9,
+      "uses": "sliding-window-shortest"
+    },
+    {
+      "id": "two-pointers-opposite-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Given n integers and a `target`, count the index triplets `i < j < k` with `a[i] + a[j] + a[k] < target`. You need O(n^2) time and O(1) extra space. Which approach fits?",
+      "options": [
+        "Sort; for each pair, binary search for the largest valid third value",
+        "Dictionary of all pair sums, then scan for each third value",
+        "Sort; fix one element, run inward pointers on the rest, add `r - l` per hit",
+        "Sort; slide a window of three adjacent elements across the array"
+      ],
+      "answer": 2,
+      "explanation": "The count does not depend on the original order, so sorting is allowed. With `a[i]` fixed, if `a[l] + a[r]` is small enough then every index from `l + 1` to `r` also works with `l`, so `r - l` triplets are counted at once and `l` advances; otherwise `r` retreats. That is O(n) per fixed element and O(n^2) overall. {{binary-search|Binary search}} per pair is O(n^2 log n), a Dictionary of pair sums needs O(n^2) space and cannot answer a less-than query, and three adjacent elements miss most triplets.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-opposite-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A sorted array of distinct integers and a value `k > 0` are given. Decide whether some pair satisfies `a[j] - a[i] == k`, in O(n) time and O(1) extra space. Which approach fits?",
+      "options": [
+        "Pointers at both ends: move `r` in if the gap is too big, else move `l` in",
+        "HashSet of all values, then probe `x + k` for each `x`",
+        "For each `a[i]`, binary search for `a[i] + k`",
+        "Two pointers moving the same way: advance `j` if the gap is too small, else `i`"
+      ],
+      "answer": 3,
+      "explanation": "With pointers at opposite ends, moving **either** one inward makes the difference smaller, so when the gap is too big there is no way to tell which end to discard and the elimination argument collapses. With both pointers moving left to right (the pattern of {{two-pointers-same}}), advancing `j` grows the gap and advancing `i` shrinks it, which restores a monotonic rule in O(n) time and O(1) space. The HashSet works but uses O(n) space, and {{binary-search|binary search}} per element costs O(n log n).",
+      "after": 11,
+      "uses": "two-pointers-same"
+    },
+    {
+      "id": "two-pointers-opposite-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You receive n integers in arbitrary order and must report whether any two sum to `target`. You call `Array.Sort`, then run the opposite-end two-pointer scan. What is the total time?",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(log n)"
+      ],
+      "answer": 1,
+      "explanation": "The scan itself is O(n) because each step moves one pointer inward, but it only works on sorted data, and the comparison sort (one that orders items by comparing them, as `Array.Sort` does; see {{sorting-algorithms}}) costs O(n log n), which dominates. O(n) is the trap: it is the cost of the scan alone (a HashSet reaches O(n) expected time by spending O(n) space instead). O(n^2) is the brute force over all pairs that the pattern avoids.",
+      "after": 10
+    },
+    {
+      "id": "two-pointers-opposite-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "3Sum is solved by sorting, then for each index `i` running an inward two-pointer scan over the elements after `i`. What is the overall time for n elements?",
+      "options": [
+        "O(n log n)",
+        "O(n^2 log n)",
+        "O(n^3)",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "The sort is O(n log n) and happens once. The outer loop runs up to n times and each inner scan moves `l` and `r` toward each other for at most n steps, so the scans total O(n^2), which dominates the sort. O(n log n) forgets that the scan is repeated per fixed element. O(n^2 log n) would be the cost of {{binary-search|binary searching}} the third value for every pair, and O(n^3) is the brute force.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-opposite-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "For an input of n integers, how many distinct value triplets can a correct 3Sum solution have to return in the worst case?",
+      "options": [
+        "At most n, one per choice of smallest element",
+        "On the order of n^2",
+        "On the order of n^3",
+        "On the order of n log n"
+      ],
+      "answer": 1,
+      "explanation": "Once two values of a triplet are chosen the third is forced, so there can never be more distinct triplets than pairs of values: O(n^2). The bound is reached: the integers from -m to m contain on the order of m^2 distinct zero-sum triplets. So the output alone can be quadratic, which is why no algorithm that lists every triplet can beat O(n^2) in the worst case, and why the result list rather than the pointers dominates the memory. One smallest element can head many triplets, so n is too low; n^3 counts all index triplets, most of which do not sum to zero.",
+      "after": 16
+    },
+    {
+      "id": "two-pointers-opposite-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Trapping rain water over n bars can be solved with two precomputed arrays (tallest bar to the left and to the right of each index) or with two inward-moving pointers and two running maxima. What extra space does each use?",
+      "options": [
+        "Arrays: O(n). Pointers: O(1)",
+        "Arrays: O(n). Pointers: O(n)",
+        "Arrays: O(n). Pointers: O(log n)",
+        "Arrays: O(1). Pointers: O(1)"
+      ],
+      "answer": 0,
+      "explanation": "The array version stores two values per bar, so O(n). The pointer version keeps only `l`, `r`, the two running maxima and the total, because it always settles the bar on the lower side, whose water level is fully decided by the maximum on its own side. Both run in O(n) time. Nothing here recurses or sorts, so there is no O(log n) stack, and the precomputed arrays cannot be O(1) because they hold one entry per bar.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-opposite-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This palindrome check first builds a cleaned copy and then runs two pointers over it. `s` has n characters, all of them letters in the worst case. What is the total time?",
+      "code": "string t = \"\";\nforeach (char c in s) {\n    if (char.IsLetterOrDigit(c)) {\n        t += char.ToLower(c);\n    }\n}\nint l = 0, r = t.Length - 1;\nwhile (l < r) {\n    if (t[l++] != t[r--]) return false;\n}\nreturn true;",
+      "options": [
+        "O(n): one pass to clean, one pass to compare",
+        "O(n log n): the copy grows by doubling",
+        "O(n^2): each `+=` copies the whole string so far",
+        "O(n): `+=` on a string is amortised O(1)"
+      ],
+      "answer": 2,
+      "explanation": "C# strings are immutable, so `t += x` allocates a new string and copies every character already in `t`. With n letters that is 1 + 2 + ... + n character copies, O(n^2), which swamps the O(n) two-pointer loop. Strings have no amortised doubling (spare capacity that doubles when it runs out, so appends are cheap on average; see {{big-o}}); that is what `StringBuilder` provides. Skipping non-alphanumeric characters inside the two-pointer loop avoids the copy altogether: O(n) time and O(1) space.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-opposite-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "In container with most water, each iteration measures `(l, r)` and then moves the pointer at the shorter line (the right one on ties). For n >= 2 lines, how many iterations does `while (l < r)` run?",
+      "options": [
+        "Exactly n - 1, whatever the heights are",
+        "About n / 2, because the pointers meet in the middle",
+        "Between n / 2 and n - 1, depending on the heights",
+        "Exactly n, one per line"
+      ],
+      "answer": 0,
+      "explanation": "Every iteration moves exactly one pointer by one position, and the loop stops when the gap `r - l` has shrunk from n - 1 to 0, so it runs exactly n - 1 times regardless of the heights. The heights only decide **which** pointer moves, so the meeting point can be anywhere, not necessarily the middle. About n / 2 iterations is the count for loops that move both pointers every step, such as reversing an array or a plain palindrome check.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the in-place reversal of a `char[]`.",
+      "code": "void Reverse(char[] s) {\n    int l = 0, r = s.Length - 1;\n    while ([[1]]) {\n        (s[l], s[r]) = (s[r], s[l]);\n        [[2]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "l != r",
+            "l < r",
+            "l < s.Length"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l++; r--",
+            "l++; r++",
+            "l--; r++"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The pointers swap the outermost pair and step toward each other until they meet or cross, so the condition is `l < r` and the update is `l++; r--`. `l != r` fails for even lengths: the pointers cross without ever being equal and then run off the array. `l < s.Length` carries on past the middle and swaps every pair back, leaving the array unchanged. Moving both pointers the same way, or outward, never brings them together.",
+      "after": 6
+    },
+    {
+      "id": "two-pointers-opposite-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "The array `a` is sorted ascending. Complete the code that counts the index pairs `i < j` with `a[i] + a[j] < target`.",
+      "code": "int l = 0, r = a.Length - 1, count = 0;\nwhile (l < r) {\n    if (a[l] + a[r] < target) {\n        count += [[1]];\n        [[2]];\n    } else {\n        r--;\n    }\n}\nreturn count;",
+      "blanks": [
+        {
+          "options": [
+            "1",
+            "r - l + 1",
+            "r - l"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "l++",
+            "r--",
+            "l++; r--"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "If `a[l] + a[r] < target`, then `a[l]` also works with every index from `l + 1` to `r`, because those values are no larger than `a[r]`. That is `r - l` pairs, all counted at once, after which `l` is finished and advances. Adding 1 counts only the pair `(l, r)` and misses the rest; `r - l + 1` would count `l` paired with itself. Moving `r` in the hit branch abandons pairs that use `r` with a larger left index and have not been counted yet.",
+      "after": 8
+    },
+    {
+      "id": "two-pointers-opposite-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete this palindrome check, which ignores case and skips every character that is not a letter or digit.",
+      "code": "int l = 0, r = s.Length - 1;\nwhile (l < r) {\n    while ([[1]] &&\n           !char.IsLetterOrDigit(s[l])) {\n        l++;\n    }\n    while (l < r &&\n           !char.IsLetterOrDigit(s[r])) {\n        r--;\n    }\n    if (char.ToLower(s[l]) !=\n        char.ToLower(s[r])) {\n        return false;\n    }\n    [[2]];\n}\nreturn true;",
+      "blanks": [
+        {
+          "options": [
+            "l <= r",
+            "l < s.Length",
+            "l < r"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "l++",
+            "l++; r--",
+            "r--"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Each inner skip loop must carry the `l < r` guard. On a string with no letters or digits, such as `.,`, a looser bound like `l <= r` or `l < s.Length` lets `l` run past `r` and off the end, and the comparison then indexes out of range. With `l < r` the pointers can at worst meet on the same character, which trivially equals itself. After a matching pair both pointers must move, `l++; r--`: moving only one compares the character just matched against a new one and rejects real palindromes such as `aba`.",
+      "after": 14
+    },
+    {
+      "id": "two-pointers-opposite-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` is sorted ascending and may contain negatives. Complete the method that returns the squares in ascending order in O(n).",
+      "code": "int[] SortedSquares(int[] a) {\n    int n = a.Length;\n    int[] res = new int[n];\n    int l = 0, r = n - 1;\n    for (int k = [[1]]) {\n        if (Math.Abs(a[l]) > Math.Abs(a[r])) {\n            res[k] = a[l] * a[l];\n            [[2]];\n        } else {\n            res[k] = a[r] * a[r];\n            r--;\n        }\n    }\n    return res;\n}",
+      "blanks": [
+        {
+          "options": [
+            "0; k < n; k++",
+            "n - 1; k >= 0; k--",
+            "n - 1; k > 0; k--"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l++",
+            "r--",
+            "l--"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The largest square is always at one of the two ends (the most negative or the most positive value), never in the middle, so the pointers can only hand out squares from **largest to smallest**. The result must therefore be filled from index `n - 1` down to 0. Filling from 0 upward produces a descending array, and stopping at `k > 0` never writes `res[0]`. When the left value has the larger magnitude it is the one consumed, so `l++` moves inward. The loop runs exactly n times, one per output slot, so no `l <= r` test is needed.",
+      "after": 7
+    },
+    {
+      "id": "two-pointers-opposite-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` is sorted and `res` is a `List<IList<int>>`. Complete the 3Sum loop so that every zero-sum triplet of values is added exactly once.",
+      "code": "for (int i = 0; i < a.Length - 2; i++) {\n    if ([[1]]) continue;\n    int l = i + 1, r = a.Length - 1;\n    while (l < r) {\n        int sum = a[i] + a[l] + a[r];\n        if (sum < 0) {\n            l++;\n        } else if (sum > 0) {\n            r--;\n        } else {\n            res.Add(new List<int> {\n                a[i], a[l], a[r] });\n            l++;\n            r--;\n            while (l < r && [[2]]) l++;\n        }\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "a[i] == a[i + 1]",
+            "i > 0 && a[i] == a[i - 1]",
+            "i > 0 && a[i] == a[i + 1]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[l] == a[l + 1]",
+            "a[l] == a[r]",
+            "a[l] == a[l - 1]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Skip a fixed element only when it equals the **previous** one: the first copy of a value has already explored every triplet that starts with it, including those that use later copies as `l`. Comparing with `a[i + 1]` skips the first copy instead and loses triplets such as `[-1, -1, 2]`. After a hit `l` has already advanced, so the value just used sits at `l - 1`: skip while `a[l] == a[l - 1]`. Comparing with `a[l + 1]` or `a[r]` never looks at the used value, so `[-2, 0, 0, 2, 2]` reports `[-2, 0, 2]` twice.",
+      "after": 16
+    },
+    {
+      "id": "two-pointers-opposite-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`l = 0`, `r = a.Length - 1` and `best = 0` are already set. Arrange the loop that leaves the largest container area in `best`.",
+      "lines": [
+        "while (l < r) {",
+        "    int h = Math.Min(a[l], a[r]);",
+        "    best = Math.Max(best, h * (r - l));",
+        "    if (a[l] < a[r]) l++;",
+        "    else r--;",
+        "}"
+      ],
+      "explanation": "The area of the current pair must be measured **before** either pointer moves: the height is the shorter of the two lines and the width is `r - l`. Only then does the pointer at the shorter line advance. Moving first would skip the widest container entirely, and moving between the two measuring lines would pair the old height with a new width.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Trapping rain water with two pointers: inside `while (l < r)`, arrange the branch that settles the left bar when it is the lower one. `lMax` is the tallest bar passed so far on the left.",
+      "lines": [
+        "if (h[l] < h[r]) {",
+        "    int bar = h[l++];",
+        "    lMax = Math.Max(lMax, bar);",
+        "    water += lMax - bar;",
+        "}"
+      ],
+      "explanation": "Inside the branch, read the left bar and step past it (`h[l++]`), which must come after the comparison that chose this side. Then fold the bar into `lMax` **before** adding water, so that `lMax - bar` can never be negative: a bar that is the new maximum holds zero water. Adding water before updating the maximum subtracts a tall bar from a shorter wall and produces a negative amount.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-opposite-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Reverse only the vowels of a `char[] s`, leaving every other character where it is. `IsVowel(c)` is given. Arrange the body of `while (l < r)`.",
+      "lines": [
+        "if (!IsVowel(s[l])) l++;",
+        "else if (!IsVowel(s[r])) r--;",
+        "else {",
+        "    (s[l], s[r]) = (s[r], s[l]);",
+        "    l++; r--;",
+        "}"
+      ],
+      "explanation": "Each iteration handles one case: step `l` over a non-vowel, otherwise step `r` over a non-vowel, otherwise both sit on vowels, so swap them and move both inward. The swap must come before `l++; r--`, or the wrong pair is exchanged. Because only one thing happens per iteration, the outer `l < r` test protects every index access.",
+      "after": 6
+    },
+    {
+      "id": "two-pointers-opposite-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the largest amount of water any two lines in `h` can hold (distance between them times the shorter height). Tap the buggy line.",
+      "code": "int MaxArea(int[] h) {\n    int l = 0, r = h.Length - 1, best = 0;\n    while (l < r) {\n        int area = (r - l) * Math.Min(h[l], h[r]);\n        best = Math.Max(best, area);\n        if (h[l] > h[r]) {\n            l++;\n        } else {\n            r--;\n        }\n    }\n    return best;\n}",
+      "bugLine": 6,
+      "fix": "if (h[l] < h[r]) {",
+      "explanation": "The pointer at the **shorter** line must move. The shorter line caps the height and every other container that uses it is narrower, so it can be discarded safely, while the taller line may still find a better partner. This code moves the taller line instead and walks away from the optimum: on `[1, 8, 6, 2, 5, 4, 8, 3, 7]` the right pointer walks all the way in while the left stays on the height-1 line, returning 8 instead of 49.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the total rain water trapped between the bars of `h` (each bar has width 1). `lMax` and `rMax` are the tallest bars already passed from the left and from the right. Tap the buggy line.",
+      "code": "int l = 0, r = h.Length - 1;\nint lMax = 0, rMax = 0, water = 0;\nwhile (l < r) {\n    if (h[l] < h[r]) {\n        lMax = Math.Max(lMax, h[l]);\n        water += Math.Min(lMax, rMax) - h[l];\n        l++;\n    } else {\n        rMax = Math.Max(rMax, h[r]);\n        water += rMax - h[r];\n        r--;\n    }\n}\nreturn water;",
+      "bugLine": 6,
+      "fix": "water += lMax - h[l];",
+      "explanation": "`rMax` only covers the bars the right pointer has already **passed**; it does not include `h[r]` or anything between the pointers, so it is not the true right-hand wall for bar `l`. In this branch `h[l] < h[r]`, and `h[r]` is at least as tall as every bar passed so far, so the wall on the right is certainly no lower than `lMax`: the level above `l` is `lMax`, with no minimum needed. Taking the minimum with the stale `rMax` goes wrong on `[2, 0, 3]`, where the first step adds `min(2, 0) - 2 = -2`.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-opposite-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return true if `s` is a palindrome or can become one by deleting **at most one** character. `IsPal(s, i, j)` correctly reports whether `s[i..j]` (both ends inclusive) is a palindrome. Tap the buggy line.",
+      "code": "bool ValidPalindrome(string s) {\n    int l = 0, r = s.Length - 1;\n    while (l < r) {\n        if (s[l] != s[r]) {\n            return IsPal(s, l + 1, r)\n                || IsPal(s, l + 1, r - 1);\n        }\n        l++;\n        r--;\n    }\n    return true;\n}",
+      "bugLine": 6,
+      "fix": "|| IsPal(s, l, r - 1);",
+      "explanation": "At the first mismatch one of the two characters must be the deleted one: drop `s[l]` and test `s[l + 1..r]`, or drop `s[r]` and test `s[l..r - 1]`. The second call here removes **both** characters, which is two deletions, and never tries keeping `s[l]`. On `abac` the mismatch is at the two ends; deleting `c` leaves `aba`, but this code tests `bac` and `ba` and returns false.",
+      "after": 6
+    },
+    {
+      "id": "two-pointers-opposite-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` is sorted ascending, `l = 0` and `r = a.Length - 1`. Select the loop that correctly reports whether two elements at **different** indices sum to `target`.",
+      "optionsAreCode": true,
+      "options": [
+        "while (l <= r) {\n    int sum = a[l] + a[r];\n    if (sum == target) return true;\n    if (sum < target) l++;\n    else r--;\n}\nreturn false;",
+        "while (l < r) {\n    int sum = a[l] + a[r];\n    if (sum == target) return true;\n    if (sum < target) r--;\n    else l++;\n}\nreturn false;",
+        "while (l < r) {\n    int sum = a[l] + a[r];\n    if (sum == target) return true;\n    if (sum < target) l++;\n    else r--;\n}\nreturn false;",
+        "while (l < r) {\n    int sum = a[l] + a[r];\n    if (sum == target) return true;\n    if (sum < target) l++;\n    else { l++; r--; }\n}\nreturn false;"
+      ],
+      "answer": 2,
+      "explanation": "A sum that is too small needs a larger value, and the only way to get one is to advance `l`; a sum that is too big needs `r` to retreat. Only one pointer may move, because the other value might still be part of the answer: moving both on a too-big sum skips pairs such as 1 + 4 in `[1, 2, 4, 5]` with target 5. Reversing the moves discards the wrong end. `l <= r` lets the pointers land on the same index and pair an element with itself, so `[1, 3]` with target 6 wrongly returns true.",
+      "after": 5
+    },
+    {
+      "id": "two-pointers-opposite-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`l = 0`, `r = a.Length - 1` and `best = 0`. Select the loop that leaves the maximum container area (distance between two lines times the shorter height) in `best`.",
+      "optionsAreCode": true,
+      "options": [
+        "while (l < r) {\n    int h = Math.Min(a[l], a[r]);\n    best = Math.Max(best, h * (r - l + 1));\n    if (a[l] < a[r]) l++;\n    else r--;\n}",
+        "while (l < r) {\n    int h = Math.Min(a[l], a[r]);\n    best = Math.Max(best, h * (r - l));\n    if (a[l] < a[r]) l++;\n    else r--;\n}",
+        "while (l < r) {\n    int h = Math.Min(a[l], a[r]);\n    best = Math.Max(best, h * (r - l));\n    if (a[l + 1] > a[r - 1]) l++;\n    else r--;\n}",
+        "while (l < r) {\n    int h = Math.Min(a[l], a[r]);\n    best = Math.Max(best, h * (r - l));\n    if (a[l] > a[r]) l++;\n    else r--;\n}"
+      ],
+      "answer": 1,
+      "explanation": "The width between lines at `l` and `r` is `r - l` (two adjacent lines are 1 apart), and the pointer to move is the one at the **shorter** line, since that line cannot do better with any closer partner. `r - l + 1` counts positions instead of distance and overstates every area. Moving the taller line throws away the one that could still improve. Peeking at the next bars and moving toward the taller neighbour is a greedy guess (it takes whatever looks best one step ahead) with no elimination argument behind it: on `[0, 1, 1]` it discards the right line and returns 0 instead of 1.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` is sorted ascending and may contain repeated values. The loop must count the distinct **value** pairs that sum to `target` (so `[1, 1, 3, 3]` with target 4 counts 1). Select the correct code for the marked spot.",
+      "code": "int l = 0, r = a.Length - 1, count = 0;\nwhile (l < r) {\n    int sum = a[l] + a[r];\n    if (sum < target) l++;\n    else if (sum > target) r--;\n    else {\n        // your code here\n    }\n}\nreturn count;",
+      "optionsAreCode": true,
+      "options": [
+        "count++;\nwhile (l < r && a[l] == a[l + 1]) l++;\nwhile (l < r && a[r] == a[r - 1]) r--;",
+        "count++;\nl++;\nr--;\nwhile (a[l] == a[l - 1]) l++;",
+        "count += r - l;\nl++;\nr--;",
+        "count++;\nl++;\nr--;\nwhile (l < r && a[l] == a[l - 1]) l++;"
+      ],
+      "answer": 3,
+      "explanation": "After a hit both pointers move, then `l` skips copies of the value just used (now at `l - 1`), guarded by `l < r`. Skipping on the left alone is enough: once `l` holds a larger value, a leftover copy on the right makes the sum too big and `r` retreats by itself. The version that only skips to the last copy never steps past it, so the same pair is found again forever. Dropping the `l < r` guard runs off the end on `[2, 2, 2, 2]` with target 4. Adding `r - l` counts index pairs, not distinct values.",
+      "after": 16
+    },
+    {
+      "id": "two-pointers-opposite-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The loop below runs on `h = [1, 3, 2, 5, 2]` with `l = 0`, `r = 4`. Which `(l, r)` pairs does it measure, in order?",
+      "code": "while (l < r) {\n    int area = (r - l) * Math.Min(h[l], h[r]);\n    best = Math.Max(best, area);\n    if (h[l] < h[r]) l++;\n    else r--;\n}",
+      "options": [
+        "(0,4), (1,4), (2,4), (3,4)",
+        "(0,4), (1,4), (1,3), (2,3)",
+        "(0,4), (0,3), (1,3), (2,3)",
+        "(0,4), (1,4), (1,3), (1,2)"
+      ],
+      "answer": 1,
+      "explanation": "At (0,4) the left line (1) is shorter than the right (2), so `l` moves. At (1,4) the left line (3) is not shorter than the right (2), so `r` moves. At (1,3) the left (3) is shorter than 5, so `l` moves, and at (2,3) the left (2) is shorter again, so `l` reaches 3 and the loop ends. That is four pairs for five lines, always n - 1. The best area seen is 6, at (1,4) and again at (1,3).",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "This rain water loop runs on `h = [1, 0, 2, 0, 1]`, starting from `l = 0`, `r = 4` with `lMax`, `rMax` and `water` all 0. What are `(l, r, water)` after the **third** iteration?",
+      "code": "while (l < r) {\n    if (h[l] < h[r]) {\n        lMax = Math.Max(lMax, h[l]);\n        water += lMax - h[l];\n        l++;\n    } else {\n        rMax = Math.Max(rMax, h[r]);\n        water += rMax - h[r];\n        r--;\n    }\n}",
+      "options": [
+        "(2, 3, 1)",
+        "(1, 2, 2)",
+        "(1, 2, 1)",
+        "(0, 1, 1)"
+      ],
+      "answer": 2,
+      "explanation": "Iteration 1: `1 < 1` is false, so the right branch runs: `rMax = 1`, no water, `r = 3`. Iteration 2: `1 < 0` is false: `rMax` stays 1, water grows by `1 - 0 = 1`, `r = 2`. Iteration 3: `1 < 2` is true: `lMax = 1`, water grows by 0, `l = 1`. So the state is `(1, 2, 1)`. Ties go to the right branch because the test is a strict `<`; treating the tie as a left move gives `(2, 3, 1)`. The fourth iteration adds the last unit, for a total of 2.",
+      "after": 17
+    },
+    {
+      "id": "two-pointers-opposite-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Container with most water: the pointers are at `l < r` and `h[l] < h[r]`. Which statements are true? Select all that apply.",
+      "options": [
+        "Every container pairing `l` with a line strictly between `l` and `r` holds no more than the current one",
+        "Moving `r` inward could still reveal a larger container that uses line `l`",
+        "Discarding `l` cannot lose the optimum, because the best container using `l` among the remaining lines was just measured",
+        "The argument only works if the heights are sorted",
+        "If instead `h[l] == h[r]`, moving either pointer would be safe"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "With `h[l] < h[r]` the current height is `h[l]`. Any other partner for `l` inside the range is closer (less width) and the height is still capped by `h[l]`, so none can beat the area just measured. That makes `l` safe to discard, and it is why moving `r` instead can never help line `l`. On equal heights the same reasoning applies to both lines at once, so either may move. Nothing here needs sorted input: the elimination comes from the width shrinking while the shorter line caps the height, not from any ordering.",
+      "after": 15
+    },
+    {
+      "id": "two-pointers-opposite-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "In the sorted pair-sum scan, `a[l] + a[r] > target` and the code does `r--`. Why is it safe never to look at `a[r]` again?",
+      "options": [
+        "Every partner still available is at least `a[l]`, so any sum using `a[r]` is too big as well",
+        "`a[r]` is the largest value left, and the largest value is never part of a matching pair",
+        "Every pair that uses `a[r]` was already tested in earlier iterations",
+        "It is not always safe, but duplicates of `a[r]` to its left cover the lost pairs"
+      ],
+      "answer": 0,
+      "explanation": "The only partners `a[r]` could still take are at indices `l` to `r - 1`, and the smallest of them is `a[l]`. If even that sum is too big, every other sum with `a[r]` is too, so all pairs using `a[r]` are ruled out by one comparison without being tested. That is the elimination argument, and it is exact, not a heuristic. The largest value can certainly be in an answer (it is discarded only when even the smallest partner is too much), and the other pairs were never tested individually, which is precisely where the O(n) comes from.",
+      "after": 2
+    },
+    {
+      "id": "two-pointers-opposite-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A brute force over an array of `n` elements tests roughly n^2 / 2 pairs. What does the opposite-ends loop need instead?",
+      "options": [
+        "About n^2 / 4 steps, storing nothing extra",
+        "About n steps, storing every value seen so far",
+        "At most about n steps, storing only two indices",
+        "About n log n steps, storing a sorted copy"
+      ],
+      "answer": 2,
+      "explanation": "Every step moves a pointer inward and the loop ends when the two meet, so there can be at most about n steps. Nothing is remembered except `l` and `r`: O(n) time and O(1) extra space. Storing every value seen so far is a different technique, and it pays O(n) memory. The loop itself sorts nothing, so it has no log factor."
+    },
+    {
+      "id": "two-pointers-opposite-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`a = [1, 5, 6, 10]` is sorted and the target sum is 15. The first pair checked is 1 + 10 = 11, which is too small. Which pairs does that one comparison rule out?",
+      "options": [
+        "Every pair that uses the 1 or the 10",
+        "Every pair that uses the 1",
+        "Every pair that uses the 10",
+        "Only the pair of 1 and 10"
+      ],
+      "answer": 1,
+      "explanation": "10 is the biggest partner available, so if 1 falls short even with 10, it falls short with 5 and with 6 as well. The 1 cannot be part of any answer, and `l` moves past it. The 10 is not ruled out: with a larger partner it can still reach the target, and here 5 + 10 does. Treating the comparison as news about one pair only is how the brute force works."
+    },
+    {
+      "id": "two-pointers-opposite-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A brute force tries every pair of elements. If the array grows from 1,000 elements to 2,000, about how many times more pairs must it try?",
+      "options": [
+        "About 2 times as many",
+        "About 8 times as many",
+        "About 1,000 more pairs",
+        "About 4 times as many"
+      ],
+      "answer": 3,
+      "explanation": "n elements have n * (n - 1) / 2 pairs: 499,500 for 1,000 elements and 1,999,000 for 2,000. Doubling n multiplies the count by about four, which is what O(n^2) means in practice. Twice as many would be the growth of a single pass over the array, and that is what the two-pointer technique achieves by using the sorted order."
+    },
+    {
+      "id": "two-pointers-opposite-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Partway through a pair search on a sorted array of 10 elements, `l = 3` and `r = 7`. What is guaranteed at that moment?",
+      "options": [
+        "The answer uses index 3 or index 7, or both of them",
+        "The values at indices 0 to 2 were all too big",
+        "Any pair that can still be an answer has both indices in 3 to 7",
+        "No pair with an index from 3 to 7 can still be an answer"
+      ],
+      "answer": 2,
+      "explanation": "Everything outside `[l..r]` has been proved useless: each index left of `l` was too small with every partner still available, and each index right of `r` was too big. So a pair that could still be an answer has both of its elements inside 3 to 7. Nothing says the answer uses 3 or 7 themselves; they are only the next pair to be tested."
+    },
+    {
+      "id": "two-pointers-opposite-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A pair search runs on the sorted array `[1, 2, 4, 7, 11, 15]` with target 15. Which pointer moves happen, in order, before the pair is found?",
+      "options": [
+        "`r--`, then `l++`, then `l++`",
+        "`l++`, then `l++`, then `r--`",
+        "`r--`, then `r--`, then `l++`",
+        "`l++`, then `r--`, then `l++`"
+      ],
+      "answer": 0,
+      "explanation": "1 + 15 = 16 is too big, so the 15 is finished: `r--`. 1 + 11 = 12 is too small, so the 1 is finished: `l++`. 2 + 11 = 13 is still too small: `l++`. Then 4 + 11 = 15 is the pair. A sum that is too big always retires the right value and a sum that is too small the left one, so starting with `l++` would discard the 1 on a sum that was already too large."
+    },
+    {
+      "id": "two-pointers-opposite-c06",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "The pair search (`l++` when the sum is too small, `r--` when it is too big) is run on the **unsorted** array `[1, 9, 6, 4]` with target 10. What happens?",
+      "options": [
+        "It finds the pair 1 and 9 on its second step",
+        "It finds the pair 6 and 4 on its third step",
+        "It never stops: the pointers pass each other",
+        "It finds nothing, though 1 + 9 and 6 + 4 make 10"
+      ],
+      "answer": 3,
+      "explanation": "1 + 4 = 5 is too small, so `l++` discards the 1. That step is justified only when the right end holds the largest partner, and here the 9 was sitting in the middle. Then 9 + 4 and 9 + 6 are too big, `r` walks down to `l`, and the loop ends without a pair. On unsorted data the reason for discarding an end is missing, so the loop walks past answers without any error."
+    },
+    {
+      "id": "two-pointers-opposite-c07",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`HasPair` is called with an **empty** array. What happens?",
+      "code": "bool HasPair(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int sum = a[l] + a[r];\n        if (sum == target) return true;\n        if (sum < target) {\n            l++;\n        } else {\n            r--;\n        }\n    }\n    return false;\n}",
+      "options": [
+        "It loops for ever, because `l` cannot reach `r`",
+        "It returns `false` without entering the loop",
+        "It throws when it reads `a[r]` with `r` at -1",
+        "It throws when it reads `a[l]` with `l` at 0"
+      ],
+      "answer": 1,
+      "explanation": "`r` starts at `a.Length - 1`, which is -1 for an empty array, while `l` starts at 0. The loop condition `l < r` is false straight away, so no element is ever read and the method returns `false`. The same test protects a one-element array: `l` and `r` are both 0, the loop does not run, and a single element is never paired with itself."
+    },
+    {
+      "id": "two-pointers-opposite-c08",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This loop runs on the sorted array `a = [-4, -1, 2, 3]` with `n = 4`. In which order are the elements taken, from the first pass to the last?",
+      "code": "int l = 0, r = n - 1;\nfor (int k = n - 1; k >= 0; k--) {\n    if (Math.Abs(a[l]) > Math.Abs(a[r])) {\n        res[k] = a[l] * a[l];\n        l++;\n    } else {\n        res[k] = a[r] * a[r];\n        r--;\n    }\n}",
+      "options": [
+        "-4, -1, 2, 3",
+        "-4, 3, 2, -1",
+        "-1, 2, 3, -4",
+        "3, -4, 2, -1"
+      ],
+      "answer": 1,
+      "explanation": "Each pass takes whichever end is farther from zero and writes its square at the back. |-4| beats 3, so -4 goes first. Then 3 beats |-1|, then 2 beats |-1|, and the last pass runs with `l == r` on the -1. The squares land as [1, 4, 9, 16]. Taking the smallest first is not possible: the smallest square can sit anywhere in the middle, and only the largest is sure to be at an end."
+    },
+    {
+      "id": "two-pointers-opposite-c09",
+      "after": 11,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`times` holds a million timestamps in ascending order. You need to know how many of them are earlier than a given moment `t`. Which approach fits?",
+      "options": [
+        "A sliding window that grows until it reaches `t`",
+        "Read and write pointers that filter out the later ones",
+        "Binary search for the first timestamp `>= t`",
+        "Pointers at both ends, moving inward until they cross `t`"
+      ],
+      "answer": 2,
+      "explanation": "The answer is one boundary in sorted data, not a pair of positions: the index of the first timestamp `>= t` is the count of earlier ones, and binary search finds it in O(log n), about 20 steps for a million values. Pointers walking in from the ends take O(n) steps and have no pair condition to say which end is finished. A sliding window answers questions about a contiguous run, and a read/write pair is for rewriting an array in place.",
+      "uses": "binary-search"
+    },
+    {
+      "id": "two-pointers-opposite-c10",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `PairSum` return for `a = [2, 4, 5, 9]` and `target = 10`?",
+      "code": "int[] PairSum(int[] a, int target) {\n    int l = 0, r = a.Length - 1;\n    while (l < r) {\n        int sum = a[l] + a[r];\n        if (sum == target) {\n            return new[] { l, r };\n        }\n        if (sum < target) {\n            l++;\n        } else {\n            r--;\n        }\n    }\n    return new[] { -1, -1 };\n}",
+      "options": [
+        "[1, 2]",
+        "[0, 3]",
+        "[-1, -1]",
+        "[2, 2]"
+      ],
+      "answer": 2,
+      "explanation": "2 + 9 = 11 is too big, so `r` moves to 2. Then 2 + 5 and 4 + 5 are too small, so `l` moves to 1 and then to 2. Now `l == r` and `while (l < r)` stops: no pass runs with both pointers on the 5, so 5 + 5 is never tried and the method returns [-1, -1]. With `l <= r` it would return [2, 2], using one element twice."
+    },
+    {
+      "id": "two-pointers-opposite-c11",
+      "after": 13,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`a[l]` is 2,000,000,000 and `a[r]` is 1,000,000,000, both of type `int`. What does `int sum = a[l] + a[r];` do in C# with default settings?",
+      "options": [
+        "It throws an `OverflowException` at run time",
+        "`sum` becomes 3,000,000,000, widened to `long`",
+        "`sum` stops at `int.MaxValue`, the largest `int`",
+        "`sum` silently wraps round to a negative number"
+      ],
+      "answer": 3,
+      "explanation": "The true total, 3,000,000,000, does not fit in an `int`, whose largest value is about 2.1 billion. Plain `int` addition is unchecked by default, so nothing is thrown: the result wraps round to a negative number, and the comparison with the target then moves the wrong pointer. The fix is to widen before adding: `long sum = (long)a[l] + a[r];`."
+    },
+    {
+      "id": "two-pointers-opposite-c12",
+      "after": 13,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the method that returns the string `s` reversed.",
+      "code": "string Reverse(string s) {\n    char[] arr = [[1]];\n    int l = 0, r = arr.Length - 1;\n    while (l < r) {\n        (arr[l], arr[r]) = (arr[r], arr[l]);\n        l++;\n        r--;\n    }\n    return [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "new char[s.Length]",
+            "s.ToCharArray()",
+            "s"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "new string(arr)",
+            "arr.ToString()",
+            "s"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A C# string is immutable, so its characters cannot be swapped in place: copy them out with `s.ToCharArray()`, swap inside the array, then build the result with `new string(arr)`. `new char[s.Length]` has the right length but none of the characters, and a `string` cannot be assigned to a `char[]` at all. `arr.ToString()` does not join the characters; it returns the type name, `System.Char[]`. Returning `s` hands back the original, which was never changed."
+    },
+    {
+      "id": "two-pointers-opposite-c13",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is the outer loop of 3Sum; `Scan` stands for the inner two-pointer loop, which adds every zero-sum triplet it finds for that `i`. `a = [-1, -1, -1, 2]` is sorted. For which `i` does `Scan` run, and what ends up in `res`?",
+      "code": "for (int i = 0; i < a.Length - 2; i++) {\n    if (i > 0 && a[i] == a[i - 1]) continue;\n    int l = i + 1, r = a.Length - 1;\n    Scan(a, i, l, r, res);\n}",
+      "options": [
+        "Only for i = 0; one triplet",
+        "For i = 0 and i = 1; the same triplet twice",
+        "Only for i = 1; one triplet",
+        "For no i at all; no triplets"
+      ],
+      "answer": 0,
+      "explanation": "i = 0 is the first copy of -1, so it is not skipped, and its scan finds -1 + -1 + 2 = 0 using the second copy as `l`. i = 1 holds the same value as the element before it, so `continue` skips it: every triplet that starts with -1 has already been found. The loop stops before i = 2, because two more elements are needed to its right. Without the skip, i = 1 would add [-1, -1, 2] a second time."
+    }
+  ]
+}

@@ -1,0 +1,1056 @@
+{
+  "id": "greedy-sort",
+  "title": "Greedy (Sort, then One Pass)",
+  "tagline": "Sort so the provably safe choice comes next, then commit to it in a single pass: O(n log n) instead of exploring every combination.",
+  "lesson": {
+    "idea": "A greedy algorithm builds the answer one choice at a time and never takes a choice back. That makes it cheap: usually one sort and one pass, O(n log n), where trying every combination would be exponential. The work is in making the locally best choice **provably safe**. Sorting is how you line the candidates up so that the safe choice is simply the next element: the meeting that ends first, or the lightest person beside the heaviest.\n\nThe proof tool is the **exchange argument**. Take any optimal solution that disagrees with the greedy choice, swap its choice for the greedy one, and show the result is still valid and no worse. Example: fit as many meetings as possible into one room. The meeting that ends first can replace the first meeting of any optimal schedule, because it ends no later and so cannot collide with whatever comes next. The same argument then applies to the rest.\n\nThe sort key is whatever the exchange argument needs. Earliest **end** leaves the most room for later meetings; earliest start and shortest length do not. If you cannot find an exchange argument, hunt for a counterexample before you code. Two rules that sound right and are not:\n\n**Fewest coins.** Make 15 from coins worth 1, 5 and 11, using as few coins as possible. \"Largest coin first\" takes the 11 and then four 1s: five coins. 5 + 5 + 5 does it with three.\n\n**Most valuable bag.** A bag carries at most 10 kg. Each item has a weight and a value and must be taken whole or left behind. This is known as the **0/1 knapsack** problem: each item is taken 0 times or 1 time. \"Best value per kilo first\" on the items (6 kg, value 9), (5 kg, value 6) and (5 kg, value 6) takes the first one, and then neither of the others fits: value 9. The two 5 kg items together give 12.\n\nIn both, the pick that looked best blocked a better combination, and greedy never takes a pick back. Both are solved by dynamic programming, which tries every choice but stores the answer to each smaller problem so it is worked out only once. The {{dp-knapsack}} lesson works through both.\n\nThe **invariant**, the fact that stays true after every step of the pass: everything kept so far is part of some optimal solution, and one or two variables (the last kept end, an index at each end of the sorted array, a running total) summarise all you need to know about it.",
+    "deepDive": [
+      {
+        "title": "What greedy means",
+        "blocks": [
+          {
+            "text": "Many problems ask for the best selection or arrangement: the most meetings that fit in one room, the fewest boats that carry everyone. The method that always works is to try every combination. Each item is either in or out, so n items give 2^n subsets to check (the {{backtracking-basic}} lesson shows how to list them).\n\nA **greedy** algorithm does something much cheaper. It builds the answer one step at a time, at each step takes the option that looks best **right now** by one simple rule, and never goes back on a choice. No search, no undo.\n\nWhen it works it is fast: usually one sort and one pass, O(n log n). The catch is that \"looks best right now\" is often wrong for the whole problem. So a greedy solution has two parts: the rule, and the reason the rule is **safe**. Interviewers ask for the second part."
+          }
+        ]
+      },
+      {
+        "title": "Tempting rules that fail",
+        "blocks": [
+          {
+            "text": "The running example: meetings are half-open ranges `[start, end)`, so a meeting may begin exactly when another ends. You have one room and want to hold as many meetings as possible. Three rules sound reasonable. Try each on a small hostile input.\n\nRule 1, **earliest start first**:"
+          },
+          {
+            "figure": "0  1  2  3  4  5  6  7  8  9  10\n|-----------------------------| [0,10)\n   |-----| [1,3)\n            |-----| [4,6)"
+          },
+          {
+            "text": "It takes `[0,10)`, which blocks the other two: 1 meeting, where 2 were possible.\n\nRule 2, **shortest first**:"
+          },
+          {
+            "figure": "0  1  2  3  4  5  6  7  8  9  10\n   |-----------| [1,5)\n            |--------| [4,7)\n                  |-----------| [6,10)"
+          },
+          {
+            "text": "It takes `[4,7)`, the shortest, which collides with both neighbours: again 1 instead of 2.\n\nRule 3, **earliest end first**, gets 2 on both inputs, and it turns out to be right on every input. The habit to take away: one small counterexample kills a greedy rule, so spend a minute trying to break yours before you code it."
+          }
+        ]
+      },
+      {
+        "title": "Earliest end first, traced",
+        "blocks": [
+          {
+            "text": "Sort the meetings by end time. Walk through them once and keep a meeting when it starts at or after the end of the last one you kept. One variable, `end`, is the entire memory of the algorithm.\n\nIn the table, `test` compares the meeting's start with `end`, and `count` and `end` are the values after that step."
+          },
+          {
+            "figure": "sorted by end:\n[1,4) [3,5) [0,6) [5,7) [6,10) [8,11)\n\ncur     test     action  count  end\n[1,4)   first    keep    1      4\n[3,5)   3 < 4    skip    1      4\n[0,6)   0 < 4    skip    1      4\n[5,7)   5 >= 4   keep    2      7\n[6,10)  6 < 7    skip    2      7\n[8,11)  8 >= 7   keep    3      11"
+          },
+          {
+            "text": "The answer is 3. Sorting the same meetings by start would keep `[0,6)` first and finish with 2. The lesson's template is exactly this loop. It starts `end` at `int.MinValue` so the first meeting always passes the test."
+          }
+        ]
+      },
+      {
+        "title": "Why it is safe: the exchange argument",
+        "blocks": [
+          {
+            "text": "An **exchange argument** is the standard proof for a greedy rule. Take any best possible answer. Show that you can swap one of its choices for the greedy choice and it stays valid and no worse. Then some best answer agrees with the greedy, so the greedy choice cost nothing.\n\nHere the greedy choice is G, the meeting that ends first of all. Take any best schedule and call its first meeting F. If F is G there is nothing to do. Otherwise G ends no later than F, because G ends first of all. Swap F out and G in:"
+          },
+          {
+            "figure": "G      |----|\nF        |-------|\nrest               |---|  |-----|"
+          },
+          {
+            "text": "Everything else in the schedule starts at or after the end of F, so it also starts at or after the end of G. G fits, and the schedule still has the same number of meetings. So a best schedule that contains G exists.\n\nNow throw away every meeting that overlaps G. What remains is the same problem, smaller, and the same argument says its earliest end is safe too. That repetition is the loop.\n\nNotice which fact carried the swap: G **ends no later**. Starting earlier or being shorter gives no such guarantee, and that is exactly why rules 1 and 2 broke.\n\nIn an interview the whole proof is two sentences: \"I sort by end time. The meeting that ends first can replace the first meeting of any best schedule without causing a clash, so taking it never costs me a meeting.\""
+          }
+        ]
+      },
+      {
+        "title": "Sorting in C#",
+        "blocks": [
+          {
+            "text": "The sort is what puts the safe choice next in line, so you need to write a custom one without hesitation."
+          },
+          {
+            "code": "int[] w = { 4, 1, 5 };\nArray.Sort(w);            // 1, 4, 5\n\nint[][] iv = {\n    new[] { 0, 6 },\n    new[] { 1, 4 },\n};\nArray.Sort(iv,\n    (a, b) => a[1].CompareTo(b[1]));\n// iv[0] is now { 1, 4 }"
+          },
+          {
+            "text": "The lambda is a **comparer**. Given two items it returns a negative number when `a` belongs first, a positive number when `b` belongs first, and 0 for a tie. `x.CompareTo(y)` returns exactly that for numbers and strings."
+          },
+          {
+            "bullets": [
+              "Smallest first: `a[1].CompareTo(b[1])`. Largest first: swap them, `b[1].CompareTo(a[1])`.",
+              "Do not write `a[1] - b[1]`. It overflows when the values are far apart, and the sort goes wrong silently.",
+              "`Array.Sort` sorts in place in O(n log n). Items that tie may end up in any order."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Pattern: pair the extremes",
+        "blocks": [
+          {
+            "text": "Each boat carries at most two people and at most `limit` weight. Carry everyone in the fewest boats. Sort the weights and put an index at each end: `l` at the lightest, `r` at the heaviest.\n\nThe heaviest person has to ride in some boat. If the lightest person fits beside them, pair the two. If not, nobody fits beside them, so they ride alone. Either way `r` moves in by one and a boat is used. `l` moves only after a pairing."
+          },
+          {
+            "figure": "sorted w = [1, 2, 4, 5, 5], limit 6\n\nl  r  w[l]+w[r]  action       boats\n0  4  1+5 = 6    pair         1\n1  3  2+5 = 7    5 alone      2\n1  2  2+4 = 6    pair         3"
+          },
+          {
+            "text": "The exchange argument: suppose a best answer puts the heaviest with someone else, x, and the lightest with y. Re-pair them as (heaviest, lightest) and (x, y). The first boat fits, we just checked. The second fits because y weighs no more than the heaviest, and x already fitted next to the heaviest. Same number of boats, so the greedy pairing lost nothing."
+          }
+        ]
+      },
+      {
+        "title": "Pattern: order by a pairwise rule",
+        "blocks": [
+          {
+            "text": "Sometimes nothing is selected and the whole answer is an **order**. Arrange `[10, 2, 9]` so the digits, read as one number, are as large as possible. Sorting by value, largest first, gives 10, 9, 2 and the poor result 1092. Compare two pieces by what they produce: `a` goes before `b` when the text `a + b` is larger than `b + a`."
+          },
+          {
+            "figure": "2 vs 10:   \"210\" > \"102\"   2 first\n9 vs 2:    \"92\"  > \"29\"    9 first\n9 vs 10:   \"910\" > \"109\"   9 first\n\norder: 9, 2, 10    result \"9210\""
+          },
+          {
+            "text": "This is the exchange argument in its plainest form. If two neighbours are in the wrong order, swapping them makes the whole number larger. So the best arrangement has no such pair, and that is what the sort delivers."
+          }
+        ]
+      },
+      {
+        "title": "Two more shapes: a difference, no sort",
+        "blocks": [
+          {
+            "text": "**Sort by a difference.** 2n people must be split evenly between city A and city B, and each person has a price for each city. Minimise the total. Sort by `costA - costB`, how much more A costs than B for that person. The first half fly to A, the rest to B."
+          },
+          {
+            "figure": "cost (A, B)   A - B\n(10, 50)      -40    fly to A\n(40, 45)       -5    fly to A\n(30, 20)       10    fly to B\n(90, 20)       70    fly to B\n\ntotal 10 + 40 + 20 + 20 = 90"
+          },
+          {
+            "text": "The exchange: if someone sent to A has a larger difference than someone sent to B, swapping their cities lowers the total.\n\n**No sort at all.** `a[i]` is the longest jump allowed from index `i`. Can you get from index 0 to the last index? The array order is the walking order, so nothing is sorted. Keep `far`, the farthest index reachable so far, starting at 0. If `i` is beyond `far` you are stuck. Otherwise `far = Math.Max(far, i + a[i])`."
+          },
+          {
+            "figure": "a = [3, 2, 1, 0, 4]\n\ni  a[i]  i <= far  far after\n0  3     yes       3\n1  2     yes       3\n2  1     yes       3\n3  0     yes       3\n4  4     no        stuck: false"
+          },
+          {
+            "text": "One number is enough because a jump may be shorter than its maximum: every index up to `far` is reachable, so only the farthest matters."
+          }
+        ]
+      },
+      {
+        "title": "Running totals: stock rises, gas station",
+        "blocks": [
+          {
+            "text": "Two more with no sort. The input order is time, or a route, and one running number carries the pass.\n\n**Stock profit, unlimited trades.** `p[i]` is the price on day `i`. Buy and sell as often as you like, holding at most one share at a time. The rule: add up every positive day-to-day rise, `p[i] - p[i - 1]`."
+          },
+          {
+            "figure": "p = [7, 1, 5, 3, 6, 4]\n\nday  price  change  profit\n1    1      -6      0\n2    5      +4      4\n3    3      -2      4\n4    6      +3      7\n5    4      -2      7"
+          },
+          {
+            "text": "Why it is safe: holding from day `i` to day `j` earns `p[j] - p[i]`, which is exactly the sum of the daily changes in between. So any plan earns the changes on the days it holds through, and nothing beats taking every positive change and no negative one. Each rise can be taken on its own: buy yesterday, sell today.\n\nIf only **one** trade is allowed it is a different problem: track the lowest price so far and the best `p[i] - min`. Here that gives 5 (buy at 1, sell at 6), not 7.\n\n**Gas station.** Stations sit on a circular route. Station `i` supplies `gas[i]`, and driving on to the next station costs `cost[i]`. Return a start from which the full loop can be completed, or -1. Let `d = gas[i] - cost[i]`, the net gain of passing station `i`. Keep `tank` for the current attempt and `total` for the whole route. When `tank` goes negative the attempt is dead: restart at `i + 1` with an empty tank."
+          },
+          {
+            "code": "int StartStation(int[] gas, int[] cost) {\n    int total = 0, tank = 0, start = 0;\n    for (int i = 0; i < gas.Length; i++) {\n        int d = gas[i] - cost[i];\n        total += d;\n        tank += d;\n        if (tank < 0) {\n            start = i + 1;\n            tank = 0;\n        }\n    }\n    return total >= 0 ? start : -1;\n}"
+          },
+          {
+            "figure": "gas  = [2, 5, 1, 4, 3]\ncost = [3, 4, 4, 2, 2]\n\ni  d   tank  reset        total\n0  -1  -1    start = 1    -1\n1  +1   1                  0\n2  -3  -2    start = 3    -3\n3  +2   2                 -1\n4  +1   3                  0\n\ntotal 0 >= 0: return 3"
+          },
+          {
+            "text": "The `tank` column is the value before any reset. Add `d` first and test after: the failure belongs to station `i`, so the next candidate is `i + 1`.\n\nWhy skip every start between `start` and `i`: the attempt reached each of those stations with a tank of 0 or more. Starting at one of them means standing there with exactly 0, which is no better, so that attempt dies by station `i` too. Station 1 above gains fuel (`d = +1`) and is still skipped.\n\nWhy `total >= 0` is enough for the last candidate: it reaches the end of the array with fuel in hand, then has to drive the stations before `start`. Its low points there are the ends of the failed stretches, and the lowest is the last of them, where the tank equals `total`. Above, starting at 3: the tank is 3 at the end of the array, 2 after station 0 and 0 after station 2."
+          }
+        ]
+      },
+      {
+        "title": "Deadline slots and train platforms",
+        "blocks": [
+          {
+            "text": "**Job sequencing.** `jobs[i] = [deadline, profit]`. Every job takes one time slot, slots are numbered from 1, a job must use a slot at or before its deadline, and a slot holds one job. Maximise the total profit. The rule: take the jobs best paid first, and give each the **latest** free slot at or before its deadline. If none is free, skip the job."
+          },
+          {
+            "code": "int MaxProfit(int[][] jobs, int maxD) {\n    Array.Sort(jobs,\n        (a, b) => b[1].CompareTo(a[1]));\n    var used = new bool[maxD + 1];\n    int total = 0;\n    foreach (var job in jobs) {\n        for (int t = job[0]; t >= 1; t--) {\n            if (used[t]) continue;\n            used[t] = true;\n            total += job[1];\n            break;\n        }\n    }\n    return total;\n}"
+          },
+          {
+            "figure": "job       tries  result  slots 123\n[2, 100]  2      take 2  .X.\n[1, 50]   1      take 1  XX.\n[2, 40]   2, 1   skip    XX.\n[3, 30]   3      take 3  XXX\n[1, 20]   1      skip    XXX\n\ntotal 100 + 50 + 30 = 180"
+          },
+          {
+            "text": "Why best paid first: suppose a best schedule leaves out the best-paid job. Put it into a slot it may use and push out whatever sits there. The job pushed out pays no more, so the total did not drop.\n\nWhy the latest slot: every job that can use a late slot can also use an early one, but not the other way round. Early slots are the flexible ones, so spend the late one. If `[2, 100]` took slot 1, `[1, 50]` would have nowhere to go.\n\nThis is one greedy where the sort does not dominate. If every deadline is `n`, each job walks back over all the slots filled before it, about n^2 / 2 steps. The rescans can be removed by storing, for every slot, a pointer to the nearest free slot at or before it and following the pointers instead of walking. That pointer structure is {{union-find}}.\n\n**Minimum train platforms.** `arr` and `dep` hold the arrival and departure times, each sorted ascending on its own. A platform is free again only strictly after its train departs. The rule: take the arrivals in time order. Before giving a train a platform, release one for every departure strictly before its arrival. The peak count is the answer."
+          },
+          {
+            "code": "int MinPlatforms(int[] arr, int[] dep) {\n    int j = 0, cur = 0, best = 0;\n    for (int i = 0; i < arr.Length; i++) {\n        while (dep[j] < arr[i]) {\n            j++;\n            cur--;\n        }\n        cur++;\n        best = Math.Max(best, cur);\n    }\n    return best;\n}"
+          },
+          {
+            "figure": "arr = [1, 2, 4, 5, 7]\ndep = [4, 4, 6, 8, 9]\n\narrival  departures released  cur  best\n1        none                 1    1\n2        none                 2    2\n4        none (4 < 4 fails)   3    3\n5        4 and 4              2    3\n7        6                    2    3"
+          },
+          {
+            "text": "Why sorting the two arrays separately loses nothing: the answer does not depend on which train stands where. The platforms in use at any moment are the arrivals so far minus the departures so far, and both counts survive the sort. `dep[j]` cannot run off the end, because a train that has left has already arrived.\n\nThe test is the strict `<` because the train arriving at 4 cannot use a platform another train leaves at 4. This is the room count from the {{intervals-sweep}} lesson, with closed ranges. For half-open meetings, where a room is free the moment a meeting ends, the test would be `<=` and the answer above would be 2."
+          }
+        ]
+      },
+      {
+        "title": "When greedy is the wrong tool",
+        "blocks": [
+          {
+            "text": "Make 15 using the fewest coins from `[1, 5, 11]`. \"Largest coin first\" takes 11, then four 1s: five coins. The best is 5 + 5 + 5: three coins. Taking the 11 looked best and spoiled what was left. An early choice had to be regretted, and greedy never regrets.\n\nWith coins `[1, 5, 10, 25]` the same rule happens to be correct, which is why it feels trustworthy. That is the danger: passing the examples proves nothing."
+          },
+          {
+            "bullets": [
+              "You can state the exchange argument in a sentence or two: greedy.",
+              "A small counterexample turns up, as with the coins: use dynamic programming (DP), which tries every option and stores the answer to each smaller problem so it is worked out once. {{dp-1d}} introduces it and {{dp-knapsack}} solves the coin problem.",
+              "A choice may need undoing as later items arrive: sort by one key and keep a {{heap|heap}} on the other (see below). A heap is a container that hands back its largest, or its smallest, item quickly.",
+              "Each meeting has a value and you want the largest total value, not the most meetings: DP. One valuable long meeting can beat two short ones.",
+              "Merging ranges or counting how many overlap: sort by **start** and sweep (the {{intervals-sweep}} lesson), not by end."
+            ]
+          },
+          {
+            "text": "The heap case, concretely: each course has a duration and a deadline, courses run one after another, and you want to finish as many as possible. Sort by deadline and take every course, adding its duration to a running total. When the total passes the current deadline, drop the **longest** course taken so far, which a max-heap (a heap that gives back its largest item) hands you. You then hold as many courses as before, in less total time."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "sort n items               O(n log n)\nthe single pass            O(n)\nwhole algorithm            O(n log n)\nextra memory               O(1)\ntry every subset instead   O(2^n)\njob slots by scanning      O(n^2) worst"
+          },
+          {
+            "text": "The sort dominates. If the input arrives already sorted, the pass alone is O(n)."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Maximise the **count** of compatible items (meetings, intervals, matched pairs) or minimise the number of groups, arrows, boats or removals.",
+      "You may process the items in any order, and one sort key (end, deadline, cost difference, size) makes each decision obvious.",
+      "A choice never needs to be revisited: once an item is taken or skipped, later items cannot make you regret it.",
+      "You can state an exchange argument in one or two sentences.",
+      "Pairing problems where the extremes are forced: lightest with heaviest, or the smallest item that is big enough.",
+      "Ordering problems decided by a pairwise rule, such as putting `x` before `y` when `x + y` beats `y + x`.",
+      "No sort at all, just one pass with a running total or a farthest reach: bank every rise (stock profit), restart when the tank goes negative (gas station), track how far you can get (jump game)."
+    ],
+    "notWhen": [
+      "If items have a weight and a value and cannot be split (0/1 knapsack), or coins have arbitrary denominations, use **dynamic programming** ({{dp-knapsack}}) because a locally best pick can block a better combination.",
+      "If an earlier choice may have to be undone as later items arrive (courses with deadlines, the k best seen so far), use **heap-based greedy**: sort by one key and keep a {{heap|heap}} on the other.",
+      "If you must merge intervals or count how many overlap at once, use the **interval sweep sorted by start** ({{intervals-sweep}}) because sorting by end loses the grouping.",
+      "If the question is the smallest capacity or speed for which a simple check passes, use **binary search on the answer** ({{binary-search}}): guess a value, halve the range, and use the greedy as the check that a guess is feasible."
+    ],
+    "template": "int MaxNonOverlapping(int[][] iv) {\n    Array.Sort(iv,\n        (a, b) => a[1].CompareTo(b[1]));\n    int count = 0;\n    int end = int.MinValue;\n    foreach (var cur in iv) {\n        if (cur[0] >= end) {\n            count++;\n            end = cur[1];\n        }\n    }\n    return count;\n}",
+    "templateNotes": [
+      "Sort by **end**, using `CompareTo`. A subtraction comparer such as `a[1] - b[1]` can overflow for large values and silently mis-sort.",
+      "`end` is the whole state: the end of the last kept interval. Starting it at `int.MinValue` means the first interval is always kept and the empty input returns 0.",
+      "`cur[0] >= end` treats intervals as half-open, so touching intervals are compatible. For closed ranges the test for a new group is the strict `cur[0] > end`.",
+      "Minimum removals is `iv.Length - count`: whatever is not kept must go, and `count` is the most that can be kept. The worked problem Minimum arrows to burst balloons (each balloon is a closed range on a line, and one arrow shot at `x` bursts every balloon that contains `x`) is the same loop with the strict test `>`: each kept balloon opens a new group, and one arrow at its end bursts the whole group.",
+      "To customise, change the sort key and the one-line safety test. The shape (sort, one pass, O(1) state) stays the same."
+    ],
+    "walkthrough": "Take `iv = [[0,7],[3,5],[1,3],[2,4]]`.\nSorted by end: `[1,3]`, `[2,4]`, `[3,5]`, `[0,7]`.\nStart: `count = 0`, `end = int.MinValue`.\n\n`[1,3]`: 1 >= `int.MinValue`, keep. `count = 1`, `end = 3`.\n`[2,4]`: 2 >= 3 is false, skip.\n`[3,5]`: 3 >= 3 is true (touching is allowed), keep. `count = 2`, `end = 5`.\n`[0,7]`: 0 >= 5 is false, skip.\n\nReturn 2. Sorting by start instead would take `[0,7]` first and block everything else, returning 1.",
+    "time": "O(n log n)",
+    "space": "O(1) extra, plus the sort's stack",
+    "complexityWhy": "The sort costs O(n log n) comparisons and the pass is O(n), so the sort dominates. `Array.Sort` works in place and needs only O(log n) stack, so nothing else is allocated. What changes it: an expensive comparer (string concatenation multiplies in the key length), LINQ `OrderBy` (O(n) extra buffers), small integer keys (a counting sort, which tallies how often each value occurs instead of comparing items, gives O(n + range); see {{sorting-algorithms}}), or input that is already sorted (the pass alone is O(n)).",
+    "pitfalls": [
+      "Sorting by start (or by length) when the proof needs end. `[0,7]`, `[1,3]`, `[3,5]` exposes it.",
+      "Choosing `>=` or `>` without deciding whether touching intervals conflict. Half-open meetings may touch; closed balloons that touch share an arrow.",
+      "Subtraction comparers such as `a[1] - b[1]` overflow near the `int` limits. Use `CompareTo`.",
+      "Trusting a greedy because the examples pass. Try a small adversarial case first: coins `[1, 5, 11]` for 15, or a 0/1 knapsack of capacity 10 with items (weight 6, value 9), (5, 6) and (5, 6). Best value per weight takes the first item for 9; the other two together give 12. {{dp-knapsack}} solves both.",
+      "Ending a two-pointer loop at `l < r` and forgetting the last unpaired element.",
+      "Edge cases the sort does not fix: empty input, a single element, all zeros in the worked problem Largest number (the answer is `\"0\"`, not `\"000\"`)."
+    ],
+    "csharpTips": [
+      "`Array.Sort(arr, (a, b) => a[1].CompareTo(b[1]))` sorts a jagged array in place by a column. Swap `a` and `b` for descending.",
+      "`Array.Sort` and `List<T>.Sort` are **unstable**: items that tie may come out in any order. If ties matter, put the tie-break in the comparer. By end, then by start: `(a, b) => a[1] != b[1] ? a[1].CompareTo(b[1]) : a[0].CompareTo(b[0])`. LINQ `OrderBy(...).ThenBy(...)` is stable but allocates.",
+      "Compare digit strings with `string.CompareOrdinal(x, y)`: it compares char codes and ignores culture rules.",
+      "Accumulate into a `long` when summing many `int` values such as durations or costs."
+    ]
+  },
+  "problems": [
+    {
+      "id": "greedy-sort-p1",
+      "title": "Assign cookies",
+      "difficulty": "Easy",
+      "prompt": "Child `i` is content only with a cookie of size at least `g[i]`. Cookie `j` has size `s[j]` and can go to at most one child. Return the maximum number of content children.\n\nExample: `g = [1, 2, 3]`, `s = [1, 1]` gives 1. `g = [1, 2]`, `s = [1, 2, 3]` gives 2.",
+      "insight": "**Key insight:** Sort both arrays and offer cookies from smallest up to the least greedy child still waiting. A cookie too small for that child is too small for every remaining child, so discarding it loses nothing; a cookie that fits is the smallest one that could satisfy anyone, so spending it on the easiest child never wastes a bigger cookie. `j` advances every step and `i` counts the children made content.\n\nSort both arrays, then offer the cookies from smallest to largest to the least greedy child who is still waiting. If the current cookie is too small for that child it is too small for every remaining child, so discarding it is safe. If it fits, spending the smallest adequate cookie on the least greedy child can be swapped into any optimal answer without losing a child.\n\nIn the code `i` is the next child still waiting, which is also the number of children already content, so the method returns `i`. `j` moves on every step because each cookie is either handed out or discarded.",
+      "code": "int ContentChildren(int[] g, int[] s) {\n    Array.Sort(g);\n    Array.Sort(s);\n    int i = 0, j = 0;\n    while (i < g.Length && j < s.Length) {\n        if (s[j] >= g[i]) i++;\n        j++;\n    }\n    return i;\n}",
+      "time": "O(n log n + m log m)",
+      "space": "O(1) extra, plus the sort's stack",
+      "complexityWhy": "Sorting `n` children and `m` cookies costs O(n log n + m log m). The loop advances `j` on every iteration, so it runs at most `m` times. Both sorts are in place and the loop uses two ints."
+    },
+    {
+      "id": "greedy-sort-p2",
+      "title": "Boats to save people",
+      "difficulty": "Medium",
+      "prompt": "`w[i]` is a person's weight. Every boat carries at most two people and at most `limit` total weight, and nobody weighs more than `limit`. Return the fewest boats that carry everyone.\n\nExample: `w = [3, 2, 2, 1]`, `limit = 3` gives 3: boats (1, 2), (2) and (3).",
+      "insight": "**Key insight:** Sort and work from both ends. The heaviest person `w[r]` has the fewest possible partners: if even the lightest `w[l]` cannot share with them, nobody can, so they ride alone. If the lightest fits, pairing them is safe, because any other partner for the heaviest could be swapped with the lightest without breaking a boat. So `r` moves every step and `l` only on a successful pair.\n\nSort, then look at the two ends. The heaviest person `w[r]` must ride in some boat. If even the lightest `w[l]` cannot join them, nobody can, so they ride alone.\n\nIf the lightest can, pairing them is safe: suppose an optimal answer pairs the heaviest with `x` and the lightest with `y`; re-pair as (heaviest, lightest) and (`x`, `y`), and since `x + y <= x + heaviest <= limit` the boat count is unchanged.\n\nSo `r` moves every iteration and `l` moves only on a successful pair. The loop runs while `l <= r`, not `l < r`: when the pointers meet, one person is left. The test then adds that person's weight to itself, but either outcome does `r--` and `boats++`, so they get a boat of their own. In the example the last person left, a 2, is counted this way.",
+      "code": "int NumRescueBoats(int[] w, int limit) {\n    Array.Sort(w);\n    int l = 0, r = w.Length - 1;\n    int boats = 0;\n    while (l <= r) {\n        if (w[l] + w[r] <= limit) l++;\n        r--;\n        boats++;\n    }\n    return boats;\n}",
+      "time": "O(n log n)",
+      "space": "O(1) extra, plus the sort's stack",
+      "complexityWhy": "Sorting `n` weights is O(n log n). The loop decrements `r` every iteration, so it runs at most `n` times. The sort is in place and the loop uses three ints. With small integer weights a counting sort (tally how many people have each weight, then read the tallies back in order; see {{sorting-algorithms}}) would give O(n + limit)."
+    },
+    {
+      "id": "greedy-sort-p3",
+      "title": "Minimum arrows to burst balloons",
+      "difficulty": "Medium",
+      "prompt": "Balloon `i` covers the closed range `[pts[i][0], pts[i][1]]` on the x-axis. An arrow shot straight up at `x` bursts every balloon whose range contains `x`. Return the fewest arrows that burst all balloons.\n\nExample: `[[10,16],[2,8],[1,6],[7,12]]` gives 2 (shoot at 6 and at 12).",
+      "insight": "**Key insight:** Sort by right end. The balloon that ends first must be burst by some arrow, and sliding that arrow right to its `end` keeps it inside that balloon while reaching as many later balloons as possible. So every balloon whose start is at or before `end` is already burst, and a new arrow is needed only when `pts[i][0] > end`.\n\nSort by end. The balloon that ends first must be burst by some arrow, and sliding that arrow right to the balloon's end keeps it inside that balloon while reaching as many later balloons as possible. So shoot at `end` and skip every balloon that starts at or before it.\n\nThe ranges are closed, so a balloon starting exactly at `end` is still hit: a new arrow is needed only when `start > end`.\n\nThe code seeds `arrows = 1` and `end` from the first balloon instead of starting `end` at `int.MinValue` as the template does. With the strict `>`, a balloon that starts at `int.MinValue` would fail the test against that starting value and never be counted. Use `CompareTo`: coordinates can sit near the `int` limits, where `a[1] - b[1]` overflows.",
+      "code": "int MinArrows(int[][] pts) {\n    if (pts.Length == 0) return 0;\n    Array.Sort(pts,\n        (a, b) => a[1].CompareTo(b[1]));\n    int arrows = 1;\n    int end = pts[0][1];\n    for (int i = 1; i < pts.Length; i++) {\n        if (pts[i][0] > end) {\n            arrows++;\n            end = pts[i][1];\n        }\n    }\n    return arrows;\n}",
+      "time": "O(n log n)",
+      "space": "O(1) extra, plus the sort's stack",
+      "complexityWhy": "Sorting `n` balloons dominates at O(n log n) and the pass is O(n). `Array.Sort` is in place, so beyond its O(log n) stack only two ints are used."
+    },
+    {
+      "id": "greedy-sort-p4",
+      "title": "Largest number",
+      "difficulty": "Medium",
+      "prompt": "Given a non-empty array of non-negative integers, arrange them so that their concatenation forms the largest possible number, and return it as a string.\n\nExample: `[3, 30, 34, 5, 9]` gives `\"9534330\"`. `[0, 0]` gives `\"0\"`.",
+      "insight": "**Key insight:** No numeric key orders the pieces, since 3 goes before 30 but after 34. Compare two pieces by the result they make: `a` belongs before `b` when the string `a + b` beats `b + a`. Both concatenations have the same length, so ordinal comparison is numeric comparison, and the rule is consistent enough to sort with. If the first piece after sorting is `\"0\"`, everything is zero, so return `\"0\"`.\n\nNo single numeric key works: 9 beats 34, and 3 belongs before 30 but after 34. Compare two pieces by the result they produce: `a` goes before `b` when `a + b` is larger than `b + a`. Both concatenations have the same length, so ordinal string comparison equals numeric comparison.\n\nA comparer returns a negative number when `a` belongs first. `CompareOrdinal(b + a, a + b)` is negative exactly when `b + a` is the smaller text, that is when `a + b` is the larger one, so the arguments are in that swapped order on purpose.\n\nThe rule is a consistent ordering, and the exchange argument finishes the proof: if any adjacent pair is out of order, swapping it makes the whole number larger. One edge case: if the largest piece is `\"0\"`, every piece is zero and the answer is `\"0\"`, not `\"000\"`.",
+      "code": "string LargestNumber(int[] nums) {\n    var s = new string[nums.Length];\n    for (int i = 0; i < s.Length; i++) {\n        s[i] = nums[i].ToString();\n    }\n    Array.Sort(s, (a, b) =>\n        string.CompareOrdinal(b + a, a + b));\n    if (s[0] == \"0\") return \"0\";\n    return string.Concat(s);\n}",
+      "time": "O(d * n log n)",
+      "space": "O(n * d)",
+      "complexityWhy": "Let `n` be the count and `d` the maximum digit count (at most 10 for an `int`). The sort makes O(n log n) comparisons and each one builds and compares two strings of up to `2d` chars, so the time is O(d * n log n). The string array and the result take O(n * d) space, plus short-lived garbage from the concatenations."
+    }
+  ],
+  "questions": [
+    {
+      "id": "greedy-sort-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Each rescue boat holds at most two people and at most `limit` total weight. Given everyone's weight (each at most `limit`), find the fewest boats that carry everybody. Which approach is correct?",
+      "options": [
+        "Sort ascending and fill each boat with consecutive people from the light end",
+        "Sort, then pair the heaviest remaining person with the lightest if they fit",
+        "0/1 knapsack DP that packs each boat as close to the limit as possible",
+        "Sort descending and give everyone heavier than half the limit a boat alone"
+      ],
+      "answer": 1,
+      "explanation": "The heaviest person must ride in some boat. If even the lightest person left cannot join them, nobody can, so they go alone; if the lightest can, pairing the two is never worse. Filling boats with consecutive light people fails on weights 1, 2, 3, 4 with limit 5: it uses 3 boats where (1, 4) and (2, 3) need 2. The half-limit rule strands people who could pair with someone light (3 and 2 with limit 5), and a knapsack DP (the dynamic programming of {{dp-knapsack}}, which packs one container of limited capacity as well as possible) optimises one boat's fullness, which is not the goal when a boat holds only two people.",
+      "after": 6
+    },
+    {
+      "id": "greedy-sort-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given `n` intervals `[start, end)`, remove the fewest so that no two of the remaining ones overlap. Which approach is correct?",
+      "options": [
+        "Sort by start; on each overlap drop the interval that started later",
+        "Sort by length; keep the shortest intervals that fit, drop the rest",
+        "Sort by end; keep an interval iff it starts at or after the last kept end",
+        "Sort by start; min-heap of ends; answer is n minus the peak heap size"
+      ],
+      "answer": 2,
+      "explanation": "Sorting by end and keeping every interval that starts at or after the last kept end keeps the **maximum** number of intervals, so the removals are minimal. The exchange argument: the earliest-ending interval can replace the first interval of any optimal answer without creating an overlap. Dropping the later starter fails on `[1,10)`, `[2,3)`, `[4,5)`: it keeps the long one and drops two. Shortest-first fails on `[1,5)`, `[4,6)`, `[5,10)`. Peak overlap from a min-heap of ends answers a different question, how many rooms are needed to hold every meeting ({{intervals-sweep}}), not this one.",
+      "after": 14
+    },
+    {
+      "id": "greedy-sort-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Coins have denominations `[1, 5, 11]` with unlimited supply. You need the fewest coins that sum to a given `amount`, for example 15. Which approach is correct?",
+      "options": [
+        "DP over amounts 0..amount, trying every coin as the last coin used",
+        "Sort coins descending; keep taking the largest coin that still fits",
+        "Sort coins ascending; two pointers moving in from both ends of the list",
+        "Binary search on the coin count with a largest-first feasibility check"
+      ],
+      "answer": 0,
+      "explanation": "Largest-first gives 11 + 1 + 1 + 1 + 1 = 5 coins for 15, but 5 + 5 + 5 uses 3: taking the 11 blocks a better combination, so no exchange argument exists. Greedy coin change is only safe for special systems such as 1, 5, 10, 25, not for arbitrary denominations. Dynamic programming over amounts ({{dp-knapsack}}) tries every coin as the last coin and is always correct in O(amount * coins). Two pointers ({{two-pointers-opposite}}) and binary search ({{binary-search}}) both need an order in which moving one way only makes things larger, and there is none to exploit here.",
+      "after": 11,
+      "uses": "dp-knapsack"
+    },
+    {
+      "id": "greedy-sort-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Each course has a `duration` and a `lastDay` by which it must finish. Courses are taken one at a time starting on day 0. Maximise the number of courses completed. Which approach is correct?",
+      "options": [
+        "Sort by lastDay; take each course that still fits; never revisit a choice",
+        "Sort by duration; take the shortest courses first if they meet lastDay",
+        "Sort by latest start (lastDay - duration); take each course that fits",
+        "Sort by lastDay; max-heap of taken durations; evict the longest on overflow"
+      ],
+      "answer": 3,
+      "explanation": "Sorting by lastDay is the right order to **process** courses, but a pass that never revisits a choice fails: with (duration, lastDay) = (5,5), (4,6), (2,6) it takes the first and then nothing else fits, while (4,6) then (2,6) completes 2. The fix is a max-heap of taken durations (a {{heap|heap}} hands back its largest item in O(log n)): add the course, and if the total time now exceeds its lastDay, evict the longest course taken so far. The count never ends lower and the total time shrinks. Shortest-first fails on (2,10), (3,3). When an earlier pick may need undoing, it is heap-based greedy, not sort-then-one-pass.",
+      "after": 11
+    },
+    {
+      "id": "greedy-sort-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`2n` people fly to interviews: exactly `n` must go to city A and `n` to city B. Person `i` costs `a[i]` to fly to A and `b[i]` to fly to B. Minimise the total cost. Which approach is correct?",
+      "options": [
+        "Sort by a[i] ascending; the first n fly to A and the rest fly to B",
+        "Sort by a[i] - b[i] ascending; the first n fly to A, the rest to B",
+        "Send every person to their cheaper city; no sorting is needed at all",
+        "Sort by a[i] + b[i] ascending; alternate A, B, A, B down the list"
+      ],
+      "answer": 1,
+      "explanation": "Pretend everyone flies to B, then choose exactly `n` people to switch to A. Switching person `i` changes the total by `a[i] - b[i]`, so the best `n` to switch are the `n` smallest differences. Sorting by `a[i]` alone ignores what B would cost: with (10, 11) and (20, 500) it sends the first person to A for a total of 510, while the difference rule gives 31. Sending everyone to their cheaper city can break the exactly-`n` split.",
+      "after": 8
+    },
+    {
+      "id": "greedy-sort-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Items have a weight and a value; a bag holds at most `W` total weight. Items cannot be split and each is used at most once. Which approach guarantees the maximum total value?",
+      "options": [
+        "Sort by value / weight descending; take each item that still fits",
+        "Sort by value descending; take each item that still fits in the bag",
+        "DP over the items and the remaining capacity (0/1 knapsack)",
+        "Sort by weight ascending; take each item that still fits in the bag"
+      ],
+      "answer": 2,
+      "explanation": "Because items cannot be split, a locally best item can waste capacity that a better combination would use. With `W = 10` and (weight, value) items (6, 7), (5, 5), (5, 5), both the ratio greedy and the value greedy take (6, 7) and stop at 7, while the two 5s give 10. Lightest-first fails on (1, 1), (10, 100). The ratio greedy is only optimal for **fractional** knapsack, where leftover capacity is topped up with part of the next item. This problem is called 0/1 knapsack (each item is taken 0 times or 1 time), and it needs the dynamic programming over items and capacity that {{dp-knapsack}} teaches.",
+      "after": 13,
+      "uses": "dp-knapsack"
+    },
+    {
+      "id": "greedy-sort-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The max non-overlapping intervals greedy sorts `n` intervals by end with `Array.Sort`, then makes one pass keeping a single `end` variable. What is the total time, and which step dominates?",
+      "options": [
+        "O(n): the single pass dominates",
+        "O(n log n): the sort dominates the O(n) pass",
+        "O(n²): each interval is checked against all kept ones",
+        "O(n log n): the pass binary-searches the kept intervals"
+      ],
+      "answer": 1,
+      "explanation": "`Array.Sort` costs O(n log n) and the pass does O(1) work per interval, so the sort dominates. The pass never searches the kept intervals: the single variable `end` summarises them, which is why there is no O(n²) comparison and no binary search. If the input arrives already sorted by end, the whole thing drops to O(n).",
+      "after": 12
+    },
+    {
+      "id": "greedy-sort-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Boats to Save People with `n` up to 10^6 people, where every weight is an integer in `[1, limit]` and `limit <= 1000`. What is the best time you can achieve?",
+      "options": [
+        "O(n log n): a comparison sort is unavoidable before the pass",
+        "O(n * limit): try every possible partner weight for each person",
+        "O(limit log limit): only the distinct weights need processing",
+        "O(n + limit): counting sort by weight, then the two-pointer pass"
+      ],
+      "answer": 3,
+      "explanation": "The O(n log n) lower bound applies to comparison sorts. Weights are small integers, so a counting sort over `limit` buckets (tally how many people have each weight, then read the tallies back in order; see {{sorting-algorithms}}) orders them in O(n + limit), and the two-pointer pass is still O(n). Trying every partner weight per person is slower, and O(limit log limit) is impossible because each of the `n` weights has to be read at least once.",
+      "after": 17
+    },
+    {
+      "id": "greedy-sort-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Largest Number sorts `n` numeric strings of up to `d` digits with a comparer that builds `a + b` and `b + a` and compares them. What is the time of the sort?",
+      "options": [
+        "O(d * n log n)",
+        "O(n log n)",
+        "O(n * d)",
+        "O(n² * d)"
+      ],
+      "answer": 0,
+      "explanation": "The sort makes O(n log n) comparisons, and each comparison is not O(1): it allocates two strings of up to `2d` chars and compares them char by char, which is O(d). That gives O(d * n log n). O(n * d) only covers converting the numbers and joining the result. For 32-bit ints `d` is at most 10, so the factor is a constant in practice, but you should name it when asked what the comparer costs.",
+      "after": 19
+    },
+    {
+      "id": "greedy-sort-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "In the interval greedy you replace the in-place `Array.Sort(iv, cmp)` with `iv = iv.OrderBy(x => x[1]).ToArray();`. What is the extra space of the sorting step now?",
+      "options": [
+        "O(1): LINQ reorders the source array in place",
+        "O(log n): only the sort's recursion stack is used",
+        "O(n): the elements and keys are buffered and a new array is built",
+        "O(n log n): a temporary buffer is kept for each level of the sort"
+      ],
+      "answer": 2,
+      "explanation": "`Array.Sort` rearranges the array in place and needs only its O(log n) recursion stack. `OrderBy` cannot touch the source: when enumerated it buffers all `n` elements and their keys, and `ToArray` then allocates the result array, so the step uses O(n) extra space. The time is still O(n log n). The upside of `OrderBy` is that it is stable (items that tie keep their original order), which `Array.Sort` is not.",
+      "after": 15
+    },
+    {
+      "id": "greedy-sort-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Job sequencing: `n` unit-length jobs with deadlines up to `n`. Sort by profit descending; for each job, scan the slots from its deadline down to 1 and take the first free one. What is the worst-case time?",
+      "options": [
+        "O(n log n): the sort dominates the slot scans",
+        "O(n²): the slot scans dominate the sort",
+        "O(n): each slot is filled exactly once",
+        "O(n log n) amortised: each slot is skipped once"
+      ],
+      "answer": 1,
+      "explanation": "Here the sort is not the bottleneck. If every deadline is `n`, the k-th job scans k slots before finding a free one, about n²/2 steps in total. The amortised argument (charging each slot once over the whole run, the idea {{big-o}} explains) fails because filled slots are scanned again by every later job. Keeping, for every slot, a pointer to the nearest free slot at or before it (the {{union-find}} structure) removes the rescans and brings the total back to roughly O(n log n), dominated by the sort.",
+      "after": 10
+    },
+    {
+      "id": "greedy-sort-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Jump Game: `a[i]` is the maximum jump length from index `i`; can you reach the last index from index 0? The greedy keeps one variable `far`, the farthest index reachable so far, in a single left-to-right pass. Time and extra space?",
+      "options": [
+        "O(n) time, O(1) space",
+        "O(n log n) time, O(1) space",
+        "O(n²) time, O(n) space",
+        "O(n) time, O(n) space"
+      ],
+      "answer": 0,
+      "explanation": "There is nothing to sort: the indices already give the processing order, and `far = Math.Max(far, i + a[i])` is the only state, so it is one pass and one int. The quadratic bound belongs to the dynamic programming version ({{dp-1d}}) that asks, for each index, whether any earlier reachable index can jump to it. Greedy is safe because reachability is contiguous: if index `far` is reachable, so is every index before it.",
+      "after": 12
+    },
+    {
+      "id": "greedy-sort-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Child `i` is content with a cookie of size at least `g[i]`; each cookie `s[j]` goes to at most one child. Complete the greedy that returns the maximum number of content children.",
+      "code": "Array.Sort(g);\nArray.Sort(s);\nint i = 0, j = 0;\nwhile (i < g.Length && j < s.Length) {\n    if ([[1]]) i++;\n    [[2]];\n}\nreturn i;",
+      "blanks": [
+        {
+          "options": [
+            "s[j] >= g[i]",
+            "s[j] > g[i]",
+            "s[i] >= g[j]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "i++",
+            "j++",
+            "i--"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "After sorting, the smallest remaining cookie `s[j]` is offered to the least greedy waiting child `g[i]`. `>=` is required because a cookie equal to the greed is enough; `>` would waste exact fits. The cookie pointer `j` advances every iteration (the cookie is either eaten or too small for everyone left), while `i` advances only on a match. Advancing `i` instead would skip children and never move past a useless cookie.",
+      "after": 16
+    },
+    {
+      "id": "greedy-sort-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Each boat carries at most two people and at most `limit` weight; every weight in `w` is at most `limit`. Complete the count of the fewest boats needed.",
+      "code": "Array.Sort(w);\nint l = 0, r = w.Length - 1, boats = 0;\nwhile ([[1]]) {\n    if (w[l] + w[r] <= limit) [[2]];\n    r--;\n    boats++;\n}\nreturn boats;",
+      "blanks": [
+        {
+          "options": [
+            "l < r",
+            "l <= r",
+            "l < r - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "l++",
+            "r--",
+            "boats++"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Each iteration seats the heaviest remaining person `w[r]`, with the lightest `w[l]` as a passenger if the pair fits, so `r--` and `boats++` always run and only `l++` is conditional. The loop must be `l <= r`: when the pointers meet, one person is still waiting and needs a boat, which `l < r` would drop. A second `r--` would leave someone behind, and an extra `boats++` double-counts a shared boat.",
+      "after": 17
+    },
+    {
+      "id": "greedy-sort-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Balloons are closed ranges `[start, end]` on a line; one arrow shot at `x` bursts every balloon with `start <= x <= end`. `pts` is non-empty. Complete the minimum arrow count.",
+      "code": "Array.Sort(pts,\n    (a, b) => [[1]]);\nint arrows = 1;\nint end = pts[0][1];\nfor (int i = 1; i < pts.Length; i++) {\n    if ([[2]]) {\n        arrows++;\n        end = pts[i][1];\n    }\n}\nreturn arrows;",
+      "blanks": [
+        {
+          "options": [
+            "a[0].CompareTo(b[0])",
+            "a[1].CompareTo(b[1])",
+            "b[1].CompareTo(a[1])"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pts[i][0] >= end",
+            "pts[i][1] > end",
+            "pts[i][0] > end"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Sort by **end** and shoot at the first balloon's end: that position bursts it and reaches as many later balloons as possible. The ranges are closed, so a balloon starting exactly at `end` is still burst; a new arrow is needed only when `pts[i][0] > end`. With `>=`, `[1,2]` and `[2,3]` would cost two arrows instead of one. Sorting by start breaks this loop on `[1,10]`, `[2,3]`, `[4,5]`: `end` stays 10 and it reports one arrow where two are needed.",
+      "after": 18
+    },
+    {
+      "id": "greedy-sort-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`costs[i] = [toA, toB]` for `2n` people (small positive ints); exactly `n` must fly to each city. Complete the minimum total cost.",
+      "code": "Array.Sort(costs, (a, b) =>\n    (a[0] - a[1]).CompareTo([[1]]));\nint n = costs.Length / 2, total = 0;\nfor (int i = 0; i < costs.Length; i++) {\n    var c = costs[i];\n    total += [[2]];\n}\nreturn total;",
+      "blanks": [
+        {
+          "options": [
+            "b[0] - b[1]",
+            "b[1] - b[0]",
+            "b[0] + b[1]",
+            "b[0]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "i < n ? c[1] : c[0]",
+            "i < n ? c[0] : c[1]",
+            "i <= n ? c[0] : c[1]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The key is the extra cost of choosing A over B, `c[0] - c[1]`, and both sides of the comparison must use that same key. Sorted ascending, the first `n` people are the ones who save the most (or lose the least) by flying to A, so they pay `c[0]` and the rest pay `c[1]`. Swapping the branches sends each half to its worse city, and `i <= n` sends `n + 1` people to A. Subtraction inside the key is fine here only because the costs are small.",
+      "after": 8
+    },
+    {
+      "id": "greedy-sort-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Arrange non-negative ints to form the largest possible number, returned as a string (`[3, 30, 34]` gives `\"34330\"`). `nums` is non-empty. Complete it.",
+      "code": "var s = new string[nums.Length];\nfor (int i = 0; i < s.Length; i++) {\n    s[i] = nums[i].ToString();\n}\nArray.Sort(s, (a, b) =>\n    string.CompareOrdinal([[1]]));\nif ([[2]]) return \"0\";\nreturn string.Concat(s);",
+      "blanks": [
+        {
+          "options": [
+            "a + b, b + a",
+            "b, a",
+            "b + a, a + b"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "s[^1] == \"0\"",
+            "s[0] == \"0\"",
+            "s.Length == 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`a` belongs before `b` when `a + b` is the larger concatenation. A comparer must return a negative number in that case, and `CompareOrdinal(b + a, a + b)` does. Plain descending order `(b, a)` puts `\"30\"` before `\"3\"` and builds 303 instead of 330; `(a + b, b + a)` builds the smallest number. After the sort the largest piece is first, so `s[0] == \"0\"` means every piece is zero and the answer is a single `\"0\"`. Testing the last piece would wrongly collapse `[1, 0]`.",
+      "after": 19
+    },
+    {
+      "id": "greedy-sort-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`arr` and `dep` hold train arrival and departure times, each **already sorted ascending**, and no train departs before it arrives. A platform is free again only strictly after its train departs. Arrange the lines to return the minimum number of platforms.",
+      "lines": [
+        "int j = 0, cur = 0, best = 0;",
+        "for (int i = 0; i < arr.Length; i++) {",
+        "    while (dep[j] < arr[i]) { j++; cur--; }",
+        "    cur++; best = Math.Max(best, cur);",
+        "}",
+        "return best;"
+      ],
+      "explanation": "For each arrival in time order, first release every platform whose train left strictly before it (`dep[j] < arr[i]`), then occupy one and record the peak. Counting before releasing would report platforms that are already free, for example two platforms for trains (1, 2) and (5, 6). The comparison is strict because a platform is not reusable at the exact departure time. `j` cannot run off the end: only trains that have already arrived can have departed.",
+      "after": 10
+    },
+    {
+      "id": "greedy-sort-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a[i]` is the maximum jump length from index `i`. Arrange the lines to return whether the last index is reachable from index 0.",
+      "lines": [
+        "int far = 0;",
+        "for (int i = 0; i < a.Length; i++) {",
+        "    if (i > far) return false;",
+        "    far = Math.Max(far, i + a[i]);",
+        "}",
+        "return true;"
+      ],
+      "explanation": "`far` is the farthest index reachable using the indices seen so far. The check `i > far` must come **before** the update: if index `i` itself is unreachable you must stop, whereas updating first would make `far >= i` always and the method would return true for every input. Getting through the loop means every index, including the last, was reachable.",
+      "after": 8
+    },
+    {
+      "id": "greedy-sort-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Circular route: station `i` supplies `gas[i]` and driving on to the next station costs `cost[i]`. Arrange the lines to return a start index from which the full loop can be completed, or -1 if there is none.",
+      "lines": [
+        "int total = 0, tank = 0, start = 0;",
+        "for (int i = 0; i < gas.Length; i++) {",
+        "    int d = gas[i] - cost[i];",
+        "    total += d; tank += d;",
+        "    if (tank < 0) { start = i + 1; tank = 0; }",
+        "}",
+        "return total >= 0 ? start : -1;"
+      ],
+      "explanation": "`total` decides whether any start works (total gas must cover total cost); `tank` tracks the current attempt. Add station `i`'s net gain first, then test: if `tank` is negative, the attempt from `start` dies on the way out of station `i` and no station in between can do better, so restart at `i + 1` with an empty tank. Testing before adding would notice the failure one station late and set `start` one too far.",
+      "after": 9
+    },
+    {
+      "id": "greedy-sort-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`tasks[i] = [duration, deadline]`. Tasks run back to back from time 0 in an order you choose. This should return true iff some order finishes every task by its deadline. Tap the buggy line.",
+      "code": "bool CanFinishAll(int[][] tasks) {\n    Array.Sort(tasks,\n        (a, b) => a[0].CompareTo(b[0]));\n    long t = 0;\n    foreach (var task in tasks) {\n        t += task[0];\n        if (t > task[1]) return false;\n    }\n    return true;\n}",
+      "bugLine": 3,
+      "fix": "        (a, b) => a[1].CompareTo(b[1]));",
+      "explanation": "The safe order is earliest deadline first: swapping two adjacent tasks that are out of deadline order never makes the worst lateness larger, so if any order works, deadline order works. The code sorts by **duration** (`a[0]`). With tasks (3, 3) and (1, 10) it runs the short one first and then misses deadline 3, although the other order succeeds. The accumulation and the `t > task[1]` test are right: finishing exactly on the deadline is allowed.",
+      "after": 11
+    },
+    {
+      "id": "greedy-sort-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`jobs[i] = [deadline, profit]`. Deadlines are in `1..maxD`. Each job takes one time slot `t` in `1..maxD`, must use a slot `t <= deadline`, and each slot holds one job. This should return the maximum total profit. Tap the buggy line.",
+      "code": "Array.Sort(jobs,\n    (a, b) => b[1].CompareTo(a[1]));\nvar used = new bool[maxD + 1];\nint total = 0;\nforeach (var job in jobs) {\n    for (int t = 1; t <= job[0]; t++) {\n        if (used[t]) continue;\n        used[t] = true;\n        total += job[1];\n        break;\n    }\n}\nreturn total;",
+      "bugLine": 6,
+      "fix": "    for (int t = job[0]; t >= 1; t--) {",
+      "explanation": "Taking jobs in descending profit is right, but each job must go in the **latest** free slot at or before its deadline, which keeps the early slots open for jobs with tighter deadlines. Scanning upward from slot 1 takes the earliest slot: with (deadline 2, profit 100) and (deadline 1, profit 50) the first job grabs slot 1 and the second is lost, giving 100 instead of 150. The descending sort, the `used` array of size `maxD + 1` and the `break` are all correct.",
+      "after": 10
+    },
+    {
+      "id": "greedy-sort-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`a[i]` is the maximum jump length from index `i`, and the last index is always reachable. This should return the minimum number of jumps needed to get from index 0 to the last index. Tap the buggy line.",
+      "code": "int Jump(int[] a) {\n    int jumps = 0, end = 0, far = 0;\n    for (int i = 0; i < a.Length; i++) {\n        far = Math.Max(far, i + a[i]);\n        if (i == end) {\n            jumps++;\n            end = far;\n        }\n    }\n    return jumps;\n}",
+      "bugLine": 3,
+      "fix": "    for (int i = 0; i < a.Length - 1; i++) {",
+      "explanation": "`end` is the last index reachable with the current number of jumps; when `i` reaches it you must jump again, as far as `far`. The loop must stop **before** the last index: if `end` lands exactly on the last index, running the body there counts a jump that is never made. `[2,3,1,1,4]` returns 3 instead of 2, and a single-element array returns 1 instead of 0. The `far` update and the `i == end` test are the standard ones.",
+      "after": 19
+    },
+    {
+      "id": "greedy-sort-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`iv[i] = [start, end]`, where the values can be **any** `int`, including ones near `int.MinValue` and `int.MaxValue`. Which call reliably sorts `iv` ascending by end?",
+      "optionsAreCode": true,
+      "options": [
+        "Array.Sort(iv,\n    (a, b) => a[1] - b[1]);",
+        "Array.Sort(iv, (a, b) =>\n    Math.Sign(a[1] - b[1]));",
+        "Array.Sort(iv,\n    (a, b) => b[1].CompareTo(a[1]));",
+        "Array.Sort(iv,\n    (a, b) => a[1].CompareTo(b[1]));"
+      ],
+      "answer": 3,
+      "explanation": "`a[1].CompareTo(b[1])` never overflows. `a[1] - b[1]` does: with `a[1] = -2147483647` and `b[1] = 2147483647` the true difference does not fit in an `int` and wraps to 2, so the comparer claims `a` is the larger one. Wrapping it in `Math.Sign` does not help because the overflow has already happened. `b[1].CompareTo(a[1])` is safe but sorts descending.",
+      "after": 5
+    },
+    {
+      "id": "greedy-sort-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`p[i]` is a stock price on day `i` (`p` is non-empty). You may buy and sell as often as you like but hold at most one share at a time. Which snippet leaves the maximum total profit in `profit` (initially 0)?",
+      "optionsAreCode": true,
+      "options": [
+        "for (int i = 1; i < p.Length; i++) {\n    if (p[i] > p[i - 1]) {\n        profit += p[i] - p[i - 1];\n    }\n}",
+        "for (int i = 1; i < p.Length; i++) {\n    profit += p[i] - p[i - 1];\n}",
+        "int min = p[0];\nfor (int i = 1; i < p.Length; i++) {\n    profit = Math.Max(profit, p[i] - min);\n    min = Math.Min(min, p[i]);\n}",
+        "for (int i = 1; i < p.Length; i++) {\n    if (p[i] > p[0]) {\n        profit += p[i] - p[0];\n    }\n}"
+      ],
+      "answer": 0,
+      "explanation": "With unlimited transactions the best total is the sum of every positive day-to-day rise: each rise can be captured by buying yesterday and selling today, and no strategy earns more than the rises it holds through. Adding every difference, positive or not, telescopes to the last price minus the first. Tracking the minimum and the best single spread answers the one-transaction version. Measuring every day against `p[0]` counts the same rise many times.",
+      "after": 9
+    },
+    {
+      "id": "greedy-sort-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Intervals are half-open `[start, end)`, so touching intervals do not overlap. Which snippet returns the minimum number of intervals to remove so that the rest do not overlap?",
+      "optionsAreCode": true,
+      "options": [
+        "Array.Sort(iv,\n    (a, b) => a[0].CompareTo(b[0]));\nint rem = 0, end = int.MinValue;\nforeach (var c in iv) {\n    if (c[0] >= end) end = c[1];\n    else rem++;\n}\nreturn rem;",
+        "Array.Sort(iv,\n    (a, b) => a[0].CompareTo(b[0]));\nint rem = 0, end = int.MinValue;\nforeach (var c in iv) {\n    if (c[0] >= end) end = c[1];\n    else { rem++; end = Math.Min(end, c[1]); }\n}\nreturn rem;",
+        "Array.Sort(iv,\n    (a, b) => a[1].CompareTo(b[1]));\nint rem = 0, end = int.MinValue;\nforeach (var c in iv) {\n    if (c[0] >= end) end = c[1];\n    else { rem++; end = c[1]; }\n}\nreturn rem;",
+        "Array.Sort(iv,\n    (a, b) => a[0].CompareTo(b[0]));\nint rem = 0, end = int.MinValue;\nforeach (var c in iv) {\n    if (c[0] >= end) end = c[1];\n    else { rem++; end = Math.Max(end, c[1]); }\n}\nreturn rem;"
+      ],
+      "answer": 1,
+      "explanation": "Sorting by start also works **if** you keep the right survivor: when two intervals overlap, remove the one that ends later, which is what `end = Math.Min(end, c[1])` does. Leaving `end` unchanged keeps the earlier starter even when it is long: `[1,10)`, `[2,3)`, `[4,5)` reports 2 removals instead of 1, and `Math.Max` has the same flaw. The sort-by-end variant is broken by its `else` branch: after a removal it moves `end` to the removed interval's end, so `[1,2)`, `[1,3)`, `[2,4)` reports 2 instead of 1.",
+      "after": 14
+    },
+    {
+      "id": "greedy-sort-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `iv = [[1,4],[2,3],[3,5],[5,6]]`?",
+      "code": "Array.Sort(iv,\n    (a, b) => a[1].CompareTo(b[1]));\nint count = 0;\nint end = int.MinValue;\nforeach (var cur in iv) {\n    if (cur[0] >= end) {\n        count++;\n        end = cur[1];\n    }\n}\nreturn count;",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "Sorted by end the order is `[2,3]`, `[1,4]`, `[3,5]`, `[5,6]`. `[2,3]` is kept (`end = 3`), `[1,4]` starts before 3 and is skipped, `[3,5]` starts at 3 and is kept because the test is `>=` (`end = 5`), and `[5,6]` is kept the same way, so the result is 3. Answering 2 usually means sorting by start in your head (which keeps `[1,4]` first) or treating touching intervals as overlapping.",
+      "after": 5
+    },
+    {
+      "id": "greedy-sort-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this return for `gas = [4, 1, 2, 3]` and `cost = [4, 4, 1, 1]`?",
+      "code": "int total = 0, tank = 0, start = 0;\nfor (int i = 0; i < gas.Length; i++) {\n    int d = gas[i] - cost[i];\n    total += d;\n    tank += d;\n    if (tank < 0) {\n        start = i + 1;\n        tank = 0;\n    }\n}\nreturn total >= 0 ? start : -1;",
+      "options": [
+        "0",
+        "1",
+        "-1",
+        "2"
+      ],
+      "answer": 3,
+      "explanation": "The net gains are 0, -3, +1, +2, so `total` ends at 0. At `i = 0` the tank is 0, which is not negative, so nothing resets. At `i = 1` it is -3, so `start = 2` and the tank resets to 0. Stations 2 and 3 take it to 1 and then 3. Since `total >= 0`, it returns 2. Answering 1 is the `start = i` off-by-one, 0 misses the reset, and -1 forgets that a total of exactly zero is enough.",
+      "after": 9
+    },
+    {
+      "id": "greedy-sort-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about greedy correctness are true? Select all that apply.",
+      "options": [
+        "Earliest-end-first is safe: that interval can replace the first interval of any optimal answer",
+        "Earliest-start-first is equally safe for maximising the number of non-overlapping intervals",
+        "Largest-coin-first uses the fewest coins for any denomination set that includes a 1",
+        "Ratio greedy is optimal for fractional knapsack but can fail when items cannot be split",
+        "Shortest-interval-first is also safe for maximising the number of non-overlapping intervals"
+      ],
+      "answers": [
+        0,
+        3
+      ],
+      "explanation": "The exchange argument for intervals: the earliest-ending interval ends no later than the first interval of any optimal answer, so swapping it in cannot collide with the rest. Fractional knapsack (fill a bag of limited weight with the most value, where an item may be cut and part of it taken) has a similar argument because capacity is never wasted; with indivisible items it breaks and dynamic programming is needed ({{dp-knapsack}}). Earliest start fails on `[0,7)`, `[1,3)`, `[3,5)`, shortest-first fails on `[1,5)`, `[4,6)`, `[5,10)`, and largest-coin-first fails for coins 1, 5, 11 and amount 15 (5 coins instead of 3) even though a 1 is present.",
+      "after": 19
+    },
+    {
+      "id": "greedy-sort-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Gas Station, single pass: an attempt that began at `start` runs out of fuel leaving station `i`. Why is it safe to discard every start between `start` and `i` and resume at `i + 1`?",
+      "options": [
+        "Each station in between has gas < cost, so none of them could begin a loop",
+        "Starting in between means arriving there with 0 instead of >= 0, so it fails by i too",
+        "A negative tank proves total gas < total cost, so no start can work at all",
+        "Stations are processed in order of gas - cost, so later starts are always better"
+      ],
+      "answer": 1,
+      "explanation": "Starting at `start`, you arrived at every station `k` in between with a tank of at least 0. Starting at `k` instead means being there with exactly 0, which is no better, so that attempt also runs dry by station `i`. Hence none of them can be the answer and the next candidate is `i + 1`. Individual stations in the stretch may well have `gas >= cost`, the total is a separate check made at the end, and nothing is sorted: the order is the route itself.",
+      "after": 9
+    },
+    {
+      "id": "greedy-sort-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Coins are worth 1, 3 and 4, and you must make 6 with as few coins as possible. How many coins does \"largest coin first\" use, and what is the true minimum?",
+      "options": [
+        "2 coins; the minimum is 2",
+        "3 coins; the minimum is 2",
+        "3 coins; the minimum is 3",
+        "4 coins; the minimum is 2"
+      ],
+      "answer": 1,
+      "explanation": "Largest first takes the 4, and the remaining 2 can only be paid with two 1s: three coins. 3 + 3 does it with two. The 4 looked best and blocked the better pair, and a greedy pass never takes a pick back. That is why a rule like this needs a hunt for a counterexample before it is trusted."
+    },
+    {
+      "id": "greedy-sort-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An exchange argument takes an optimal solution that disagrees with the greedy choice and swaps the greedy choice in. What must you show about the result of the swap?",
+      "options": [
+        "It is strictly better than it was before",
+        "It is the only optimal solution that exists",
+        "It is still valid and no worse than before",
+        "It can be found without sorting the input"
+      ],
+      "answer": 2,
+      "explanation": "The swap only has to keep the solution valid and no worse. Then some optimal solution contains the greedy choice, so taking it cost nothing. Strictly better is too strong and cannot happen, because the solution you started from was already optimal. Uniqueness is not needed either: several optimal answers may exist."
+    },
+    {
+      "id": "greedy-sort-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "You must pick the best set out of `n` items. Which of these procedures is a greedy algorithm?",
+      "options": [
+        "List all 2^n subsets, score every one of them, and return the best",
+        "Take items in turn, and when stuck remove the last pick and try another",
+        "Take the first set that fits, then swap items in and out to improve it",
+        "Order the items by one rule, take each one that fits, never undo a pick"
+      ],
+      "answer": 3,
+      "explanation": "Greedy means one step at a time, the option that looks best right now by one simple rule, and no going back. Listing all 2^n subsets is the exhaustive search that greedy avoids. Removing the last pick when stuck, or swapping items afterwards, both take choices back, which a greedy never does. That is also why a greedy needs a reason its rule is safe."
+    },
+    {
+      "id": "greedy-sort-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "One room, and the half-open meetings `[0,4)`, `[3,5)` and `[4,8)`. How many meetings does \"shortest first\" hold, and how many are possible?",
+      "options": [
+        "1 held; 2 are possible",
+        "2 held; 2 are possible",
+        "1 held; 3 are possible",
+        "2 held; 3 are possible"
+      ],
+      "answer": 0,
+      "explanation": "The shortest meeting is `[3,5)`, and it collides with both of the others, so shortest first holds 1. `[0,4)` and `[4,8)` fit together, because a half-open meeting may begin exactly when another ends, so 2 are possible. All three cannot fit: `[3,5)` overlaps each of its neighbours."
+    },
+    {
+      "id": "greedy-sort-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Which input shows that \"earliest start first\" does not always hold the most meetings in one room?",
+      "options": [
+        "`[0,2)`, `[1,9)`, `[3,5)`",
+        "`[0,3)`, `[3,6)`, `[6,9)`",
+        "`[0,9)`, `[1,3)`, `[4,6)`",
+        "`[0,5)`, `[2,6)`, `[5,9)`"
+      ],
+      "answer": 2,
+      "explanation": "Earliest start takes `[0,9)`, which blocks both short meetings: 1 held, where `[1,3)` and `[4,6)` give 2. To break the rule you need a meeting that starts first and runs across several others. On each of the other inputs the first starter ends early, and the rule still reaches the best count (2, 3 and 2)."
+    },
+    {
+      "id": "greedy-sort-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Run earliest end first on the meetings `[2,5)`, `[0,3)`, `[4,9)`, `[3,4)`, `[5,6)`. Which meetings are kept?",
+      "options": [
+        "`[0,3)`, `[3,4)`, `[4,9)`",
+        "`[0,3)`, `[5,6)`",
+        "`[0,3)`, `[3,4)`, `[5,6)`",
+        "`[0,3)`, `[3,4)`, `[5,6)`, `[4,9)`"
+      ],
+      "answer": 2,
+      "explanation": "Sorted by end the order is `[0,3)`, `[3,4)`, `[2,5)`, `[5,6)`, `[4,9)`. `[0,3)` is kept (`end = 3`), `[3,4)` starts at 3 >= 3 and is kept (`end = 4`), `[2,5)` is skipped, `[5,6)` is kept (`end = 6`) and `[4,9)` is skipped. Keeping `[4,9)` comes from walking in start order or from not moving `end` after a keep. Dropping `[3,4)` treats touching meetings as a clash, which half-open ranges are not."
+    },
+    {
+      "id": "greedy-sort-c07",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The pass has just kept a meeting and `end` is 6. The next meetings in sorted order are `[4,7)`, `[6,8)` and `[7,9)`. Which of them are kept?",
+      "options": [
+        "Only `[6,8)`",
+        "`[6,8)` and `[7,9)`",
+        "Only `[7,9)`",
+        "`[4,7)` and `[7,9)`"
+      ],
+      "answer": 0,
+      "explanation": "`[4,7)` starts at 4, before 6, so it is skipped. `[6,8)` starts at 6 >= 6 and is kept, because a half-open meeting may begin exactly when the last one ends, and `end` becomes 8. `[7,9)` then starts at 7, before 8, and is skipped. Keeping it as well means forgetting to move `end` after a keep."
+    },
+    {
+      "id": "greedy-sort-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A best schedule is `[2,6)`, `[6,9)`, `[10,12)`. The meeting that ends first of all, G = `[1,4)`, is not in it. What does the exchange argument do?",
+      "options": [
+        "Add G in front of the three: now 4 meetings fit",
+        "Swap `[2,6)` out for G: still 3 meetings, no clash",
+        "Swap `[6,9)` out for G: still 3 meetings, no clash",
+        "Swap `[10,12)` out for G: still 3 meetings, no clash"
+      ],
+      "answer": 1,
+      "explanation": "G replaces the **first** meeting of the schedule. G ends at 4, no later than 6, and everything else starts at 6 or later, so nothing collides and the count stays 3. Adding G without removing anything clashes with `[2,6)`, and so does swapping out a later meeting: `[2,6)` would still be there, overlapping `[1,4)`."
+    },
+    {
+      "id": "greedy-sort-c09",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Suppose G were the meeting that **starts** first, not the one that ends first. Why can swapping G in for the first meeting F of a best schedule now fail?",
+      "options": [
+        "G may be shorter than F and leave the room idle for a while",
+        "G may start before F, and a schedule cannot begin any earlier",
+        "G may be the same meeting as F, so nothing is exchanged at all",
+        "G may end later than F and collide with the meeting after F"
+      ],
+      "answer": 3,
+      "explanation": "The swap is safe only because the earliest-ending meeting ends no later than F, so whatever followed F still fits. A meeting that merely starts first can run long, past the start of the next meeting, and then the swapped schedule is not valid. An idle gap or an earlier start does no harm, and when G is F there is simply nothing to do."
+    },
+    {
+      "id": "greedy-sort-c10",
+      "after": 6,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Each boat carries at most two people and at most 6 in weight. Run the pairing pass on the sorted weights `[2, 3, 4, 5]`. Which boats does it form?",
+      "options": [
+        "5 alone, 2 with 4, 3 alone: 3 boats",
+        "5 alone, 4 alone, 2 with 3: 3 boats",
+        "2 with 5, 3 with 4: 2 boats in total",
+        "5 alone, 2 with 4: 2 boats in total"
+      ],
+      "answer": 0,
+      "explanation": "Heaviest 5 with lightest 2 is 7, too much, so 5 rides alone. Next heaviest 4 with lightest 2 is 6, so they pair. One person, 3, is left and still needs a boat: 3 boats. Stopping at two boats leaves that last person behind, and 2 with 5 breaks the limit. Sending 4 alone is not what the pass does: it always tries the lightest person beside the heaviest."
+    },
+    {
+      "id": "greedy-sort-c11",
+      "after": 7,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Arrange `[5, 56, 50]` into the largest number, using the rule that `a` goes before `b` when the text `a + b` is larger than `b + a`. What is the result?",
+      "options": [
+        "56505",
+        "55650",
+        "56550",
+        "50556"
+      ],
+      "answer": 2,
+      "explanation": "56 goes before 5 because `\"565\"` beats `\"556\"`, and 5 goes before 50 because `\"550\"` beats `\"505\"`. The order is 56, 5, 50 and the result is 56550. Sorting by value, largest first, gives 56, 50, 5 and the smaller 56505: the bigger number is not always the better piece to place first."
+    },
+    {
+      "id": "greedy-sort-c12",
+      "after": 7,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Building the largest number from pieces: which of `12` and `121` goes first, and why?",
+      "options": [
+        "121 first, because 121 is larger than 12",
+        "121 first, because it has more digits",
+        "Either, because both orders give 12121",
+        "12 first, because 12121 beats 12112"
+      ],
+      "answer": 3,
+      "explanation": "Compare what each order produces. 12 then 121 reads 12121, and 121 then 12 reads 12112, so 12 goes first. The value of a piece and its digit count do not decide it, and the two orders are not the same number: they differ in the fourth digit."
+    },
+    {
+      "id": "greedy-sort-c13",
+      "after": 19,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Largest number sorts with the comparer `(a, b) => string.CompareOrdinal(b + a, a + b)`. For the pieces `a = \"3\"` and `b = \"30\"`, what sign does it return, and which piece ends up first?",
+      "options": [
+        "Negative, so `3` is placed before `30`",
+        "Positive, so `30` is placed before `3`",
+        "Negative, so `30` is placed before `3`",
+        "Positive, so `3` is placed before `30`"
+      ],
+      "answer": 0,
+      "explanation": "`b + a` is `\"303\"` and `a + b` is `\"330\"`. `\"303\"` is the smaller text, so `CompareOrdinal` returns a negative number, and a negative result means `a` belongs first: `3` goes before `30`, which builds 330, not 303. The arguments are swapped on purpose: the comparer must be negative exactly when `a + b` is the larger text."
+    }
+  ]
+}

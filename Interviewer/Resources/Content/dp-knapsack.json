@@ -1,0 +1,975 @@
+{
+  "id": "dp-knapsack",
+  "title": "Dynamic Programming (Knapsack Style)",
+  "tagline": "Fold items one at a time into an array indexed by capacity, turning a 2^n subset search into O(n * W) work.",
+  "lesson": {
+    "idea": "Knapsack-style problems ask you to choose items whose weights add up to, or stay within, a capacity, and then to optimise, count or simply test that choice. Trying every subset is 2^n. The dynamic programming insight (dynamic programming solves each smaller problem once and stores its answer in a table; {{dp-1d}} introduces it) is that once some items have been decided, the future only cares about **how much capacity is used**, so the table needs only one index, a capacity `w`: `dp[w]` stores the best value, a count or a yes/no for that capacity.\n\nItems are folded in one at a time. For each item, `dp[w]` may be improved from `dp[w - weight]`, the state you were in before adding the item. Whether that source state may already contain the current item is the whole difference between the two families.\n\nRule one, **direction**. Sweep capacity **downwards**, from high to low, and `dp[w - weight]` has not been touched yet for this item, so each item is used at most once (the **0/1** knapsack: an item is taken zero times or once). Sweep **upwards** and it may already include the item, so items can repeat (the **unbounded** knapsack).\n\nRule two, **nesting**, matters when counting with reuse. Items in the outer loop fix the order in which items can appear, so each selection is counted once however it is written (combinations). Capacity in the outer loop lets any item be the last one at every sum, so different orders are counted separately (ordered sequences). The base case is always `dp[0]`: 0 for a best value or fewest items, 1 for a count, true for reachability.",
+    "deepDive": [
+      {
+        "title": "The knapsack question",
+        "blocks": [
+          {
+            "text": "You have a bag that holds a limited weight (its **capacity**) and a list of items, each with a weight and a value. Each item is either taken or left. Which items give the most value without going over the capacity?\n\nTrying every combination is 2 choices per item: 2^n combinations, which is over a million at 20 items. Simple rules fail too. Taking the best value per unit of weight first looks sensible, but with capacity 10 and items (weight 6, value 30), (5, 20), (5, 20) it grabs the first item, fits nothing else and scores 30, while the two smaller items score 40.\n\n\"Knapsack style\" covers far more than bags. The shape to recognise is: **pick numbers from a list so that the picks add up to, or stay within, a total.** Splitting an array into two equal halves, making change with coins, and reaching a target sum are all this problem wearing different clothes.\n\nIf the words state, recurrence and base case are new, read the step-by-step part of the {{dp-1d}} lesson first."
+          }
+        ]
+      },
+      {
+        "title": "The state: what the future needs to know",
+        "blocks": [
+          {
+            "text": "Decide the items one at a time, in order. After the first few decisions, what do the remaining decisions depend on? Not **which** items you took. Only **how much capacity is left**. Two different sets of picks that used the same weight leave you in exactly the same position, so only the better one is worth remembering.\n\nThat gives the state. `dp[i, w]` is the best value using only the first i items with capacity w. The last decision is item i (weight `wt`, value `val`):"
+          },
+          {
+            "bullets": [
+              "**Skip it**: the answer is whatever the first i - 1 items could do, `dp[i - 1, w]`.",
+              "**Take it** (only if `wt <= w`): its value, plus the best the earlier items can do with the capacity that remains, `dp[i - 1, w - wt] + val`."
+            ]
+          },
+          {
+            "text": "Keep the larger. Base case: with no items the value is 0 for every capacity."
+          },
+          {
+            "figure": "items (weight, value):\n   (2, 3)  (3, 4)  (4, 6),  capacity 5\n\ncapacity w    0  1  2  3  4  5\nno items      0  0  0  0  0  0\n+ (2, 3)      0  0  3  3  3  3\n+ (3, 4)      0  0  3  4  4  7\n+ (4, 6)      0  0  3  4  6  7\n\nrow (3, 4), w = 5:\n   skip = 3\n   take = row above at w = 2, plus 4 = 7\nanswer: bottom right = 7"
+          },
+          {
+            "text": "As code, with row i standing for item i, whose weight is `wt[i - 1]` because row 0 means \"no items\":"
+          },
+          {
+            "code": "var dp = new int[n + 1, cap + 1];\nfor (int i = 1; i <= n; i++) {\n    for (int w = 0; w <= cap; w++) {\n        dp[i, w] = dp[i - 1, w];       // skip\n        if (wt[i - 1] <= w) {          // take\n            dp[i, w] = Math.Max(dp[i, w],\n                dp[i - 1, w - wt[i - 1]]\n                + val[i - 1]);\n        }\n    }\n}\nreturn dp[n, cap];"
+          },
+          {
+            "text": "Each row is \"the same question, now allowed one more item\". Every cell reads only the row **above** it: straight up for skip, up and to the left for take. That detail drives everything in the next section."
+          }
+        ]
+      },
+      {
+        "title": "From the table to a single row",
+        "blocks": [
+          {
+            "text": "Since a row needs only the row above, keep just one array `dp[w]` and update it in place for each item. `dp[w]` before the update is \"skip\"; `dp[w - wt] + val` is \"take\".\n\nThere is one trap. The take option must read the **old** `dp[w - wt]`, from before this item was considered. If the loop runs left to right, `dp[w - wt]` has already been updated for this item, so the item gets used twice. Running right to left reads only cells that are still old."
+          },
+          {
+            "figure": "one item (weight 2, value 3), capacity 5\nstart:  0 0 0 0 0 0\n\nright to left: the item is used once\n  w=5: dp[3] + 3 = 3\n  w=4: dp[2] + 3 = 3\n  w=3: dp[1] + 3 = 3\n  w=2: dp[0] + 3 = 3\n  result  0 0 3 3 3 3\n\nleft to right: the item is reused\n  w=2: dp[0] + 3 = 3\n  w=3: dp[1] + 3 = 3\n  w=4: dp[2] + 3 = 6   <- dp[2] is new\n  w=5: dp[3] + 3 = 6\n  result  0 0 3 3 6 6"
+          },
+          {
+            "text": "A bag of capacity 5 cannot hold value 6 from a single item of weight 2. The left-to-right version quietly took it twice. So when each item may be used **at most once** (called **0/1 knapsack**), the capacity loop runs **downwards**. That is the first function in the lesson's template."
+          }
+        ]
+      },
+      {
+        "title": "Follow-up: which items were taken?",
+        "blocks": [
+          {
+            "text": "The single row gives the best value but forgets how it was reached. If you are asked **which** items, keep the full table and walk it backwards from the bottom-right cell. A cell equal to the cell above it means the item was skipped. A different value means the item was taken: record it and move left by its weight."
+          },
+          {
+            "figure": "table above, start bottom right (w = 5)\n\nrow (4, 6): 7 = 7 above   skipped\nrow (3, 4): 7 != 3 above  taken, w = 2\nrow (2, 3): 3 != 0 above  taken, w = 0\n\ntaken: (3, 4) and (2, 3), value 7"
+          }
+        ]
+      },
+      {
+        "title": "When reuse is the point: unlimited items",
+        "blocks": [
+          {
+            "text": "Now change the rules: every item is available as many times as you like. Coins are the standard case: there is no limit on how many 5s you use. This is the **unbounded** knapsack.\n\nThe left-to-right loop that was a bug a moment ago is now exactly right. Reading a `dp[a - coin]` that already includes this coin is how \"use it again\" is expressed. In table terms, take now reads the **current** row instead of the row above. The whole difference between the two families is the direction of one loop: **down for at most once, up for unlimited.**\n\nFewest coins to make an amount: `dp[a]` is the fewest coins that add up to a. Base case `dp[0] = 0`. Every other amount starts as \"impossible\", stored as a number larger than any real answer. `amount + 1` works, because the worst real answer is `amount` coins of value 1."
+          },
+          {
+            "figure": "coins [1, 3, 4], amount 6\n(- means not reachable yet)\n\namount a   0  1  2  3  4  5  6\nstart      0  -  -  -  -  -  -\ncoin 1     0  1  2  3  4  5  6\ncoin 3     0  1  2  1  2  3  2\ncoin 4     0  1  2  1  1  2  2\n\ncoin 3, a = 6: min(6, dp[3] + 1) = 2\n   dp[3] = 1 already holds one 3\n\nanswer dp[6] = 2    (3 + 3)"
+          },
+          {
+            "text": "Taking the biggest coin first would give 4 + 1 + 1, three coins. The table finds 3 + 3. That is why coin change is DP and not greedy for arbitrary coin values. The second function in the lesson's template is this loop."
+          }
+        ]
+      },
+      {
+        "title": "Three questions, one loop",
+        "blocks": [
+          {
+            "text": "The same loop answers three different questions. Only the operation and the starting value of `dp[0]` change."
+          },
+          {
+            "figure": "best value       start: dp[0] = 0\n   dp[w] = max(dp[w], dp[w - wt] + val)\n\nis it possible   start: dp[0] = true\n   dp[w] = dp[w] || dp[w - wt]\n\nhow many ways    start: dp[0] = 1\n   dp[w] += dp[w - wt]"
+          },
+          {
+            "text": "`dp[0]` is \"the answer when the target is zero\". The best value of nothing is 0. Reaching a sum of 0 is possible: take nothing. And there is exactly **one** way to make 0, the empty selection, which is why counting starts from 1 and not 0. Starting a count at 0 leaves the whole table at 0.\n\nHere is the yes-or-no version, known as **subset sum**: can some of the numbers add up to exactly the target? Each number may be used once, so the loop runs downwards."
+          },
+          {
+            "code": "bool CanSum(int[] nums, int target) {\n    var dp = new bool[target + 1];\n    dp[0] = true;\n    foreach (int x in nums) {\n        for (int w = target; w >= x; w--) {\n            dp[w] = dp[w] || dp[w - x];\n        }\n    }\n    return dp[target];\n}"
+          },
+          {
+            "figure": "nums [3, 5, 2], target 7\n\nsums that can be made so far\nstart    {0}\nafter 3  {0, 3}\nafter 5  {0, 3, 5}        (8 is over 7)\nafter 2  {0, 2, 3, 5, 7}\n\ndp[7] is true: 5 + 2"
+          },
+          {
+            "text": "`dp[w] |= dp[w - x]` is a shorter way to write the same line. The loop condition `w >= x` does two jobs: it stops before `w - x` goes negative, and it skips capacities the item cannot fit in."
+          }
+        ]
+      },
+      {
+        "title": "Counting: combinations versus orderings",
+        "blocks": [
+          {
+            "text": "When you count ways with unlimited items, there are two loops and their nesting order changes the question being answered. This is asked often and gets confused often.\n\n**Items outside, amount inside** counts **combinations**: 1 + 2 and 2 + 1 are the same way. All uses of the first coin are settled before the second coin is even looked at, so coins can only appear in one fixed order and each mix is counted once.\n\n**Amount outside, items inside** counts **orderings** (ordered sequences, loosely called permutations): for each amount, any coin may be the last one added, so 1 + 2 and 2 + 1 are counted separately."
+          },
+          {
+            "code": "// Combinations: coins outside\nforeach (int coin in coins) {\n    for (int a = coin; a <= amount; a++) {\n        dp[a] += dp[a - coin];\n    }\n}\n\n// Orderings: amount outside\nfor (int a = 1; a <= amount; a++) {\n    foreach (int coin in coins) {\n        if (coin <= a) dp[a] += dp[a - coin];\n    }\n}"
+          },
+          {
+            "figure": "coins [1, 2], amount 3, dp[0] = 1\n\ncoins outside (combinations)\n   after coin 1   dp = 1 1 1 1\n   after coin 2   dp = 1 1 2 2\n   1+1+1, 1+2          -> 2 ways\n\namount outside (orderings)\n   dp[1] = dp[0]          = 1\n   dp[2] = dp[1] + dp[0]  = 2\n   dp[3] = dp[2] + dp[1]  = 3\n   1+1+1, 1+2, 2+1     -> 3 ways"
+          },
+          {
+            "text": "In an interview, ask which one is wanted: \"does the order of the coins matter?\" Then pick the nesting to match."
+          }
+        ]
+      },
+      {
+        "title": "Knapsack in disguise",
+        "blocks": [
+          {
+            "text": "Many problems never mention a bag. Translate them into \"pick numbers that add up to a total\", then choose the loop direction and the operation."
+          },
+          {
+            "bullets": [
+              "**Split an array into two parts with equal sums**: possible only if the total is even, and then it is subset sum with target = total / 2.",
+              "**Fewest coins for an amount**, or **number of ways to make an amount**: unlimited items, minimum or count.",
+              "**Put + or - in front of each number to reach a target**: call the sum of the numbers given a plus P and the rest N. P - N = target and P + N = total, so P = (total + target) / 2. Count the subsets that sum to P.",
+              "**Split into two groups whose sums are as close as possible**: find every reachable sum up to total / 2 and take the largest."
+            ]
+          },
+          {
+            "figure": "at most once each   w runs DOWN\nunlimited copies    w runs UP\n\nbest value       max   dp[0] = 0\nfewest items     min   others = big\nis it possible   ||    dp[0] = true\nhow many ways    +=    dp[0] = 1"
+          }
+        ]
+      },
+      {
+        "title": "What it costs, and when it stops working",
+        "blocks": [
+          {
+            "text": "Each of the n items sweeps the capacity axis once, doing O(1) work per cell: **O(n * W) time** and, with the single row, **O(W) space**, where W is the capacity or target.\n\nNotice that W is a **value** in the input, not the length of anything. A target of 10,000 is a small table. A target of 1,000,000,000 is an array you cannot allocate, even though the input still looks tiny. This is why the cost is called pseudo-polynomial, and why you should read the constraints before choosing this approach.\n\nIt also needs whole-number weights, because they are used as array indexes. If the target is huge but there are only about 20 items, trying all 2^n subsets is the better route.\n\nCounts grow quickly. If the number of ways could exceed about two billion, declare the table as `long[]`."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Choose a subset of items under a weight or cost limit and maximise value, or decide whether some subset hits an exact sum.",
+      "Split numbers into two groups with equal or closest sums, or assign + and - signs to reach a target: both reduce to a subset sum.",
+      "Make an amount from denominations with unlimited supply: the fewest coins, or the number of ways.",
+      "The numeric limit (capacity, amount, total) is small enough to be an array index, roughly up to 10^4 or 10^5, while n is far too large for 2^n.",
+      "The statement says each item at most once or unlimited supply, and order matters or order does not matter: these phrases map directly onto the two loop rules."
+    ],
+    "notWhen": [
+      "If items can be split into fractions, use greedy ({{greedy-sort}}) by value per unit weight because every unit of capacity can be filled independently; largest-coin-first greedy is likewise only safe for particular coin systems such as 1, 5, 10, 25.",
+      "If you must **list** every valid selection, use backtracking ({{backtracking-basic}}) because the table stores counts or best values, not the selections themselves.",
+      "If n is small (around 40) but the weights or capacity are huge, use meet in the middle (list the subset sums of each half of the items, 2^(n/2) each, then pair them up) because an array indexed by capacity cannot be allocated.",
+      "If you only need the fewest coins, BFS over amounts (breadth-first search from {{bfs-graph}}, one coin per level) is an equivalent alternative because every coin is an edge of cost 1; it has the same O(amount * coins) cost as the DP."
+    ],
+    "template": "int Knapsack(int[] wt, int[] val, int cap) {\n    var dp = new int[cap + 1];\n    for (int i = 0; i < wt.Length; i++) {\n        for (int w = cap; w >= wt[i]; w--) {\n            dp[w] = Math.Max(dp[w],\n                dp[w - wt[i]] + val[i]);\n        }\n    }\n    return dp[cap];\n}\nint CoinChange(int[] coins, int amount) {\n    var dp = new int[amount + 1];\n    Array.Fill(dp, amount + 1);\n    dp[0] = 0;\n    foreach (int coin in coins) {\n        for (int a = coin; a <= amount; a++) {\n            dp[a] = Math.Min(dp[a],\n                dp[a - coin] + 1);\n        }\n    }\n    return dp[amount] > amount ? -1 : dp[amount];\n}",
+    "templateNotes": [
+      "`Knapsack` is the 0/1 form: `dp[w]` is the best value within capacity `w` using the items seen so far. The inner loop runs from `cap` **down** to `wt[i]`, so `dp[w - wt[i]]` is still the value from before item `i`.",
+      "`CoinChange` is the unbounded form: the inner loop runs **up** from `coin`, so `dp[a - coin]` may already use this coin, which is exactly what unlimited supply means.",
+      "All zeros is the right start for a max-value knapsack. For fewest coins, unreachable amounts need a large sentinel (a stand-in value that means not reachable): `amount + 1` exceeds any real answer and survives the `+ 1`, unlike `int.MaxValue`.",
+      "To count instead of optimise, set `dp[0] = 1` and use `dp[w] += dp[w - weight]`. For reachability use a `bool[]` with `dp[0] = true` and `dp[w] |= dp[w - weight]`.",
+      "The loop bounds `w >= wt[i]` and `a = coin` keep the index `w - weight` non-negative without an `if`.",
+      "When counting with reuse, keep items in the outer loop for combinations; move the capacity to the outer loop to count ordered sequences."
+    ],
+    "walkthrough": "The first table is `Knapsack` with weights `[1, 3, 4]`, values `[15, 20, 30]` and `cap = 4`. Each row is `dp` after one more item has been folded in.\n\nItem (1, 15): `w` runs from 4 down to 1, and each `dp[w]` reads `dp[w - 1]` while it is still 0, so every cell becomes 15. Sweeping upwards instead would give 15, 30, 45, 60: the same item taken four times.\nItem (3, 20): `dp[4] = max(15, dp[1] + 20) = 35` and `dp[3] = max(15, dp[0] + 20) = 20`.\nItem (4, 30): only `w = 4` is touched, and `max(35, dp[0] + 30)` keeps 35, which is items 0 and 1 together.\n\nThe second table is `CoinChange` with coins `[2, 5]` and `amount = 6`. Every cell starts at the sentinel `amount + 1` = 7 except `dp[0] = 0`.\n\nCoin 2: `a` runs upwards, so `dp[4] = dp[2] + 1` and `dp[6] = dp[4] + 1` each read a cell this same coin has just written. That is the reuse. Odd amounts stay at 7, because `min(7, 7 + 1)` is 7.\nCoin 5: `dp[5] = dp[0] + 1 = 1`, while `dp[6] = min(3, dp[1] + 1)` keeps 3.\n\nWith `amount = 3` instead, `dp[3]` would end still holding its sentinel 4, which is greater than 3, so the method returns -1.",
+    "time": "O(n * W)",
+    "space": "O(W)",
+    "complexityWhy": "Each of the n items sweeps the capacity axis once with O(1) work per cell, and only one array of W + 1 entries is kept. The bound depends on the numeric **value** of W, not on the length of the input, which is why it is called pseudo-polynomial: fine for W around 10^4, hopeless for 10^12. Recovering which items were chosen needs the full n by W table.",
+    "pitfalls": [
+      "Sweeping capacity upwards in a 0/1 problem: the item is reused and the answer is too good.",
+      "Swapping the loop nesting in a counting problem: Coin Change II (combinations) needs coins outside, Combination Sum IV (ordered sequences) needs the target outside.",
+      "Using `int.MaxValue` as the unreachable sentinel and then adding 1: the value wraps to a negative number and `Math.Min` keeps it.",
+      "Forgetting or mis-setting the base case: `dp[0] = 1` for counts, `dp[0] = 0` for fewest coins, `dp[0] = true` for reachability.",
+      "Target Sum (put + or - in front of each number to reach a target) without the range and parity checks: `Math.Abs(target)` must not exceed the total and `total + target` must be even, or the subset target is negative or meaningless.",
+      "Allocating `new int[cap]` instead of `new int[cap + 1]`: capacities run from 0 to `cap` inclusive."
+    ],
+    "csharpTips": [
+      "`Array.Fill(dp, amount + 1);` sets every element in one call. A new `int[]` is already all zeros and a new `bool[]` all `false`.",
+      "Integer overflow is silent by default in C#: adding 1 to a variable that holds `int.MaxValue` wraps to `int.MinValue`. Use a safe sentinel, and `long` for counts that may grow large.",
+      "`foreach (int coin in coins)` is the cleanest outer loop when the index is not needed; use an indexed `for` when weights and values sit in parallel arrays.",
+      "`nums.Sum()` needs `using System.Linq;`. A plain `foreach` that accumulates into `total` avoids the dependency and is just as short."
+    ],
+    "walkthroughTrace": "Knapsack: items (weight, value), cap 4\n\nw =         0   1   2   3   4\nstart       0   0   0   0   0\n+ (1, 15)   0  15  15  15  15\n+ (3, 20)   0  15  15  20  35\n+ (4, 30)   0  15  15  20  35\n\nreturn dp[4] = 35\n\nCoinChange: coins [2, 5], amount 6\n7 means not reachable\n\na =     0  1  2  3  4  5  6\nstart   0  7  7  7  7  7  7\ncoin 2  0  7  1  7  2  7  3\ncoin 5  0  7  1  7  2  1  3\n\nreturn dp[6] = 3   (2 + 2 + 2)"
+  },
+  "problems": [
+    {
+      "id": "dp-knapsack-p1",
+      "title": "Partition equal subset sum",
+      "difficulty": "Medium",
+      "prompt": "Given an array of positive integers, decide whether it can be split into two groups with equal sums. Example: `[1, 5, 11, 5]` is true (11 against 1 + 5 + 5); `[1, 2, 3, 5]` is false.",
+      "insight": "**Key insight:** Two equal halves means one group sums to exactly `total / 2`, so an odd total fails at once and the rest is subset sum with target `half`. `dp[s]` says whether some subset seen so far sums to `s`, and the sum loop runs **downward** so `dp[s - x]` still describes the numbers before `x`, using each number at most once.\n\nTwo equal groups means one group sums to exactly half the total, so an odd total fails at once and the rest is a subset-sum question with target `total / 2`. `dp[s]` records whether some subset of the numbers seen so far sums to `s`. Each number may be used once, so the sum loop runs downwards. The `if` line is another way to write `dp[s] = dp[s] || dp[s - x]`.\n\nOn `[1, 5, 11, 5]` the total is 22 and `half` is 11. The trace lists the sums that can be made (the true cells of `dp`) after each number.",
+      "code": "bool CanPartition(int[] nums) {\n    int total = 0;\n    foreach (int x in nums) total += x;\n    if (total % 2 != 0) return false;\n    int half = total / 2;\n    var dp = new bool[half + 1];\n    dp[0] = true;\n    foreach (int x in nums) {\n        for (int s = half; s >= x; s--) {\n            if (dp[s - x]) dp[s] = true;\n        }\n    }\n    return dp[half];\n}",
+      "time": "O(n * S)",
+      "space": "O(S)",
+      "complexityWhy": "With n numbers whose total is S, each number sweeps the sums from S / 2 down to its own value, O(S) work, for O(n * S) overall. The only storage is one `bool` array of S / 2 + 1 entries.",
+      "trace": "nums = [1, 5, 11, 5], half = 11\n\nx   sums that can be made\n-   0\n1   0 1\n5   0 1 5 6\n11  0 1 5 6 11\n5   0 1 5 6 10 11\n\ndp[11] is true: return true"
+    },
+    {
+      "id": "dp-knapsack-p2",
+      "title": "Coin Change II (count combinations)",
+      "difficulty": "Medium",
+      "prompt": "Given coin denominations with unlimited supply and an amount, return the number of distinct **combinations** of coins that make the amount; order does not matter. Example: amount 5 with coins `[1, 2, 5]` returns 4 (5, 2+2+1, 2+1+1+1, 1+1+1+1+1).",
+      "insight": "**Key insight:** Keep `coin` in the **outer** loop: every combination is then built in one fixed order (all its 1s, then its 2s, and so on), so 1+2 and 2+1 are the same way and are counted once. The amount loop runs **upward** so `dp[a - coin]` may already contain the current coin, which is what unlimited supply means.\n\nUnlimited supply means the amount loop runs forwards, so a coin can build on itself. Keeping the **coin in the outer loop** means every way is built using coin 1 first, then coin 2, and so on, so 1+2 and 2+1 are the same way and are counted once. `dp[0] = 1` because there is exactly one way to make nothing.\n\nThe trace shows `dp` for amounts 0 to 5 after each coin on the example.",
+      "code": "int Change(int amount, int[] coins) {\n    var dp = new int[amount + 1];\n    dp[0] = 1;\n    foreach (int coin in coins) {\n        for (int a = coin; a <= amount; a++) {\n            dp[a] += dp[a - coin];\n        }\n    }\n    return dp[amount];\n}",
+      "time": "O(A * k)",
+      "space": "O(A)",
+      "complexityWhy": "For k coin types and amount A, each coin sweeps at most A cells with one addition each: O(A * k) time and an array of A + 1 entries. The count itself can be far larger than A * k; the DP never enumerates the combinations.",
+      "trace": "coins = [1, 2, 5], amount = 5\n\na =     0  1  2  3  4  5\nstart   1  0  0  0  0  0\ncoin 1  1  1  1  1  1  1\ncoin 2  1  1  2  2  3  3\ncoin 5  1  1  2  2  3  4\n\nreturn dp[5] = 4"
+    },
+    {
+      "id": "dp-knapsack-p3",
+      "title": "Combination Sum IV (count ordered sequences)",
+      "difficulty": "Medium",
+      "prompt": "Given distinct positive integers `nums`, each reusable, and a `target`, return the number of **ordered** sequences that sum to target; different orders count separately. Example: `nums = [1, 2, 3]`, `target = 4` returns 7 (1111, 112, 121, 211, 13, 31, 22).",
+      "insight": "**Key insight:** Because order matters, think about the **last** number: any `x <= t` can end a sequence summing to `t`, preceded by any sequence summing to `t - x`. So `dp[t]` adds up `dp[t - x]` over every `x`, which puts the target in the outer loop and `nums` inside. Swapping the loops would count each unordered combination once instead.\n\nBecause order matters, think about the **last** number of a sequence: any `x <= t` can be last, preceded by any sequence that sums to `t - x`. So for each sum `t` you loop over all the numbers, which puts the target in the outer loop. With the loops the other way round you would count unordered combinations, which is 4 for this example.\n\nThe trace shows which earlier cells each `dp[t]` adds up on the example: one for every number that fits.",
+      "code": "int CombinationSum4(int[] nums, int target) {\n    var dp = new int[target + 1];\n    dp[0] = 1;\n    for (int t = 1; t <= target; t++) {\n        foreach (int x in nums) {\n            if (x <= t) dp[t] += dp[t - x];\n        }\n    }\n    return dp[target];\n}",
+      "time": "O(T * k)",
+      "space": "O(T)",
+      "complexityWhy": "There are T + 1 sums, where T is the target, and each adds up to k earlier entries, where k is `nums.Length`: O(T * k) time and O(T) space.",
+      "trace": "nums = [1, 2, 3], target = 4\n\nt  sum of                 dp[t]\n0  (base case)            1\n1  dp[0]                  1\n2  dp[1] + dp[0]          2\n3  dp[2] + dp[1] + dp[0]  4\n4  dp[3] + dp[2] + dp[1]  7\n\nreturn dp[4] = 7"
+    },
+    {
+      "id": "dp-knapsack-p4",
+      "title": "Target Sum",
+      "difficulty": "Hard",
+      "prompt": "Given non-negative integers `nums` and a `target`, put a + or - sign in front of every number and count the assignments whose total equals target. Example: `nums = [1, 1, 1, 1, 1]`, `target = 3` returns 5.",
+      "insight": "**Key insight:** Let P be the sum of the numbers given a plus and N the rest. Then P - N = target and P + N = total, so P = (total + target) / 2 is fixed, and the question becomes how many subsets sum to `p`. That is a 0/1 counting knapsack with the sum loop running **down**. If `total + target` is odd or `target` is beyond `total`, there is no solution.\n\nLet P be the sum of the numbers given a plus and N the sum of the rest. P - N = target and P + N = total, so P = (total + target) / 2. The task becomes counting the subsets that sum to P, a 0/1 counting knapsack with the sum loop running downwards. The two early returns cover the cases with no solution: if `Math.Abs(target) > total`, even all plus or all minus cannot reach it (and P would be negative or larger than the total); if total + target is odd, P is not a whole number. On the example total = 5 and target = 3, so P = 4: choose which four of the five 1s get the plus, 5 ways. Zeros need no special case: with `x = 0` the loop doubles every count, once for each sign.\n\nThe trace shows `dp` for sums 0 to P after each number on the example.",
+      "code": "int FindTargetSumWays(int[] nums, int target) {\n    int total = 0;\n    foreach (int x in nums) total += x;\n    if (Math.Abs(target) > total) return 0;\n    if ((total + target) % 2 != 0) return 0;\n    int p = (total + target) / 2;\n    var dp = new int[p + 1];\n    dp[0] = 1;\n    foreach (int x in nums) {\n        for (int s = p; s >= x; s--) {\n            dp[s] += dp[s - x];\n        }\n    }\n    return dp[p];\n}",
+      "time": "O(n * S)",
+      "space": "O(S)",
+      "complexityWhy": "With n numbers whose total is S, the array has (S + target) / 2 + 1 entries, at most S + 1, and each number sweeps it once: O(n * S) time and O(S) space, against 2^n for trying every sign pattern.",
+      "trace": "nums = [1, 1, 1, 1, 1], target = 3\ntotal = 5, P = (5 + 3) / 2 = 4\n\ns =     0   1   2   3   4\nstart   1   0   0   0   0\n1st 1   1   1   0   0   0\n2nd 1   1   2   1   0   0\n3rd 1   1   3   3   1   0\n4th 1   1   4   6   4   1\n5th 1   1   5  10  10   5\n\nreturn dp[4] = 5"
+    }
+  ],
+  "questions": [
+    {
+      "id": "dp-knapsack-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "You have coin denominations such as `[1, 3, 4]` (arbitrary positive values, unlimited supply) and must return the **fewest** coins that make `amount`, or -1. Which approach is reliable?",
+      "options": [
+        "Greedy: keep taking the largest coin that still fits",
+        "Unbounded knapsack DP: dp[a] = fewest coins that make a",
+        "Sort the coins and binary search for the amount",
+        "Two pointers over the sorted coins, moving inward"
+      ],
+      "answer": 1,
+      "explanation": "Largest-first greedy ({{greedy-sort}} explains when a greedy rule is safe) is only guaranteed for special coin systems such as 1, 5, 10, 25. With `[1, 3, 4]` and amount 6 it takes 4 + 1 + 1, three coins, while 3 + 3 uses two. The DP tries every coin as the last one, `dp[a] = min(dp[a - coin] + 1)`, in O(amount * coins); a BFS over amounts (breadth-first search, {{bfs-graph}}) with one coin per level is an equivalent way to compute the same thing. Binary search ({{binary-search}}) and two pointers ({{two-pointers-opposite}}) do not apply, because the answer combines many coins with repetition.",
+      "after": 5
+    },
+    {
+      "id": "dp-knapsack-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A bag holds W kg. Each of n piles of gold dust has a weight and a value, and any **fraction** of a pile may be taken. Maximise the value carried. Which approach fits?",
+      "options": [
+        "0/1 knapsack DP over capacities 0..W",
+        "Backtracking over take or skip for every pile",
+        "Greedy: sort by value per kg and take the best ratio first",
+        "Unbounded knapsack DP with capacity swept forwards"
+      ],
+      "answer": 2,
+      "explanation": "Because piles are divisible, every kilogram of capacity can be filled independently with the most valuable material still available, so sorting by value / weight and filling greedily ({{greedy-sort}}) is optimal in O(n log n). Knapsack DP exists for the **indivisible** case, where taking the best ratio first can leave capacity that nothing fits; here nothing is ever wasted. A table over W would also break down when W is huge or not an integer.",
+      "after": 10,
+      "uses": "greedy-sort"
+    },
+    {
+      "id": "dp-knapsack-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You have a pile of stones. Repeatedly pick **any** two and smash them; the difference of their weights, if non-zero, goes back as a new stone. Return the smallest possible weight left at the end. Which approach is correct?",
+      "options": [
+        "Max-heap: always smash the two heaviest stones together",
+        "Sort, then pair up neighbours and sum the differences",
+        "Subset-sum DP: the largest reachable sum not above total / 2",
+        "Unbounded coin-change DP with the stone weights as coins"
+      ],
+      "answer": 2,
+      "explanation": "Every stone ends up with a plus or a minus sign in the final weight, so the task is to split the stones into two groups whose sums are as close as possible. A 0/1 subset-sum DP finds the largest sum `best` not exceeding total / 2, and the answer is total - 2 * best. Always smashing the two heaviest is the rule of the simpler problem Last stone weight (a worked problem in {{heap}}), where the statement forces that choice; when you may choose, it is not optimal: `[31, 26, 33, 21, 40]` leaves 9 that way, but 5 is possible. Each stone is used once, so the unbounded form is wrong.",
+      "after": 8
+    },
+    {
+      "id": "dp-knapsack-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "There are n = 40 items with weights up to 10^12 and a capacity up to 10^15. Count the subsets whose total weight fits within the capacity. Which approach is feasible?",
+      "options": [
+        "1D knapsack DP with an array indexed by capacity",
+        "Backtracking over all 2^40 subsets",
+        "Greedy: take items in increasing weight until the bag is full",
+        "Meet in the middle: enumerate the 2^20 subset sums of each half"
+      ],
+      "answer": 3,
+      "explanation": "The DP array would need 10^15 entries: O(n * W) only helps when W is numerically small. Trying all 2^40 (about 10^12) subsets is too slow as well. Splitting the items into two halves gives 2^20 (about a million) subset sums each; sort one list and, for every sum in the other, binary search ({{binary-search}}) how many partners keep the total within capacity, roughly O(2^(n/2) * n) work. Greedy by weight finds one large subset; it does not count them.",
+      "after": 10
+    },
+    {
+      "id": "dp-knapsack-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given distinct positive `candidates` (each reusable) and a `target` of at most 30, return **every** combination that sums to target, as a list of lists. Which approach fits?",
+      "options": [
+        "Backtracking with a start index, recording each path that hits target",
+        "Counting DP: dp[t] += dp[t - x] with candidates in the outer loop",
+        "Min-count DP: dp[t] = min(dp[t - x] + 1), then read dp[target]",
+        "Greedy: subtract the largest candidate that fits until zero is reached"
+      ],
+      "answer": 0,
+      "explanation": "A knapsack table collapses all the ways of reaching a sum into one number, which is exactly why it is fast and exactly why it cannot hand back the combinations themselves. When the output must list every solution, the work is proportional to the output anyway, so backtracking (with a start index so reordered duplicates are not produced; see {{backtracking-basic}}) is the natural tool. The counting DP would be right if the question asked only **how many** combinations exist.",
+      "after": 10,
+      "uses": "backtracking-basic"
+    },
+    {
+      "id": "dp-knapsack-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Each string in a list consists of 0s and 1s. Pick as many strings as possible so that the chosen strings contain at most `m` zeros and at most `n` ones in total. Which approach fits?",
+      "options": [
+        "0/1 knapsack with a two-dimensional capacity: dp[zeros, ones]",
+        "Greedy: sort by length and take the shortest strings first",
+        "Two independent 1D knapsacks (zeros, ones), then take the smaller result",
+        "Unbounded knapsack over one combined capacity m + n"
+      ],
+      "answer": 0,
+      "explanation": "Each string is an item used at most once, with value 1 and **two** weights, so the state needs both budgets: `dp[i, j]` is the most strings within `i` zeros and `j` ones, and both indices are swept downwards for each string. Shortest-first fails because length does not say which budget a string eats: with m = 2, n = 4 and strings `00`, `011`, `011` it takes `00` and is stuck at 1, while the two longer strings fit together. Two separate knapsacks may each pick a different subset, and a combined budget m + n lets zeros spend the ones allowance.",
+      "after": 16
+    },
+    {
+      "id": "dp-knapsack-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "0/1 knapsack with n items and capacity W, using the single array `dp[0..W]` and a backwards sweep per item. What are the time and space costs?",
+      "options": [
+        "O(n * W) time, O(W) space",
+        "O(n * W) time, O(n * W) space",
+        "O(n + W) time, O(W) space",
+        "O(2^n) time, O(n) space"
+      ],
+      "answer": 0,
+      "explanation": "Each of the n items sweeps the capacity axis once with O(1) work per cell, giving O(n * W) time, and the single array has W + 1 entries. O(n * W) space belongs to the 2D table, which the backwards sweep makes unnecessary. O(n + W) would mean each item touches O(1) cells, and O(2^n) is the brute-force subset enumeration that the DP replaces.",
+      "after": 9
+    },
+    {
+      "id": "dp-knapsack-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Nobody knows an algorithm for the knapsack problem whose running time is a polynomial (a fixed power such as n^2 or n^3) in the size of its input. Yet the DP runs in O(n * W), which looks like one. Why does that not count as a polynomial-time algorithm?",
+      "options": [
+        "The bound hides a 2^n factor that comes from the take-or-skip choice per item",
+        "W is written in about log W bits, so n * W is exponential in the input length",
+        "O(n * W) is only the average case; the worst case over all inputs is O(2^n)",
+        "The DP only approximates the optimum once the weights become large numbers"
+      ],
+      "answer": 1,
+      "explanation": "Problems like this one, for which nobody knows an algorithm whose running time is polynomial in the size of the input, are called NP-hard. Polynomial time is measured against the **length** of the input. The capacity W occupies only about log W bits, so a running time proportional to W itself is exponential in that length: one more digit in W multiplies the work by ten. Such bounds are called pseudo-polynomial. The DP is exact, not approximate, and O(n * W) is a genuine worst-case bound with no hidden 2^n; it is simply only useful when W is numerically small.",
+      "after": 9
+    },
+    {
+      "id": "dp-knapsack-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Partition Equal Subset Sum on n positive numbers whose total is S, using a `bool` array indexed up to S / 2. What are the time and space costs?",
+      "options": [
+        "O(n log n) time, O(1) space",
+        "O(2^n) time, O(n) space",
+        "O(n * max(nums)) time, O(max(nums)) space",
+        "O(n * S) time, O(S) space"
+      ],
+      "answer": 3,
+      "explanation": "The array is indexed by sum, up to S / 2, and each of the n numbers sweeps it once: O(n * S) time and O(S) space. The cost follows the **total**, not the largest element: n numbers of size M can sum to n * M, so a bound in max(nums) alone is too small. Sorting does not help, because the question is which subset rather than which order, and 2^n is the brute force the table avoids.",
+      "after": 13
+    },
+    {
+      "id": "dp-knapsack-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Perfect Squares: `dp[i]` is the fewest perfect squares that sum to `i`, computed for every `i` from 1 to n by trying each square `k * k <= i`. What are the time and space costs?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n^2) time, O(n) space",
+        "O(n * sqrt(n)) time, O(n) space",
+        "O(n log n) time, O(sqrt(n)) space"
+      ],
+      "answer": 2,
+      "explanation": "There are n states, and state `i` tries every square not exceeding `i`, about sqrt(i) candidates, so the total is O(n * sqrt(n)) with an array of n + 1 entries. O(n^2) would be trying every smaller number rather than only the squares, and O(n) forgets the inner loop. This is an unbounded knapsack whose items are the squares 1, 4, 9, ... and whose capacity is n; all of `dp` must be kept because `dp[i - k * k]` reaches far back.",
+      "after": 9
+    },
+    {
+      "id": "dp-knapsack-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "0/1 knapsack with n items and capacity W, but you must also return **which items** were chosen, using the standard walk back through stored table values. How much space does that need?",
+      "options": [
+        "O(W): the 1D array still holds enough to walk back",
+        "O(n): one flag per item, set whenever dp[W] improves",
+        "O(n + W): the 1D array plus the list of chosen items",
+        "O(n * W): a row of values or take-flags must be kept per item"
+      ],
+      "answer": 3,
+      "explanation": "The 1D array overwrites row `i - 1` with row `i`, so at the end it knows the best values but not which item produced them. The walk back compares `dp[i, w]` with `dp[i - 1, w]` for each item at the capacity still remaining, which needs every row: O(n * W), or a `bool[n, W + 1]` of take decisions. One flag per item set whenever `dp[W]` improves is wrong, because a later improvement may replace the set of items an earlier one relied on.",
+      "after": 9
+    },
+    {
+      "id": "dp-knapsack-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Combination Sum IV counts the ordered sequences of values from `nums` (reuse allowed) that add up to a target T. With `nums = [1, 2]` the count grows like the Fibonacci numbers (1, 2, 3, 5, 8, 13, ..., each the sum of the two before it), exponentially in T. What is the running time of the counting DP for k numbers?",
+      "options": [
+        "O(T * k)",
+        "O(2^T), since it must account for every sequence",
+        "O(T^k)",
+        "O(k log T)"
+      ],
+      "answer": 0,
+      "explanation": "The DP never enumerates sequences. `dp[t]` is a single number obtained by adding up to k earlier entries, so the work is about T * k additions however large the count becomes. That gap between an exponential count and a polynomial computation is the point of counting with DP; only **listing** the sequences would take time proportional to their number. In C# the practical worry is the value itself: use `long` when the count can exceed `int.MaxValue`.",
+      "after": 15
+    },
+    {
+      "id": "dp-knapsack-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the 0/1 knapsack (each item at most once, positive weights) that returns the best total value within capacity `cap`.",
+      "code": "var dp = new int[cap + 1];\nfor (int i = 0; i < wt.Length; i++) {\n    for (int w = [[1]]; w >= wt[i]; [[2]]) {\n        dp[w] = Math.Max(dp[w],\n            dp[[[3]]] + val[i]);\n    }\n}\nreturn dp[cap];",
+      "blanks": [
+        {
+          "options": [
+            "wt[i]",
+            "cap",
+            "cap - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "w++",
+            "w--",
+            "w -= wt[i]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "w - wt[i]",
+            "w - 1",
+            "w + wt[i]"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "For 0/1 knapsack the capacity loop starts at `cap` and steps **down** one unit at a time to `wt[i]`. Going down means `dp[w - wt[i]]` has not yet been updated for this item, so the item cannot be counted twice. The candidate is take item `i`: the best value for the capacity left over, `dp[w - wt[i]]`, plus its value. Starting at `cap - 1` never fills `dp[cap]`, and stepping by `wt[i]` skips capacities that later items rely on.",
+      "after": 6
+    },
+    {
+      "id": "dp-knapsack-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete Coin Change: the fewest coins (unlimited supply, positive denominations) that make `amount`, or -1 if it cannot be made.",
+      "code": "var dp = new int[amount + 1];\nArray.Fill(dp, [[1]]);\ndp[0] = 0;\nforeach (int coin in coins) {\n    for (int a = coin; a <= amount; a++) {\n        dp[a] = Math.Min(dp[a], [[2]]);\n    }\n}\nint res = dp[amount];\nreturn res > amount ? [[3]] : res;",
+      "blanks": [
+        {
+          "options": [
+            "int.MaxValue",
+            "amount + 1",
+            "-1",
+            "0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[a - coin]",
+            "dp[a - 1] + coin",
+            "dp[a - coin] + 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "0",
+            "-1",
+            "amount + 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Unreachable amounts need a value larger than any real answer. No amount needs more than `amount` coins, so `amount + 1` works and still behaves after `+ 1`. `int.MaxValue + 1` wraps to a large negative number that `Math.Min` then prefers, and 0 or -1 would look like excellent answers. The candidate is one more coin than the best for the remaining amount, `dp[a - coin] + 1`. If the final entry is still above `amount` it was never reached, so the method returns -1.",
+      "after": 11
+    },
+    {
+      "id": "dp-knapsack-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Partition Equal Subset Sum: the total of the positive numbers in `nums` is even and `half` is total / 2. Each number may be used once. Complete the reachability check.",
+      "code": "var dp = new bool[half + 1];\ndp[0] = [[1]];\nforeach (int x in nums) {\n    for (int s = half; [[2]]; s--) {\n        dp[s] = dp[s] || [[3]];\n    }\n}\nreturn dp[half];",
+      "blanks": [
+        {
+          "options": [
+            "false",
+            "true",
+            "half == 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "s > x",
+            "s >= x",
+            "s >= 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[s - 1]",
+            "dp[x]",
+            "dp[s - x]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The empty subset makes sum 0, so `dp[0]` is true and everything else starts false. The sum loop runs down to `s == x` inclusive: stopping at `s > x` skips `dp[x]`, the case where `x` on its own forms the sum, and continuing below `x` would index a negative sum. A sum `s` becomes reachable through `x` exactly when `s - x` was reachable **before** `x` was considered, which the downward sweep guarantees.",
+      "after": 13
+    },
+    {
+      "id": "dp-knapsack-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Perfect Squares: return the fewest perfect squares (1, 4, 9, ...) that sum to `n`, where `n >= 1`. Complete the code.",
+      "code": "var dp = new int[n + 1];\nfor (int i = 1; i <= n; i++) {\n    dp[i] = [[1]];\n    for (int k = 1; [[2]]; k++) {\n        dp[i] = Math.Min(dp[i], [[3]]);\n    }\n}\nreturn dp[n];",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "i",
+            "1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "k * k < i",
+            "k <= i",
+            "k * k <= i"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dp[i - k] + 1",
+            "dp[i - k * k] + 1",
+            "dp[i - k * k]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Writing `i` as 1 + 1 + ... + 1 always works, so `i` is a safe starting upper bound; 0 or 1 is already below the true answer for most `i`, and `Math.Min` can never raise it. The candidates are the squares that fit, `k * k <= i`: with `<` an exact square such as 4 misses its one-term answer, and `k <= i` lets `i - k * k` go negative. Using the square `k * k` last costs one term plus the best for the remainder, `dp[i - k * k] + 1`.",
+      "after": 11
+    },
+    {
+      "id": "dp-knapsack-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Last Stone Weight II: any two stones may be smashed and their difference returned to the pile; return the smallest possible final weight (0 if nothing is left). Complete the code that reads the answer from the subset-sum table.",
+      "code": "int total = 0;\nforeach (int x in stones) total += x;\nint half = total / 2;\nvar dp = new bool[half + 1];\ndp[0] = true;\nforeach (int x in stones) {\n    for (int s = half; s >= x; s--) {\n        if (dp[s - x]) dp[s] = true;\n    }\n}\nint best = [[1]];\nwhile (!dp[best]) [[2]];\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "half",
+            "total"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "best++",
+            "best--",
+            "best -= 2"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "total - best",
+            "half - best",
+            "total - 2 * best"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "After the sweep, `dp[s]` says whether one group of stones can weigh exactly `s`. The best split puts as much as possible, but no more than half, into one group, so scan **down** from `half` to the first reachable sum; `dp[0]` is true, so the scan always stops. If that group weighs `best`, the other weighs `total - best`, and what survives is their difference, `total - 2 * best`. Starting the scan at 0 finds the most lopsided split, and `total - best` is the weight of the other group, not of the final stone.",
+      "after": 8
+    },
+    {
+      "id": "dp-knapsack-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the method body that counts the **combinations** of coins (unlimited supply, order irrelevant) that make `amount`.",
+      "lines": [
+        "var dp = new int[amount + 1];",
+        "dp[0] = 1;",
+        "foreach (int coin in coins)",
+        "    for (int a = coin; a <= amount; a++)",
+        "        dp[a] += dp[a - coin];",
+        "return dp[amount];"
+      ],
+      "explanation": "`dp[0] = 1`, one way to make nothing, must be set after the array exists and before any coin is processed; set afterwards, every count would still be 0. Coins form the outer loop so that each combination is counted once whatever its order, and the amount loop starts at `coin` and runs upward so the coin can be reused. The answer is read only after every coin has been folded in.",
+      "after": 7
+    },
+    {
+      "id": "dp-knapsack-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "2D 0/1 knapsack: `dp[i, w]` is the best value using the first `i` items within capacity `w`. For item `i`, `wi` (at least 1) and `vi` are its weight and value. Arrange the loop that fills row `i`.",
+      "lines": [
+        "for (int w = 0; w <= cap; w++) {",
+        "    dp[i, w] = dp[i - 1, w];",
+        "    if (w < wi) continue;",
+        "    int take = dp[i - 1, w - wi] + vi;",
+        "    dp[i, w] = Math.Max(dp[i, w], take);",
+        "}"
+      ],
+      "explanation": "Row `i` starts from skip item `i`, a copy of the cell above. If the item does not fit (`w < wi`) that is final, and this guard has to come after the copy but before `w - wi` is used as an index. Otherwise compute take item `i` from the **previous** row at the reduced capacity, which is what limits the item to one use, and keep the larger. This row-by-row picture is exactly what the 1D array reproduces by sweeping capacity downwards.",
+      "after": 2
+    },
+    {
+      "id": "dp-knapsack-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "The 2D 0/1 knapsack table `dp[i, w]` (best value from the first `i` items within capacity `w`) is filled for `n` items with positive weights. Arrange the code that walks back from `dp[n, cap]` and adds the index of every chosen item to the list `picked`.",
+      "lines": [
+        "int w = cap;",
+        "for (int i = n; i >= 1; i--) {",
+        "    if (dp[i, w] == dp[i - 1, w]) continue;",
+        "    picked.Add(i - 1); w -= wt[i - 1];",
+        "}"
+      ],
+      "explanation": "Walk the items from last to first while tracking the capacity `w` still unexplained. If `dp[i, w]` equals `dp[i - 1, w]`, the best value did not need item `i`, so skip it. Otherwise the item was taken: record its index `i - 1` and give back its weight before looking at earlier items. `w` must be declared once, outside the loop, because it carries from one item to the next. The walk reads every row, which is why reconstruction needs the 2D table.",
+      "after": 4
+    },
+    {
+      "id": "dp-knapsack-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return whether some subset of the positive numbers in `nums`, each used **at most once**, sums to exactly `target`. Tap the buggy line.",
+      "code": "bool CanReach(int[] nums, int target) {\n    var dp = new bool[target + 1];\n    dp[0] = true;\n    foreach (int x in nums) {\n        for (int s = x; s <= target; s++) {\n            if (dp[s - x]) dp[s] = true;\n        }\n    }\n    return dp[target];\n}",
+      "bugLine": 5,
+      "fix": "for (int s = target; s >= x; s--) {",
+      "explanation": "Sweeping sums upward lets `dp[s - x]` already include the current `x`, so the number is reused: with `nums = [2]` and `target = 4` the code sets `dp[2]` and then `dp[4]` from it, returning true. Running from `target` down to `x` reads only values from before `x` was considered, which is what at most once requires. The base case, array size and return are all correct, and the forward loop is exactly right for the unlimited-supply variant, which is why this bug is so easy to write.",
+      "after": 6
+    },
+    {
+      "id": "dp-knapsack-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "2D 0/1 knapsack: each of the `n` items (positive weights) may be taken **at most once**, and `dp[i, w]` is the best value from the first `i` items within capacity `w`. Tap the buggy line.",
+      "code": "var dp = new int[n + 1, cap + 1];\nfor (int i = 1; i <= n; i++) {\n    int wi = wt[i - 1], vi = val[i - 1];\n    for (int w = 0; w <= cap; w++) {\n        dp[i, w] = dp[i - 1, w];\n        if (w >= wi) {\n            dp[i, w] = Math.Max(dp[i, w],\n                dp[i, w - wi] + vi);\n        }\n    }\n}\nreturn dp[n, cap];",
+      "bugLine": 8,
+      "fix": "dp[i - 1, w - wi] + vi);",
+      "explanation": "Taking item `i` must build on a state that does **not** already contain it, which is row `i - 1`. Reading `dp[i, w - wi]` uses the current row, where smaller capacities may already include item `i`, so the item can be taken repeatedly: that is the unbounded knapsack recurrence. With one item of weight 2 and value 3 and capacity 4 it returns 6 instead of 3. In the 1D version the same mistake appears as sweeping capacity forwards.",
+      "after": 3
+    },
+    {
+      "id": "dp-knapsack-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should return the number of combinations of coins (unlimited supply, order irrelevant) that make `amount`. Tap the buggy line.",
+      "code": "int Change(int amount, int[] coins) {\n    var dp = new int[amount + 1];\n    dp[0] = 1;\n    foreach (int coin in coins) {\n        for (int a = coin; a < amount; a++) {\n            dp[a] += dp[a - coin];\n        }\n    }\n    return dp[amount];\n}",
+      "bugLine": 5,
+      "fix": "for (int a = coin; a <= amount; a++) {",
+      "explanation": "The amount loop must reach `a == amount`, because `dp[amount]` is the answer; with `a < amount` that cell is never written and the method returns 0 for every positive amount. The array size `amount + 1`, the base `dp[0] = 1`, the coins-outside nesting and the start at `a = coin` are all correct for counting combinations with unlimited supply.",
+      "after": 14
+    },
+    {
+      "id": "dp-knapsack-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Combination Sum IV: count the **ordered** sequences of numbers from `nums` (positive, reuse allowed) that sum to `target`. `dp` has `target + 1` zeroed entries and `dp[0] = 1` is already set. Which loops are correct?",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (int x in nums) {\n    for (int t = x; t <= target; t++) {\n        dp[t] += dp[t - x];\n    }\n}",
+        "foreach (int x in nums) {\n    for (int t = target; t >= x; t--) {\n        dp[t] += dp[t - x];\n    }\n}",
+        "for (int t = 1; t <= target; t++) {\n    foreach (int x in nums) {\n        if (x <= t) dp[t] += dp[t - x];\n    }\n}",
+        "for (int t = target; t >= 1; t--) {\n    foreach (int x in nums) {\n        if (x <= t) dp[t] += dp[t - x];\n    }\n}"
+      ],
+      "answer": 2,
+      "explanation": "For ordered sequences any number may be the **last** one at every sum, so for each `t`, taken in increasing order so smaller sums are complete, you loop over all of `nums`. With `nums` outside and `t` ascending the numbers can only appear in one fixed order, which counts unordered combinations (Coin Change II). With `nums` outside and `t` descending each number is used at most once (a subset count). Running `t` downward in the outer loop reads `dp[t - x]` before it has been computed.",
+      "after": 15
+    },
+    {
+      "id": "dp-knapsack-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Target Sum: put + or - before each non-negative number so the expression equals `target`, and count the ways. `total` is the sum of `nums`. The code that follows counts the subsets with sum `p` using a 0/1 counting knapsack. Which setup of `p` is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "if (Math.Abs(target) > total) return 0;\nint p = (total + target) / 2;",
+        "if (Math.Abs(target) > total) return 0;\nif ((total + target) % 2 != 0) return 0;\nint p = (total + target) / 2;",
+        "if (Math.Abs(target) > total) return 0;\nif (target % 2 != 0) return 0;\nint p = target / 2;",
+        "if (Math.Abs(target) > total) return 0;\nif ((total - target) % 2 != 0) return 0;\nint p = total - target;"
+      ],
+      "answer": 1,
+      "explanation": "Let P be the sum of the numbers given a plus and N the sum of the rest: P - N = target and P + N = total, so P = (total + target) / 2. That has a solution only when total + target is even. Without the parity check, integer division rounds down and the code counts subsets for a sum that matches no valid assignment: for `nums = [1]` and `target = 0` it returns 1 instead of 0. Using target / 2 or total - target as the subset sum solves a different equation.",
+      "after": 16
+    },
+    {
+      "id": "dp-knapsack-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "You are about to count the subsets of `nums` (positive values, each used once) that sum to `target`, where `target >= 1`, and will read the answer from `dp[target]`. Which setup is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "var dp = new int[target];\ndp[0] = 1;",
+        "var dp = new int[target + 1];\ndp[1] = 1;",
+        "var dp = new int[target + 1];\nArray.Fill(dp, 1);",
+        "var dp = new int[target + 1];\ndp[0] = 1;"
+      ],
+      "answer": 3,
+      "explanation": "Sums 0 through target need target + 1 slots, and exactly one subset, the empty one, makes sum 0, so `dp[0] = 1` and everything else starts at 0. With only `target` slots, `dp[target]` is out of range. Seeding `dp[1]` claims that a sum of 1 is reachable before any number has been looked at, and filling the array with 1 claims that every sum is.",
+      "after": 6
+    },
+    {
+      "id": "dp-knapsack-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does this return for `nums = [1, 2]` and `target = 4`?",
+      "code": "var dp = new int[target + 1];\ndp[0] = 1;\nfor (int t = 1; t <= target; t++) {\n    foreach (int x in nums) {\n        if (x <= t) dp[t] += dp[t - x];\n    }\n}\nreturn dp[target];",
+      "options": [
+        "3",
+        "5",
+        "4",
+        "8"
+      ],
+      "answer": 1,
+      "explanation": "`dp` fills as `[1, 1, 2, 3, 5]`: `dp[2] = dp[1] + dp[0]`, `dp[3] = dp[2] + dp[1]`, `dp[4] = dp[3] + dp[2]`. With the target in the outer loop either number can be last at every sum, so 1+1+2, 1+2+1 and 2+1+1 are counted separately, giving 5 ordered sequences. 3 is the number of unordered combinations (1+1+1+1, 1+1+2, 2+2), which is what the same update returns when `nums` is the outer loop.",
+      "after": 7
+    },
+    {
+      "id": "dp-knapsack-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Target Sum for `nums = [0, 0, 1]` and `target = 1`: the total is 1, so `p = (1 + 1) / 2 = 1`. What does the counting loop return?",
+      "code": "var dp = new int[p + 1];\ndp[0] = 1;\nforeach (int x in nums) {\n    for (int s = p; s >= x; s--) {\n        dp[s] += dp[s - x];\n    }\n}\nreturn dp[p];",
+      "options": [
+        "1",
+        "2",
+        "4",
+        "8"
+      ],
+      "answer": 2,
+      "explanation": "For the first 0 the inner loop runs for `s = 1` and `s = 0`: `dp[1] += dp[1]` stays 0 and `dp[0] += dp[0]` doubles to 2. The second 0 doubles `dp[0]` again to 4. Then `x = 1` gives `dp[1] += dp[0]`, which is 4. Each zero can take either sign without changing the total, so the single subset containing the 1 corresponds to 2 * 2 = 4 sign assignments. Answering 1 treats the zeros as if they did not matter.",
+      "after": 16
+    },
+    {
+      "id": "dp-knapsack-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about the 1D knapsack loops are true? Select all that apply.",
+      "options": [
+        "Sweeping capacity downwards makes each item usable at most once",
+        "Sweeping capacity upwards lets `dp[w - wt]` already include the current item, allowing reuse",
+        "With items in the outer loop, a counting DP with reuse counts each multiset once",
+        "With capacity in the outer loop, a counting DP with reuse counts each multiset once",
+        "For fewest-coins (a minimum), swapping the two loops changes the result",
+        "`dp[0]` is 1 when counting ways and 0 when minimising a number of items"
+      ],
+      "answers": [
+        0,
+        1,
+        2,
+        5
+      ],
+      "explanation": "Sweeping capacity downward reads `dp[w - wt]` before this item has touched it (one use); sweeping upward reads a value that may already include the item (reuse). When counting with reuse, items in the outer loop build each selection of items in one fixed item order, so it is counted once; capacity in the outer loop lets every item be last and so counts each ordering separately. For a minimum such as fewest coins the nesting does not matter, since the best value is the same whatever order the coins are considered in. The base `dp[0]` is 1 for counts (the empty selection) and 0 for a minimum count.",
+      "after": 7
+    },
+    {
+      "id": "dp-knapsack-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Coin Change fills `dp` with `int.MaxValue` and then runs `dp[a] = Math.Min(dp[a], dp[a - coin] + 1)` with no other checks, in a default (unchecked) C# project. What happens when `dp[a - coin]` is still `int.MaxValue`?",
+      "options": [
+        "The addition throws an `OverflowException`",
+        "The sum saturates and stays at `int.MaxValue`",
+        "The sum wraps to `int.MinValue`, and `Math.Min` keeps that negative value",
+        "The sum is widened to `long`, so the comparison is still correct"
+      ],
+      "answer": 2,
+      "explanation": "C# integer arithmetic is unchecked by default, so adding 1 to a variable holding `int.MaxValue` silently wraps to `int.MinValue`, the smallest possible value, and `Math.Min` stores it; from then on the table is garbage. An exception is thrown only inside a `checked` context, and `int` never saturates or widens by itself. The standard remedy is a sentinel that survives `+ 1`, such as `amount + 1` (no amount needs more than `amount` coins), or a guard that skips unreachable states.",
+      "after": 12
+    },
+    {
+      "id": "dp-knapsack-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "There are 30 items and a bag of capacity 50. What does the one-row knapsack table `dp[w]` have one slot for?",
+      "options": [
+        "Each of the items: 30 slots",
+        "Each capacity from 0 to 50: 51 slots",
+        "Each subset of the items: 2^30 slots",
+        "Each pair of items: 435 slots"
+      ],
+      "answer": 1,
+      "explanation": "Once some items are decided, the rest of the problem depends only on how much capacity is used, so the table is indexed by capacity: `dp[0]` to `dp[50]`. The items are not an index of this table; they are folded into it one at a time. A slot per subset is the 2^n brute force that the table replaces, and nothing in the method looks at pairs of items."
+    },
+    {
+      "id": "dp-knapsack-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Capacity 6, and three items given as (weight, value): (4, 9), (3, 6), (3, 6). Each item is taken whole or left. What does \"best value per unit of weight first\" score, and what is the best possible?",
+      "options": [
+        "It scores 12; the best is 12",
+        "It scores 9; the best is 9",
+        "It scores 9; the best is 12",
+        "It scores 15; the best is 15"
+      ],
+      "answer": 2,
+      "explanation": "(4, 9) has the best ratio, 2.25 against 2, so the rule takes it first. Only 2 units of capacity remain and neither other item fits: 9. The two weight-3 items fill the bag exactly, for 12. A score of 15 would need (4, 9) plus a weight-3 item, which weighs 7 and does not fit. A locally best pick can waste capacity, which is why this problem needs a table."
+    },
+    {
+      "id": "dp-knapsack-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A 2D knapsack table. The row above (the items so far) reads `0 2 4 6 6 6` for capacities 0 to 5. The next item has weight 3 and value 5. What is its row's cell at capacity 4?",
+      "options": [
+        "5",
+        "6",
+        "7",
+        "11"
+      ],
+      "answer": 2,
+      "explanation": "Skip gives the cell straight above: 6. Take gives the item's value plus the row above at the capacity that remains, 4 - 3 = 1, which is 2 + 5 = 7. Keep the larger: 7. 11 adds the value to the cell straight above without giving up the item's weight, and 5 counts the item alone and forgets what the earlier items can do with the 1 unit left over."
+    },
+    {
+      "id": "dp-knapsack-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`dp` is `0 0 0 0` for capacities 0 to 3, and there is one item of weight 1 and value 5. The update `dp[w] = max(dp[w], dp[w - 1] + 5)` runs **left to right**, for `w` = 1, 2, 3. What does `dp` hold afterwards?",
+      "options": [
+        "`0 5 10 15`",
+        "`0 5 5 5`",
+        "`0 5 10 10`",
+        "`5 5 5 5`"
+      ],
+      "answer": 0,
+      "explanation": "Left to right, each cell reads a neighbour that this same item has already updated: `dp[1]` = 0 + 5, `dp[2]` = `dp[1]` + 5 = 10, `dp[3]` = `dp[2]` + 5 = 15. The one item has been used three times. `0 5 5 5` is what a right-to-left sweep gives, because then every `dp[w - 1]` is still the old 0 when it is read. That is why at most once means the capacity loop runs downwards."
+    },
+    {
+      "id": "dp-knapsack-c05",
+      "after": 4,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Walking back through a full knapsack table to list the chosen items, you are at capacity `w = 5` in the row of an item of weight 3. The cell holds 9 and the cell directly above holds 6. What do you do?",
+      "options": [
+        "Skip the item; continue one row up at `w = 5`",
+        "Record the item; continue one row up at `w = 5`",
+        "Skip the item; continue one row up at `w = 2`",
+        "Record the item; continue one row up at `w = 2`"
+      ],
+      "answer": 3,
+      "explanation": "A cell that differs from the cell above it can only have got its value by taking the row's item, so the item is recorded. Taking it used 3 units of capacity, so the earlier items are read at `w = 5 - 3 = 2`. Staying at `w = 5` would let earlier items use capacity this item already occupies. The item would count as skipped only if the two cells were equal."
+    },
+    {
+      "id": "dp-knapsack-c06",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Coins `[1, 4, 5]`, unlimited supply, amount 8. What does the fewest-coins table hold in `dp[8]` at the end?",
+      "options": [
+        "4",
+        "3",
+        "8",
+        "2"
+      ],
+      "answer": 3,
+      "explanation": "4 + 4 makes 8 with two coins. In the table, while coin 4 is processed `dp[8]` becomes `dp[4] + 1`, and `dp[4]` is already 1 from this same coin: the upward loop is what lets a coin be used again. Largest coin first gives 5 + 1 + 1 + 1, four coins, which is why this is a table and not a greedy pick. Coin 5 cannot improve on 2, since `dp[3] + 1` is 4."
+    },
+    {
+      "id": "dp-knapsack-c07",
+      "after": 8,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Each of n tasks has a duration in minutes and can be done at most once. Can some set of them fill a 90-minute slot exactly? A knapsack loop over `dp[w]` should leave a plain true or false in `dp[90]`. Which direction, operation and base case does it need?",
+      "options": [
+        "`w` runs up; `||`; `dp[0] = true`",
+        "`w` runs down; `+=`; `dp[0] = 1`",
+        "`w` runs down; `max`; `dp[0] = 0`",
+        "`w` runs down; `||`; `dp[0] = true`"
+      ],
+      "answer": 3,
+      "explanation": "The durations are numbers picked to add up to a total of 90, each at most once, and the question is yes or no. At most once means the capacity loop runs downwards, and is-it-possible means `||` with `dp[0] = true`, because a total of 0 is reached by picking nothing. Running upwards would let one task be used twice. `+=` would count the ways and `max` would look for a best value, which are different questions."
+    },
+    {
+      "id": "dp-knapsack-c08",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Coin Change II counts combinations: the coins are the outer loop, the amount runs upwards, and `dp[0] = 1`. With coins `[1, 3]` and amount 4, what does it return?",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "The combinations are 1+1+1+1 and 1+3. In the table, coin 1 makes every cell 1, and coin 3 then adds `dp[1]` to `dp[4]`, giving 2. With the coin in the outer loop, 1+3 and 3+1 are the same way and are counted once. 3 is what the loops give the other way round, with the amount outside: that counts ordered sequences, so 3+1 becomes a separate way."
+    },
+    {
+      "id": "dp-knapsack-c09",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Target Sum with `nums = [1, 2, 3]` and `target = 2`: every number gets a + or a - and the total must be 2. P is the sum of the numbers that get a +. Which P does the method count subsets for, and how many sign assignments does it find?",
+      "options": [
+        "P = 2; 1 assignment",
+        "P = 3; 2 assignments",
+        "P = 4; 1 assignment",
+        "P = 8; 0 assignments"
+      ],
+      "answer": 2,
+      "explanation": "The plus group P and the minus group N satisfy P - N = 2 and P + N = 6, so P = (6 + 2) / 2 = 4. Only one subset sums to 4, the numbers 1 and 3, which is the assignment +1 -2 +3. P is not the target itself: 2 is what is left after the minus group has been subtracted. Half the total, 3, would be the plus group for a target of 0."
+    }
+  ]
+}

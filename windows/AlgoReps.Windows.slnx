@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AlgoReps.Core/AlgoReps.Core.csproj" />
+    <Project Path="src/AlgoReps.Windows/AlgoReps.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AlgoReps.Core.Tests/AlgoReps.Core.Tests.csproj" />
+  </Folder>
+</Solution>

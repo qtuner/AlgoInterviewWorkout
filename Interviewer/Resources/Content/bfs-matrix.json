@@ -1,0 +1,969 @@
+{
+  "id": "bfs-matrix",
+  "title": "BFS on a Matrix",
+  "tagline": "Treat the grid as a graph you never build: BFS over cells gives shortest distances and region counts in O(rows * cols).",
+  "lesson": {
+    "idea": "A grid is a graph (nodes joined by edges, see {{bfs-graph}}) you never build. Every cell `(r, c)` is a node and its neighbours are found by adding small offsets: four for up/down/left/right, eight if diagonals count, eight L-shapes for a chess knight. **Breadth-first search (BFS)** takes cells from a queue in the order they were added. Because every move costs the same, that visits cells in rings of increasing distance, so the first time a cell is reached it is reached by a shortest path.\n\nThe invariant (the fact that stays true after every step): the queue holds cells in non-decreasing distance from the start, and a cell is marked as seen **at the moment it is enqueued**. That guarantees each cell enters the queue at most once, which is where the O(rows * cols) bound comes from.\n\nTwo variations cover most interview problems. **Flood fill**: scan the grid and start a BFS from every unvisited land cell (count islands, measure areas, or start from the border to find what is not enclosed). **Multi-source BFS**: enqueue every source before the loop (every rotten orange when rot spreads to the neighbouring fruit, every gate when each room needs the distance to its nearest gate) and the same loop yields the distance to the nearest source.",
+    "deepDive": [
+      {
+        "title": "A grid is a graph you never build",
+        "blocks": [
+          {
+            "text": "A **graph** is a set of things (**nodes**) and the connections between them (**edges**). A grid is a graph in disguise: every cell is a node, and a cell is connected to the cells it touches. A maze, a map of land and water, a board with obstacles are all this graph."
+          },
+          {
+            "figure": "       c=0 c=1 c=2 c=3\nr=0     .   .   .   .\nr=1     #   #   .   .\nr=2     .   .   .   .\nr=3     .   #   #   .\n\n.  open (0)     #  wall (1)"
+          },
+          {
+            "text": "A cell is named by its row and column, **row first**: `grid[r][c]`. Rows count downward from the top, so (0,0) is the top-left corner and (3,3) the bottom-right. In C#, `rows = grid.Length` and `cols = grid[0].Length`.\n\nAn ordinary graph problem (see {{bfs-graph}}) starts by building a list of neighbours for every node. A grid needs no such list, because the neighbours of (r, c) can be computed: (r+1, c), (r-1, c), (r, c+1), (r, c-1). You only have to throw away the ones that fall off the grid or hit a wall."
+          }
+        ]
+      },
+      {
+        "title": "Finding a cell's neighbours",
+        "blocks": [
+          {
+            "text": "Writing four nearly identical `if` blocks is how typos happen. The standard trick is two small arrays that hold the row change and the column change of each direction, and one loop over them:"
+          },
+          {
+            "code": "int[] dr = { 1, -1, 0, 0 };\nint[] dc = { 0, 0, 1, -1 };\n\nfor (int d = 0; d < 4; d++) {\n    int nr = r + dr[d];\n    int nc = c + dc[d];\n    if (nr < 0 || nr >= rows ||\n        nc < 0 || nc >= cols) {\n        continue;\n    }\n    if (grid[nr][nc] == 1) continue;\n    // (nr, nc) is a usable neighbour\n}"
+          },
+          {
+            "text": "Index `d` picks one direction: down, up, right, left. For the corner cell (0,0) of the grid above:"
+          },
+          {
+            "figure": "d   dr  dc   neighbour   verdict\n0    1   0   (1, 0)      wall\n1   -1   0   (-1, 0)     outside\n2    0   1   (0, 1)      usable\n3    0  -1   (0, -1)     outside"
+          },
+          {
+            "text": "The bounds test must come **before** anything reads `grid[nr][nc]`. C# does not wrap negative indexes: `grid[-1]` throws `IndexOutOfRangeException`. Note `>=`, not `>`: the last valid row is `rows - 1`.\n\nOther move sets only change the arrays. Eight directions (diagonals count) or the eight L-shaped moves of a chess knight need 8 entries in each array and `d < 8`."
+          }
+        ]
+      },
+      {
+        "title": "BFS spreads in rings",
+        "blocks": [
+          {
+            "text": "**Breadth-first search (BFS)** explores outward from a start cell: first the start, then every cell one move away, then every cell two moves away. Here is the number of moves BFS assigns to each cell of our grid, starting at (0,0):"
+          },
+          {
+            "figure": " 0  1  2  3\n #  #  3  4\n 6  5  4  5\n 7  #  #  6"
+          },
+          {
+            "text": "The engine is a **queue**, a first in, first out line: `Enqueue` adds at the back, `Dequeue` removes from the front. Each cell taken from the front adds its new neighbours at the back. So all of ring 1 is in line before anything from ring 2, all of ring 2 before ring 3, and so on.\n\nThat ordering is why BFS gives **shortest** paths when every move costs the same. A cell at distance d has a neighbour at distance d - 1, and that neighbour is handled before any cell farther out, so the cell is first reached by a route of exactly d moves.\n\nLook at (2,0). It is two rows below the start, yet its number is 6, because the wall forces the long way round. BFS found that with no special logic. A depth-first search (DFS, the walk of {{dfs-graph}}, which follows one route as far as it goes before trying another) would also reach it, but by whatever route it happened to try first."
+          }
+        ]
+      },
+      {
+        "title": "The queue, step by step",
+        "blocks": [
+          {
+            "text": "A queue entry is a cell, so the queue holds tuples. A second grid of flags, `seen`, records which cells have already been put in the queue."
+          },
+          {
+            "code": "var seen = new bool[rows, cols];\nvar q = new Queue<(int r, int c)>();\nq.Enqueue((0, 0));\nseen[0, 0] = true;\nwhile (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    // for each usable neighbour (nr, nc):\n    //     if (seen[nr, nc]) continue;\n    //     seen[nr, nc] = true;\n    //     q.Enqueue((nr, nc));\n}"
+          },
+          {
+            "text": "`Enqueue((0, 0))` has double parentheses: the inner pair builds the tuple. `var (r, c) = q.Dequeue()` unpacks it into two ints. `new bool[rows, cols]` is a rectangular array indexed with a comma, `seen[r, c]`, unlike the jagged `grid[r][c]`. The first steps on our grid:"
+          },
+          {
+            "figure": "take    adds           queue after\n(0,0)   (0,1)          (0,1)\n(0,1)   (0,2)          (0,2)\n(0,2)   (1,2) (0,3)    (1,2) (0,3)\n(1,2)   (2,2) (1,3)    (0,3) (2,2) (1,3)\n(0,3)   nothing        (2,2) (1,3)"
+          },
+          {
+            "text": "The last row is the important one. Cell (0,3) has an open neighbour (1,3), but (1,2) already put it in the queue and marked it, so it is not added again. That only works because a cell is marked **when it is enqueued**. If you mark at dequeue time, (1,3) is still unmarked while it waits and (0,3) adds a second copy.\n\nWithout the visited marks at all, the search never ends: (0,0) adds (0,1), which adds (0,0) again. A tree walk ({{bfs-tree}}) needs no marks because you only move from parent to child. On a grid every move can be undone by the opposite move."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 1: fewest steps",
+        "blocks": [
+          {
+            "text": "To know how many moves have been made, process the queue one ring at a time (a ring is also called a **level**). At the top of the `while` loop the queue holds exactly one ring. Save `int size = q.Count`, dequeue exactly `size` cells, then add 1 to `steps`. Use the saved value: the queue grows while you work through the ring."
+          },
+          {
+            "figure": "steps 0   ring (0,0)\nsteps 1   ring (0,1)\nsteps 2   ring (0,2)\nsteps 3   ring (1,2) (0,3)\nsteps 4   ring (2,2) (1,3)\nsteps 5   ring (2,3) (2,1)\nsteps 6   ring (3,3) (2,0)   target"
+          },
+          {
+            "text": "The target (3,3) comes out of the queue while `steps` is 6, so the answer is 6. If the queue empties first, the target is walled off: return -1. The lesson's template is this loop.\n\nRead the question carefully: 6 is the number of **moves**. If it asks for the number of cells on the path, that is 7, and the counter starts at 1."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 2: counting regions (flood fill)",
+        "blocks": [
+          {
+            "text": "\"How many islands\" asks for the number of groups of connected land cells. Scan the grid row by row. Each time the scan meets a land cell that has not been handled, that is a new island: count it, then run a BFS from it that **sinks** the whole island, overwriting each land cell with water as it is enqueued. Sinking is the visited mark, so no `seen` grid is needed."
+          },
+          {
+            "figure": "1 1 0 0 1\n1 0 0 1 1       1 land, 0 water\n0 0 1 0 0\n1 0 0 0 0\n\nscan hits (0,0)  count 1  sinks 3\nscan hits (0,4)  count 2  sinks 3\nscan hits (2,2)  count 3  sinks 1\nscan hits (3,0)  count 4  sinks 1"
+          },
+          {
+            "text": "When the scan reaches (0,1) it is already water, so it cannot start a second count for the first island. Cell (2,2) is its own island: it touches (1,3) only at a corner, and with four directions a diagonal is not a connection.\n\nThe floods do not multiply the cost. Over the whole run each land cell is enqueued once, so scan plus floods is still one pass over the grid."
+          }
+        ]
+      },
+      {
+        "title": "Pattern 3: many starting cells at once",
+        "blocks": [
+          {
+            "text": "\"Fire spreads from every burning cell each minute\", \"how far is each cell from the nearest exit\", \"how long until all the fruit has rotted\": these have several starting cells. Running one BFS per start costs (number of starts) times (grid size).\n\nInstead put **every** start in the queue before the loop and mark them all. Then run the same loop. Ring 1 is every cell one move from **any** start, ring 2 is two moves from the nearest one, and so on. With starts at (0,0) and (2,4) on an open grid:"
+          },
+          {
+            "figure": " 0  1  2  3  2\n 1  2  3  2  1\n 2  3  2  1  0\n\nring sizes: 2, 4, 6, 3"
+          },
+          {
+            "text": "Each cell is claimed by whichever wave reaches it first, and that wave came from its nearest start. One way to see why this is legal: imagine one extra hidden cell connected to all the starts. An ordinary BFS from that cell has exactly the starts as its first ring.\n\nNothing else changes, and the cost is one pass over the grid no matter how many starts there are. When time matters (\"how many minutes\"), the ring counter is the clock."
+          }
+        ]
+      },
+      {
+        "title": "BFS, DFS or something else?",
+        "blocks": [
+          {
+            "bullets": [
+              "Fewest moves on a grid, every move costing the same: BFS with a ring counter.",
+              "Count, measure or recolour regions: flood fill. BFS and DFS both work here.",
+              "Spreading from several cells, or distance to the nearest of many: multi-source BFS, the loop of Pattern 3 with every start queued first.",
+              "Regions that touch the border are special: start the flood from the border cells.",
+              "Moves only go right and down: dynamic programming, taught in {{dp-grid-sequences}}, which fills a table cell by cell from the cells above and to the left. Nothing can loop back and every path has the same length.",
+              "Cells have different entry costs: {{bfs-graph|Dijkstra's algorithm}}, a shortest-path search in which the cell with the smallest total cost so far is always taken next. BFS counts moves, not cost.",
+              "Land is added over time and you report the count after each change: {{union-find|union find}}, a structure that merges groups as cells are joined."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Costs",
+        "blocks": [
+          {
+            "figure": "BFS from one start        O(rows * cols)\nflood fill, all regions   O(rows * cols)\nBFS from many starts      O(rows * cols)\nseen grid                 O(rows * cols)\nqueue, worst case         O(rows * cols)"
+          },
+          {
+            "text": "The reason is the same every time: marking at enqueue means each cell enters the queue at most once, and each cell taken out checks a fixed number of neighbours (4 or 8). In graph terms there are rows * cols nodes and at most four edges per node.\n\nMarking at dequeue breaks the bound badly. A cell waiting unmarked is added again by every neighbour handled meanwhile, and each copy adds its own unmarked neighbours again when its turn comes, so the copies multiply from ring to ring. On an open 10 by 10 grid that loop makes 184,755 enqueues for 100 cells: a cell goes in once for every shortest path that leads to it.\n\nIf you are allowed to modify the input, overwrite a visited cell (turn it into a wall, or into water) and drop `seen`. The queue is still needed: with many starts it can hold every cell."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Fewest moves, steps or minutes on a grid where every move costs the same",
+      "Count or measure connected regions (islands, rooms, enclosed areas)",
+      "Something spreads one cell per time unit from several starting cells (rot, fire, infection)",
+      "Distance from every cell to its nearest cell of some kind (nearest 0, nearest gate)",
+      "A piece with a fixed move set (a chess knight) needs the minimum number of moves",
+      "Regions that touch the border must be treated differently from enclosed ones"
+    ],
+    "notWhen": [
+      "If you only need to count or mark regions, a depth-first (DFS) flood fill works too ({{dfs-graph}}); but DFS does **not** give shortest distances, so never use it for fewest steps.",
+      "If moves are only right and down, use dynamic programming, taught in {{dp-grid-sequences}} (`dp[r][c]` is filled from the cell above and the cell to the left): there are no cycles, and every path has the same number of moves so BFS levels say nothing.",
+      "If cells or moves have different costs, use {{bfs-graph|Dijkstra's algorithm}}: the same loop, except that the cell taken out next is always the one with the smallest total cost so far. BFS levels count moves, not cost.",
+      "If land is added over time and you must report the island count after each addition, use union find ({{union-find}}): re-flooding the grid after every update is too slow."
+    ],
+    "template": "int ShortestPath(int[][] grid) {\n    int rows = grid.Length, cols = grid[0].Length;\n    int tr = rows - 1, tc = cols - 1;\n    if (grid[0][0] == 1) return -1;\n    int[] dr = { 1, -1, 0, 0 };\n    int[] dc = { 0, 0, 1, -1 };\n    var seen = new bool[rows, cols];\n    var q = new Queue<(int r, int c)>();\n    q.Enqueue((0, 0));\n    seen[0, 0] = true;\n    int steps = 0;\n    while (q.Count > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            var (r, c) = q.Dequeue();\n            if (r == tr && c == tc) return steps;\n            for (int d = 0; d < 4; d++) {\n                int nr = r + dr[d];\n                int nc = c + dc[d];\n                if (nr < 0 || nr >= rows ||\n                    nc < 0 || nc >= cols) {\n                    continue;\n                }\n                if (grid[nr][nc] == 1) continue;\n                if (seen[nr, nc]) continue;\n                seen[nr, nc] = true;\n                q.Enqueue((nr, nc));\n            }\n        }\n        steps++;\n    }\n    return -1;\n}",
+    "templateNotes": [
+      "`dr` and `dc` are parallel arrays: index `d` picks one direction. Swap in 8 entries for diagonals or knight moves and change the loop bound to match.",
+      "The bounds check comes **before** anything indexes `grid[nr][nc]` or `seen[nr, nc]`. Reordering those lines throws on the first edge cell.",
+      "Mark `seen` when you enqueue, not when you dequeue, so a cell can never sit in the queue twice.",
+      "`int size = q.Count` freezes the current level; `steps++` runs once per level. The target is tested on dequeue, so the start cell itself returns 0.",
+      "For multi-source BFS, enqueue and mark every source before the `while` loop. Nothing else changes.",
+      "If you may modify the input, overwrite visited cells (for example set them to 1) instead of allocating `seen`."
+    ],
+    "walkthrough": "Grid rows `0 0 0`, `1 1 0`, `0 0 0` (1 is a wall), from (0,0) to (2,2).\n\nLevel 0: the queue holds (0,0). It is not the target. Down is (1,0), a wall; right is (0,1), open and unseen, so mark and enqueue it. `steps` becomes 1.\n\nLevel 1: dequeue (0,1). Down is a wall, left is already seen, right is (0,2): enqueue. `steps` becomes 2.\n\nLevel 2: dequeue (0,2). Down is (1,2): enqueue. Right is out of bounds. `steps` becomes 3.\n\nLevel 3: dequeue (1,2). Down is (2,2): enqueue. Up is seen, left is a wall. `steps` becomes 4.\n\nLevel 4: dequeue (2,2). It is the target, so return `steps` = 4.",
+    "time": "O(rows * cols)",
+    "space": "O(rows * cols)",
+    "complexityWhy": "Each cell is enqueued at most once because it is marked when enqueued, and each dequeue does a constant amount of work (4 or 8 neighbour checks), so the time is O(rows * cols). The `seen` matrix is rows * cols. The queue holds at most two adjacent levels: often only O(rows + cols) cells for a single source in an open grid, but up to rows * cols for multi-source BFS. In-place marking removes the `seen` matrix but not the queue.",
+    "pitfalls": [
+      "Indexing `grid[nr][nc]` before the bounds check: an `IndexOutOfRangeException` on the first edge cell.",
+      "Marking visited on dequeue instead of enqueue: a waiting cell is enqueued again by every neighbour handled meanwhile, and each copy is expanded again. In an open grid a cell goes in once per shortest path to it.",
+      "Using `i < q.Count` as the level loop bound: the queue grows while you iterate, so levels blur and the step count is wrong.",
+      "Rotting Oranges (worked problem 3: rot spreads from every rotten orange each minute, and `fresh` counts the oranges not yet rotten): looping while the queue is non-empty without also checking `fresh > 0` counts an extra minute for the final level that rots nothing.",
+      "Forgetting the start cell: not marking it seen, or not checking that it is open before starting. The loop only tests cells it is about to enqueue, and the start is enqueued without a test.",
+      "Writing `nr > rows` instead of `nr >= rows`, or mixing up `rows` and `cols` on a non-square grid."
+    ],
+    "csharpTips": [
+      "`var q = new Queue<(int r, int c)>();` then `q.Enqueue((r, c));` (note the double parentheses) and `var (r, c) = q.Dequeue();` to deconstruct.",
+      "`new bool[rows, cols]` is a rectangular array indexed `seen[r, c]`; `int[][]` is jagged and indexed `grid[r][c]`. Do not mix the two syntaxes.",
+      "`int[] dr = { 1, -1, 0, 0 };` is the short array initializer. A tuple table also works: `(int, int)[] dirs = { (1, 0), (-1, 0), (0, 1), (0, -1) };`.",
+      "On an unbounded board use `HashSet<(int, int)>` as the visited set: value tuples compare by value, and `Add` returns false when the cell was already present."
+    ]
+  },
+  "problems": [
+    {
+      "id": "bfs-matrix-p1",
+      "title": "Number of islands",
+      "difficulty": "Easy",
+      "prompt": "Given a grid of `'1'` (land) and `'0'` (water), count the islands. An island is a group of land cells connected up, down, left or right (not diagonally). Example: rows `1101`, `0100`, `0011` contain 3 islands.",
+      "insight": "**Key insight:** Every unsunk `'1'` the scan meets must belong to an island nobody has counted yet, so count it and immediately flood the whole island, overwriting each cell with `'0'` as it is enqueued. The grid itself is the visited set, and once an island is sunk none of its cells can trigger a second count.\n\nScan every cell. Each time you hit land that has not been sunk you have found a new island, so count it and flood the whole island with BFS so none of its cells can start another count. Overwriting land with `'0'` as it is enqueued doubles as the visited mark.",
+      "code": "int NumIslands(char[][] grid) {\n    int count = 0;\n    for (int r = 0; r < grid.Length; r++) {\n        for (int c = 0; c < grid[0].Length; c++) {\n            if (grid[r][c] != '1') continue;\n            count++;\n            Sink(grid, r, c);\n        }\n    }\n    return count;\n}\n\nvoid Sink(char[][] grid, int sr, int sc) {\n    int rows = grid.Length, cols = grid[0].Length;\n    int[] dr = { 1, -1, 0, 0 };\n    int[] dc = { 0, 0, 1, -1 };\n    var q = new Queue<(int r, int c)>();\n    grid[sr][sc] = '0';\n    q.Enqueue((sr, sc));\n    while (q.Count > 0) {\n        var (r, c) = q.Dequeue();\n        for (int d = 0; d < 4; d++) {\n            int nr = r + dr[d], nc = c + dc[d];\n            if (nr < 0 || nr >= rows) continue;\n            if (nc < 0 || nc >= cols) continue;\n            if (grid[nr][nc] != '1') continue;\n            grid[nr][nc] = '0';\n            q.Enqueue((nr, nc));\n        }\n    }\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "The outer scan touches each cell once. Across **all** calls to `Sink`, a land cell is enqueued once, because it is turned into `'0'` when enqueued, so the floods add up to O(rows * cols) rather than multiplying. There is no visited matrix; the extra space is the queue, which is bounded by the number of cells in the worst case and is usually far smaller."
+    },
+    {
+      "id": "bfs-matrix-p2",
+      "title": "Shortest path in a binary matrix",
+      "difficulty": "Medium",
+      "prompt": "Given an `n x n` grid of 0 (open) and 1 (blocked), return the number of cells on the shortest path from the top-left to the bottom-right, moving in any of the 8 directions through open cells, or -1 if there is no path. Example: `[[0,0,0],[1,1,0],[1,1,0]]` returns 4.",
+      "insight": "**Key insight:** Every move costs exactly 1, so BFS reaches the target for the first time at the smallest possible level, and the level number `len` **is** the path length. Counting cells rather than moves just means `len` starts at 1. Writing 1 into `grid[nr][nc]` as it is enqueued marks it visited and blocked at once.\n\nEvery move costs 1, so the BFS level number is the path length. The answer counts cells rather than moves, so the level counter starts at 1. Use an 8-entry direction table, and mark a cell by overwriting it with 1 when it is enqueued. Both corners must be open before you start: the loop never tests the start cell, and a blocked target can be rejected at once.\n\nOverwriting destroys the caller's grid. Say so in the interview, and switch to a `seen` array if the input must survive.",
+      "code": "int ShortestPathBinaryMatrix(int[][] grid) {\n    int n = grid.Length;\n    if (grid[0][0] != 0) return -1;\n    if (grid[n - 1][n - 1] != 0) return -1;\n    int[] dr = { -1, -1, -1, 0, 0, 1, 1, 1 };\n    int[] dc = { -1, 0, 1, -1, 1, -1, 0, 1 };\n    var q = new Queue<(int r, int c)>();\n    q.Enqueue((0, 0));\n    grid[0][0] = 1;\n    int len = 1;\n    while (q.Count > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            var (r, c) = q.Dequeue();\n            if (r == n - 1 && c == n - 1) {\n                return len;\n            }\n            for (int d = 0; d < 8; d++) {\n                int nr = r + dr[d];\n                int nc = c + dc[d];\n                if (nr < 0 || nr >= n ||\n                    nc < 0 || nc >= n ||\n                    grid[nr][nc] != 0) {\n                    continue;\n                }\n                grid[nr][nc] = 1;\n                q.Enqueue((nr, nc));\n            }\n        }\n        len++;\n    }\n    return -1;\n}",
+      "time": "O(n^2)",
+      "space": "O(n^2)",
+      "complexityWhy": "There are n^2 cells; each is enqueued at most once and each dequeue checks 8 neighbours, a constant. Marking in place avoids a visited matrix, but the queue can still hold O(n^2) cells in the worst case (in an open grid it peaks at O(n), one ring around the start)."
+    },
+    {
+      "id": "bfs-matrix-p3",
+      "title": "Rotting oranges",
+      "difficulty": "Medium",
+      "prompt": "Each cell is 0 (empty), 1 (fresh orange) or 2 (rotten orange). Every minute, each fresh orange next to a rotten one (4 directions) becomes rotten. Return the minutes until no fresh orange is left, or -1 if that never happens. Example: `[[2,1,0],[0,1,1],[0,0,1]]` returns 4.",
+      "insight": "**Key insight:** Rot spreads from all rotten oranges at the same time, so seed the queue with **every** 2 before the loop and one BFS level is one minute. Counting `fresh` up front lets the loop stop the moment nothing is left, so the final empty level is not counted, and any `fresh` remaining at the end means some orange was unreachable.\n\nAll rotten oranges spread at the same time, so they all go into the queue before the loop: multi-source BFS. One BFS level is one minute, and setting a fresh orange to 2 as it is enqueued is the visited mark.\n\nCounting the fresh oranges up front does three jobs. The loop stops as soon as none are left, so the last level (which rots nothing) is not counted as an extra minute. A grid with no fresh orange returns 0 without entering the loop. And any fresh orange still left when the queue empties was unreachable, so the answer is -1.",
+      "code": "int OrangesRotting(int[][] grid) {\n    int rows = grid.Length, cols = grid[0].Length;\n    int[] dr = { 1, -1, 0, 0 };\n    int[] dc = { 0, 0, 1, -1 };\n    var q = new Queue<(int r, int c)>();\n    int fresh = 0;\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            int v = grid[r][c];\n            if (v == 2) q.Enqueue((r, c));\n            else if (v == 1) fresh++;\n        }\n    }\n    int minutes = 0;\n    while (q.Count > 0 && fresh > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            var (r, c) = q.Dequeue();\n            for (int d = 0; d < 4; d++) {\n                int nr = r + dr[d];\n                int nc = c + dc[d];\n                if (nr < 0 || nr >= rows ||\n                    nc < 0 || nc >= cols ||\n                    grid[nr][nc] != 1) {\n                    continue;\n                }\n                grid[nr][nc] = 2;\n                fresh--;\n                q.Enqueue((nr, nc));\n            }\n        }\n        minutes++;\n    }\n    return fresh == 0 ? minutes : -1;\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "The seeding scan is rows * cols. Each orange is enqueued at most once (a fresh one is set to 2 when enqueued), and each dequeue checks 4 neighbours. The queue is the only extra space, and it really can reach rows * cols: if every cell starts rotten, they are all enqueued before the loop begins."
+    },
+    {
+      "id": "bfs-matrix-p4",
+      "title": "Surrounded regions",
+      "difficulty": "Medium",
+      "prompt": "Given a board of `'X'` and `'O'`, flip every `'O'` region that is completely enclosed by `'X'` into `'X'`. A region that touches the border is not enclosed and must be left alone. Example: in rows `XXXX`, `XOXX`, `XXOO`, `XXXX` the lone `O` in row 1 flips; the two in row 2 touch the right edge and stay.",
+      "insight": "**Key insight:** Testing whether a region is enclosed is hard from the inside; testing whether it **escapes** is easy from the border. Any `O` reachable from a border `O` can never be captured, so flood from every border `O` at once, mark what you reach with `'S'`, then flip every unmarked `O` to `X` and restore the `'S'` cells.\n\nDeciding from the inside whether a region is enclosed is awkward; the opposite question is easy. Any `O` that can reach the border is safe, so flood from every border `O` (a multi-source BFS), mark what you reach with a temporary letter, then one final pass flips the unmarked `O` cells to `X` and restores the marked ones.",
+      "code": "void Solve(char[][] board) {\n    int rows = board.Length;\n    int cols = board[0].Length;\n    int[] dr = { 1, -1, 0, 0 };\n    int[] dc = { 0, 0, 1, -1 };\n    var q = new Queue<(int r, int c)>();\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            bool edge = r == 0 || r == rows - 1\n                || c == 0 || c == cols - 1;\n            if (edge && board[r][c] == 'O') {\n                board[r][c] = 'S';\n                q.Enqueue((r, c));\n            }\n        }\n    }\n    while (q.Count > 0) {\n        var (r, c) = q.Dequeue();\n        for (int d = 0; d < 4; d++) {\n            int nr = r + dr[d], nc = c + dc[d];\n            if (nr < 0 || nr >= rows) continue;\n            if (nc < 0 || nc >= cols) continue;\n            if (board[nr][nc] != 'O') continue;\n            board[nr][nc] = 'S';\n            q.Enqueue((nr, nc));\n        }\n    }\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            board[r][c] =\n                board[r][c] == 'S' ? 'O' : 'X';\n        }\n    }\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "Two full scans of the board plus one BFS in which each `O` cell is enqueued at most once (it becomes `S` when enqueued). The marking is done in place, so the only extra space is the queue, which is bounded by the number of `O` cells: O(rows * cols) in the worst case."
+    }
+  ],
+  "questions": [
+    {
+      "id": "bfs-matrix-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A robot stands at `S` in a grid of open cells and walls. Each move goes one cell up, down, left or right and costs 1. You need the fewest moves to reach `E`, or -1 if it cannot. Which approach fits?",
+      "options": [
+        "DFS with a visited matrix, returning the depth at which E is first reached",
+        "BFS from S, counting levels until E is dequeued",
+        "DP filling `dp[r][c]` row by row from the top-left corner",
+        "Sort the open cells by straight-line distance to E and walk greedily"
+      ],
+      "answer": 1,
+      "explanation": "Every move costs the same, so BFS reaches cells in rings of increasing distance and the first arrival at E is a shortest path. {{dfs-graph|DFS}} with a visited matrix finds **a** path, and the depth at which it stumbles on E can be far longer than the shortest. Row-by-row dynamic programming ({{dp-grid-sequences}}) assumes a cell depends only on cells above and to the left, which is false when you can also move up and left around walls.",
+      "after": 8
+    },
+    {
+      "id": "bfs-matrix-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A grid holds non-negative costs. You start at the top-left, end at the bottom-right, and may only move **right or down**. Minimise the sum of the costs on the path. Which approach fits?",
+      "options": [
+        "BFS from the top-left, returning the level of the last cell",
+        "Multi-source BFS started from both corners at once",
+        "DP: `dp[r][c] = cost + min(dp[r-1][c], dp[r][c-1])`",
+        "DFS flood fill with in-place marking of visited cells"
+      ],
+      "answer": 2,
+      "explanation": "With only right and down moves a cell can be reached only from above or from the left, so there are no cycles and a single pass of dynamic programming, row by row and left to right, is exact (the grid tables of {{dp-grid-sequences}}). BFS is the look-alike trap: its levels count moves, and every right/down path uses exactly the same number of moves (rows + cols - 2), so the level says nothing about cost. A flood fill that marks cells visited would lock in the first path to reach a cell, not the cheapest.",
+      "after": 8,
+      "uses": "dp-grid-sequences"
+    },
+    {
+      "id": "bfs-matrix-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Each cell holds a terrain cost from 1 to 9 that is paid on entering it. Moves go in four directions. Find the cheapest total cost from the top-left to the bottom-right. Which approach fits?",
+      "options": [
+        "Dijkstra: a `PriorityQueue` of cells keyed by cost so far",
+        "BFS with a plain `Queue`, using the level number as the cost",
+        "DP row by row from the cell above and the cell to the left",
+        "Multi-source BFS seeded with every cell whose cost is 1"
+      ],
+      "answer": 0,
+      "explanation": "Moves have different costs, so the cheapest route may take more steps than the shortest one; you need {{bfs-graph|Dijkstra's algorithm}}, a shortest-path search that always expands the cell with the smallest total cost so far. Plain BFS finalises cells in order of **number of moves**, which is only correct when every move costs the same. Row-by-row {{dp-grid-sequences|dynamic programming}} fails because the best path may go up or left around an expensive patch.",
+      "after": 8,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "bfs-matrix-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A grid has walls, gates and empty rooms. Fill every empty room with the number of steps to its **nearest** gate, in O(rows * cols) total time. Which approach fits?",
+      "options": [
+        "BFS from each empty room, stopping at the first gate it reaches",
+        "DFS from each gate, writing the depth into a room on first visit",
+        "DP in one pass from the top-left to the bottom-right",
+        "One BFS with every gate enqueued at distance 0 before the loop"
+      ],
+      "answer": 3,
+      "explanation": "Seeding the queue with all gates makes the search expand from every gate simultaneously, so the first time a room is reached it is from its nearest gate, and each cell is enqueued once: O(rows * cols). A BFS per room gives correct numbers but costs O((rows * cols)^2) in the worst case. DFS depth is the length of whatever path the recursion took, not the shortest, and a single {{dp-grid-sequences|dynamic programming}} pass over the grid cannot see gates below or to the right (or route around walls).",
+      "after": 8
+    },
+    {
+      "id": "bfs-matrix-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A grid starts as all water. Cells are turned into land one at a time (up to 10^5 operations) and after **each** operation you must report the current number of islands. Which approach scales?",
+      "options": [
+        "Re-run a BFS flood fill over the whole grid after every operation",
+        "Union find: the new cell is its own set, then union with land neighbours",
+        "Multi-source BFS seeded with every land cell added so far",
+        "BFS from the new cell only, adding 1 if it has no land neighbour"
+      ],
+      "answer": 1,
+      "explanation": "This is the dynamic version of Number of Islands, and it belongs to union find ({{union-find}}), a structure that merges groups and can tell whether two cells are already in the same one: add 1 for the new cell, then subtract 1 for each successful union with a neighbouring island, in near-constant amortised time per operation (near-constant on average over all the operations). Re-flooding the grid after each operation costs O(rows * cols) every time. Looking only at whether the new cell has a land neighbour is wrong because one new cell can join two, three or four separate islands at once, and you cannot tell whether two neighbours already belong to the same island without a component structure.",
+      "after": 10,
+      "uses": "union-find"
+    },
+    {
+      "id": "bfs-matrix-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A binary grid contains exactly two islands. Find the minimum number of water cells that must be flipped to land so the two become one island. Which plan is correct?",
+      "options": [
+        "Flood fill one island, then multi-source BFS outward from all of its cells",
+        "BFS from any one land cell, counting levels until the other island is hit",
+        "Union find over the land cells, then return the component count minus one",
+        "DP over rows computing each cell's distance to land above or to the left"
+      ],
+      "answer": 0,
+      "explanation": "The answer is the shortest water distance between **any** cell of one island and any cell of the other. First flood one island to collect all its cells (BFS or DFS, since this step only marks a region), then start a multi-source BFS from all of them; the level at which the other island is first touched is the answer. A BFS from a single land cell counts steps spent walking across its own island and may start from the far side. {{union-find|Union find}} tells you there are two components (separate groups) but nothing about the distance between them.",
+      "after": 10
+    },
+    {
+      "id": "bfs-matrix-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The shortest-path template runs on a grid of `rows * cols` cells and marks a cell as seen when it is enqueued. What is the worst-case time?",
+      "options": [
+        "O(rows + cols)",
+        "O(rows * cols * log(rows * cols))",
+        "O((rows * cols)^2)",
+        "O(rows * cols)"
+      ],
+      "answer": 3,
+      "explanation": "Marking on enqueue means each cell enters the queue at most once, and each dequeue does constant work (four neighbour checks), so the total is O(rows * cols). O(rows + cols) is only the length of the shortest possible path, not the number of cells the search may have to explore. There is no log factor because a plain queue has O(1) operations; a log appears only when a priority queue replaces it, as in {{bfs-graph|Dijkstra's algorithm}} for moves that cost different amounts.",
+      "after": 9
+    },
+    {
+      "id": "bfs-matrix-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Number of Islands: a double loop scans every cell and starts a BFS flood at each land cell it finds, turning land into water as it is enqueued. What is the total time?",
+      "options": [
+        "O((rows * cols)^2)",
+        "O(rows * cols)",
+        "O(rows * cols * islands)",
+        "O(rows * cols * log(rows * cols))"
+      ],
+      "answer": 1,
+      "explanation": "The floods do not multiply with the scan. A land cell is sunk the moment it is enqueued, so across **all** floods each cell is enqueued at most once, and the scan itself touches each cell once: O(rows * cols) in total. The quadratic answer assumes every flood can re-explore the whole grid, which the in-place marking prevents. The number of islands does not appear because each flood only pays for the cells of its own island.",
+      "after": 9
+    },
+    {
+      "id": "bfs-matrix-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Shortest path in a maze: a single-source BFS (4 directions, mark on enqueue) starts in the corner of an `n x n` grid that happens to have **no walls**. How large does the queue get at its peak?",
+      "options": [
+        "Θ(n^2)",
+        "Θ(log n)",
+        "Θ(n)",
+        "Θ(1)"
+      ],
+      "answer": 2,
+      "explanation": "The queue only ever holds cells from two consecutive distance rings. From a corner, the ring at distance d is an anti-diagonal with at most n cells, so the queue never exceeds about 2n cells and does reach n: Θ(n), where the theta symbol is big-Theta, the tight version of big-O ({{big-o}}): the size grows in proportion to n, neither faster nor slower. Θ(n^2) is the total number of cells processed and the size of the visited matrix, not the queue. The queue itself reaches Θ(n^2) only in other situations, such as a multi-source BFS that seeds most of the grid.",
+      "after": 12
+    },
+    {
+      "id": "bfs-matrix-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Rotting Oranges on a `rows x cols` grid: which starting grid makes the BFS queue largest, and how big does it get?",
+      "options": [
+        "One rotten orange in a corner, the rest fresh: about rows * cols entries",
+        "Every cell rotten: rows * cols entries before the loop even starts",
+        "Every cell fresh: rows * cols entries before the loop even starts",
+        "Rotten and empty cells in a checkerboard: at most rows + cols entries"
+      ],
+      "answer": 1,
+      "explanation": "Multi-source BFS enqueues every source up front, so a grid that is entirely rotten puts all rows * cols cells in the queue at once; that is why the space bound is O(rows * cols) and not O(rows + cols). A single rotten corner spreads as a diagonal front of at most about rows + cols cells. An all-fresh grid enqueues nothing (only rotten cells are seeds), and the checkerboard enqueues half the grid, not rows + cols.",
+      "after": 15
+    },
+    {
+      "id": "bfs-matrix-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "01 Matrix (distance from each `1` to the nearest `0`): a candidate runs a **separate** BFS from every `1` cell, stopping when it dequeues a `0`. On an `n x n` grid whose only `0` is in one corner, what is the total time?",
+      "options": [
+        "Θ(n^2)",
+        "Θ(n^2 log n)",
+        "Θ(n^3)",
+        "Θ(n^4)"
+      ],
+      "answer": 3,
+      "explanation": "There are about n^2 searches. A typical start cell is Θ(n) steps from the corner (the theta symbol is big-Theta, the tight version of big-O explained in {{big-o}}: in proportion to n, neither faster nor slower), and a BFS does not walk a line to it: it floods every cell closer than the target, an area of Θ(n^2) cells. That gives Θ(n^4). Θ(n^3) is the trap of charging each search only its distance. The fix is one multi-source BFS seeded with all zeros, which is Θ(n^2) in total.",
+      "after": 12
+    },
+    {
+      "id": "bfs-matrix-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "This flood marks a cell as seen when it is **dequeued**, not when it is enqueued, and starts with only (0,0) in the queue. On an open `n x n` grid, how does the number of `Enqueue` calls grow?",
+      "code": "while (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    seen[r, c] = true;\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (!InGrid(nr, nc)) continue;\n        if (seen[nr, nc]) continue;\n        q.Enqueue((nr, nc));\n    }\n}",
+      "options": [
+        "n^2: each cell is still enqueued exactly once",
+        "At most 4 * n^2: once per neighbour of each cell",
+        "Exponentially in n: once per shortest path to each cell",
+        "About n^3: once per cell for every BFS level"
+      ],
+      "answer": 2,
+      "explanation": "A cell at distance k + 1 is not marked until it is dequeued, which happens only after **every** queued copy of the distance-k cells has been expanded. So each copy of each predecessor enqueues it again, and the number of copies of a cell equals the number of shortest paths to it, a binomial coefficient that grows exponentially. The 4 * n^2 bound would hold only if the code also skipped a cell that is already seen right after dequeuing it. Marking on enqueue avoids the problem entirely.",
+      "after": 9
+    },
+    {
+      "id": "bfs-matrix-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the loop so it calls `Visit` on each in-bounds neighbour of `(r, c)`: one row down, one row up, one column right and one column left.",
+      "code": "int[] dr = { 1, -1, 0, 0 };\nint[] dc = [[1]];\nfor (int d = 0; d < 4; d++) {\n    int nr = r + dr[d], nc = c + dc[d];\n    if ([[2]]) continue;\n    if (nc < 0 || nc >= cols) continue;\n    Visit(nr, nc);\n}",
+      "blanks": [
+        {
+          "options": [
+            "{ 0, 0, 1, -1 }",
+            "{ 1, -1, 0, 0 }",
+            "{ 0, 1, 0, -1 }"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "nr <= 0 || nr >= rows",
+            "nr < 0 || nr >= rows",
+            "nr < 0 || nr > rows"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The two arrays are read in pairs, so wherever `dr` is non-zero `dc` must be 0 and the other way round: `{ 0, 0, 1, -1 }` gives (1,0), (-1,0), (0,1), (0,-1). Repeating `{ 1, -1, 0, 0 }` produces two diagonals and the cell itself twice. Valid rows are `0` to `rows - 1`, so the skip condition is `nr < 0 || nr >= rows`; `nr <= 0` throws away row 0 and `nr > rows` lets `nr == rows` through to crash on the next index.",
+      "after": 2
+    },
+    {
+      "id": "bfs-matrix-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Rotting Oranges (0 empty, 1 fresh, 2 rotten). `Near(r, c)` yields the in-bounds 4-neighbours. Complete the code so it returns the minutes until nothing is fresh, or -1.",
+      "code": "for (int r = 0; r < rows; r++) {\n    for (int c = 0; c < cols; c++) {\n        if ([[1]]) q.Enqueue((r, c));\n        else if (grid[r][c] == 1) fresh++;\n    }\n}\nint minutes = 0;\nwhile (q.Count > 0 && fresh > 0) {\n    for (int i = q.Count; i > 0; i--) {\n        var (r, c) = q.Dequeue();\n        foreach (var (nr, nc) in Near(r, c)) {\n            if ([[2]]) continue;\n            grid[nr][nc] = 2;\n            [[3]];\n            q.Enqueue((nr, nc));\n        }\n    }\n    minutes++;\n}\nreturn fresh == 0 ? minutes : -1;",
+      "blanks": [
+        {
+          "options": [
+            "grid[r][c] == 2",
+            "grid[r][c] == 1",
+            "grid[r][c] != 0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "grid[nr][nc] == 0",
+            "grid[nr][nc] != 1",
+            "grid[nr][nc] == 2"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "minutes++",
+            "fresh++",
+            "fresh--"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The sources are the rotten cells, so the seed test is `grid[r][c] == 2`; `!= 0` would also enqueue fresh oranges and never count them. Only a **fresh** neighbour may be rotted, so everything else is skipped with `!= 1`. Skipping only `== 0` is the subtle trap: already-rotten neighbours would be rotted again, decrementing `fresh` for oranges that were never fresh. Skipping only `== 2` would turn empty cells into oranges. Each newly rotted orange reduces the count, so the update is `fresh--`.",
+      "after": 15
+    },
+    {
+      "id": "bfs-matrix-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "01 Matrix: `mat` holds 0s and 1s. Fill `dist` so every cell holds the number of steps to its nearest 0. `Near(r, c)` yields the in-bounds 4-neighbours.",
+      "code": "var dist = new int[rows][];\nvar q = new Queue<(int r, int c)>();\nfor (int r = 0; r < rows; r++) {\n    dist[r] = new int[cols];\n    for (int c = 0; c < cols; c++) {\n        if ([[1]]) q.Enqueue((r, c));\n        else dist[r][c] = -1;\n    }\n}\nwhile (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    foreach (var (nr, nc) in Near(r, c)) {\n        if ([[2]]) continue;\n        dist[nr][nc] = [[3]];\n        q.Enqueue((nr, nc));\n    }\n}\nreturn dist;",
+      "blanks": [
+        {
+          "options": [
+            "mat[r][c] == 1",
+            "mat[r][c] == 0",
+            "r == 0 || c == 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dist[nr][nc] != -1",
+            "dist[nr][nc] == -1",
+            "mat[nr][nc] == 0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "dist[nr][nc] + 1",
+            "dist[r][c]",
+            "dist[r][c] + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Search outward from the answers: every 0 is a source at distance 0 (the array default), and every other cell starts at -1 meaning not reached. A neighbour is skipped when it already has a distance (`!= -1`); using `mat[nr][nc] == 0` as the skip test leaves no visited check for the 1 cells, so they overwrite each other forever. A newly reached cell is one step further than the cell that reached it, `dist[r][c] + 1`; `dist[nr][nc] + 1` reads the -1 placeholder and writes 0.",
+      "after": 7
+    },
+    {
+      "id": "bfs-matrix-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Knight minimum moves: complete the expansion of one dequeued square so that all legal knight moves are tried. `OnBoard` checks bounds.",
+      "code": "int[] dr = {2,2,-2,-2,1,1,-1,-1};\nint[] dc = [[1]];\nvar (r, c) = q.Dequeue();\nif (r == tr && c == tc) return moves;\nfor (int d = 0; d < [[2]]; d++) {\n    int nr = r + dr[d], nc = c + dc[d];\n    if (!OnBoard(nr, nc)) continue;\n    if (seen[nr, nc]) continue;\n    seen[nr, nc] = true;\n    q.Enqueue((nr, nc));\n}",
+      "blanks": [
+        {
+          "options": [
+            "{2,-2,2,-2,1,-1,1,-1}",
+            "{1,1,-1,-1,2,2,-2,-2}",
+            "{1,-1,1,-1,2,-2,2,-2}"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "4",
+            "8",
+            "dr.Length - 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "A knight move changes one coordinate by 2 and the other by 1, in every sign combination: eight moves. Pairing `dr` with `{1,-1,1,-1,2,-2,2,-2}` gives (2,1), (2,-1), (-2,1), (-2,-1), (1,2), (1,-2), (-1,2), (-1,-2). The array with 2s lined up under 2s produces diagonal jumps such as (2,2), and `{1,1,-1,-1,2,2,-2,-2}` repeats each move twice so only four distinct moves are tried. The loop must cover all 8 entries; `dr.Length - 1` silently drops the last one.",
+      "after": 5
+    },
+    {
+      "id": "bfs-matrix-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Surrounded Regions on board `b` ('X' and 'O'): flip every enclosed 'O' region to 'X'. `OnEdge` is true for border cells and `Near(r, c)` yields the in-bounds 4-neighbours. Complete the code.",
+      "code": "for (int r = 0; r < rows; r++) {\n    for (int c = 0; c < cols; c++) {\n        if (OnEdge(r, c) && [[1]]) {\n            b[r][c] = 'S';\n            q.Enqueue((r, c));\n        }\n    }\n}\nwhile (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    foreach (var (nr, nc) in Near(r, c)) {\n        if ([[2]]) continue;\n        b[nr][nc] = 'S';\n        q.Enqueue((nr, nc));\n    }\n}\nfor (int r = 0; r < rows; r++) {\n    for (int c = 0; c < cols; c++) {\n        b[r][c] = b[r][c] [[3]];\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "b[r][c] != 'S'",
+            "b[r][c] == 'X'",
+            "b[r][c] == 'O'"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "b[nr][nc] != 'O'",
+            "b[nr][nc] == 'X'",
+            "b[nr][nc] == 'S'"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "== 'S' ? 'X' : 'O'",
+            "== 'S' ? 'O' : 'X'",
+            "== 'O' ? 'O' : 'X'"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The search starts from border cells that are 'O' and marks everything connected to them as safe ('S'). Only an unmarked 'O' neighbour may be marked, so the skip test is `!= 'O'`: skipping only 'X' would re-enqueue cells already marked 'S' forever, and skipping only 'S' would mark 'X' cells as safe. After the flood, 'S' means reachable from the border and goes back to 'O'; everything else, including any 'O' the flood never reached, becomes 'X'. The other two endings do the exact opposite: they erase the safe cells and keep the enclosed ones.",
+      "after": 16
+    },
+    {
+      "id": "bfs-matrix-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "The grid uses 1 for walls and is marked in place (visited cells also become 1). `InGrid` checks bounds. Arrange the loop that enqueues every unvisited open neighbour of `(r, c)`.",
+      "lines": [
+        "for (int d = 0; d < 4; d++) {",
+        "    int nr = r + dr[d], nc = c + dc[d];",
+        "    if (!InGrid(nr, nc)) continue;",
+        "    if (grid[nr][nc] == 1) continue;",
+        "    grid[nr][nc] = 1; q.Enqueue((nr, nc));",
+        "}"
+      ],
+      "explanation": "Compute the neighbour, check bounds, and only then index the grid: reading `grid[nr][nc]` before `InGrid` throws for neighbours outside the grid. The mark must come after the wall/visited test, otherwise every neighbour would look visited and be skipped. Marking and enqueuing happen together so a cell can never be queued twice.",
+      "after": 6
+    },
+    {
+      "id": "bfs-matrix-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`steps` starts at 0 and the start cell is already in `q`. `Visit(r, c, q)` returns true if `(r, c)` is the target; otherwise it enqueues the unseen neighbours. Arrange the body of `while (q.Count > 0) { ... }` so it returns the fewest steps.",
+      "lines": [
+        "int size = q.Count;",
+        "for (int i = 0; i < size; i++) {",
+        "    var (r, c) = q.Dequeue();",
+        "    if (Visit(r, c, q)) return steps;",
+        "}",
+        "steps++;"
+      ],
+      "explanation": "Snapshot the queue length first: those `size` cells are exactly the current level, and cells enqueued while processing them belong to the next one. `steps++` goes after the inner loop, once the whole level is done. Incrementing before the level is processed would return 1 when the start cell is itself the target.",
+      "after": 5
+    },
+    {
+      "id": "bfs-matrix-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Surrounded Regions. `SeedBorder` marks every border 'O' as safe and enqueues it. `MarkSafeNeighbours` marks and enqueues the adjacent unmarked 'O' cells. `FlipRest` turns unmarked 'O' into 'X' and restores safe cells to 'O'. Arrange the method body.",
+      "lines": [
+        "SeedBorder(board, q);",
+        "while (q.Count > 0) {",
+        "    var (r, c) = q.Dequeue();",
+        "    MarkSafeNeighbours(board, r, c, q);",
+        "}",
+        "FlipRest(board);"
+      ],
+      "explanation": "The trick is to work from the outside in: seed the queue with the border 'O' cells, let the BFS spread the safe mark to everything connected to them, and flip only when the flood has finished. Seeding after the loop would leave the queue empty during the search, and flipping before the flood is complete would capture cells that are connected to the border.",
+      "after": 16
+    },
+    {
+      "id": "bfs-matrix-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`grid` uses 0 for open and 1 for wall; `dr`/`dc` are the four directions. `q` already holds the start cell, which has been set to 1. The code should return the number of open cells reachable from the start. Tap the buggy line.",
+      "code": "int count = 0;\nwhile (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    count++;\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (nr < 0 || nr >= rows) continue;\n        if (nc < 0 || nc > cols) continue;\n        if (grid[nr][nc] == 1) continue;\n        grid[nr][nc] = 1;\n        q.Enqueue((nr, nc));\n    }\n}\nreturn count;",
+      "bugLine": 8,
+      "fix": "        if (nc < 0 || nc >= cols) continue;",
+      "explanation": "Valid columns are `0` to `cols - 1`. With `nc > cols` the value `nc == cols` passes the check, and the next line indexes `grid[nr][cols]`, which throws `IndexOutOfRangeException` as soon as a cell in the last column is expanded. The row check on the line above uses the correct `>=`. Counting on dequeue and marking on enqueue are both right: each reachable cell is enqueued exactly once.",
+      "after": 6
+    },
+    {
+      "id": "bfs-matrix-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`Sink` should turn the whole island containing the land cell `(sr, sc)` into '0', so that a caller counting islands never counts it again. `Near(r, c)` yields the in-bounds 4-neighbours. Tap the buggy line.",
+      "code": "void Sink(char[][] grid, int sr, int sc) {\n    var q = new Queue<(int r, int c)>();\n    grid[sr][sc] = '0';\n    q.Enqueue((sr, sc));\n    while (q.Count > 0) {\n        var (r, c) = q.Dequeue();\n        foreach (var (nr, nc) in Near(r, c)) {\n            if (grid[nr][nc] != '1') continue;\n            grid[r][c] = '0';\n            q.Enqueue((nr, nc));\n        }\n    }\n}",
+      "bugLine": 9,
+      "fix": "            grid[nr][nc] = '0';",
+      "explanation": "The cell being enqueued is the neighbour, so the neighbour is the one that must be sunk. As written, the line re-sinks the current cell and leaves `(nr, nc)` as land: it can be enqueued again by another neighbour, and a cell with no further land neighbours is never sunk at all. On the two-cell island the second cell stays '1', so the caller counts it as another island.",
+      "after": 13
+    },
+    {
+      "id": "bfs-matrix-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`q` holds the start cell, already marked in `seen`. `Near(r, c)` yields the in-bounds, non-wall 4-neighbours. The code should return the fewest steps from the start to `(tr, tc)`, or -1. Tap the buggy line.",
+      "code": "int steps = 0;\nwhile (q.Count > 0) {\n    for (int i = 0; i < q.Count; i++) {\n        var (r, c) = q.Dequeue();\n        if (r == tr && c == tc) return steps;\n        foreach (var (nr, nc) in Near(r, c)) {\n            if (seen[nr, nc]) continue;\n            seen[nr, nc] = true;\n            q.Enqueue((nr, nc));\n        }\n    }\n    steps++;\n}\nreturn -1;",
+      "bugLine": 3,
+      "fix": "    for (int i = q.Count; i > 0; i--) {",
+      "explanation": "`q.Count` is re-read on every iteration while the loop body is adding the next level to the queue, so the inner loop runs past the end of the current level. Example: the start cell has two open neighbours and the first one enqueued is the target. After the start is expanded the queue holds 2 cells, `i` is 1, and `1 < 2` lets the loop dequeue the target with `steps` still 0 instead of 1. The level size has to be captured once, either in the loop initialiser as in the fix or in an `int size = q.Count` before the loop.",
+      "after": 5
+    },
+    {
+      "id": "bfs-matrix-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Inside the neighbour loop, which guard safely skips a neighbour `(nr, nc)` that is out of bounds, a wall (`1`) or already seen?",
+      "optionsAreCode": true,
+      "options": [
+        "if (grid[nr][nc] == 1) continue;\nif (seen[nr, nc]) continue;\nif (nr < 0 || nr >= rows) continue;\nif (nc < 0 || nc >= cols) continue;",
+        "if (nr < 0 && nr >= rows) continue;\nif (nc < 0 && nc >= cols) continue;\nif (grid[nr][nc] == 1) continue;\nif (seen[nr, nc]) continue;",
+        "if (nr < 0 || nr >= rows) continue;\nif (nc < 0 || nc >= cols) continue;\nif (grid[nr][nc] == 1) continue;\nif (seen[nr, nc]) continue;",
+        "if (nr <= 0 || nr >= rows) continue;\nif (nc <= 0 || nc >= cols) continue;\nif (grid[nr][nc] == 1) continue;\nif (seen[nr, nc]) continue;"
+      ],
+      "answer": 2,
+      "explanation": "Bounds must be tested first, with `||` and with `< 0` / `>= size`, and only then may the arrays be indexed. Indexing `grid[nr][nc]` first throws for a neighbour outside the grid before the bounds lines ever run. `nr < 0 && nr >= rows` can never be true, so it filters nothing and the next line crashes. `nr <= 0` and `nc <= 0` wrongly discard row 0 and column 0, so cells there are never visited.",
+      "after": 4
+    },
+    {
+      "id": "bfs-matrix-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Which snippet adds exactly the in-bounds cells among the **eight** neighbours of `(r, c)` to `res`? `In(nr, nc)` checks bounds.",
+      "optionsAreCode": true,
+      "options": [
+        "for (int dr = -1; dr <= 1; dr++) {\n    for (int dc = -1; dc <= 1; dc++) {\n        if (dr == 0 || dc == 0) continue;\n        int nr = r + dr, nc = c + dc;\n        if (In(nr, nc)) res.Add((nr, nc));\n    }\n}",
+        "for (int dr = -1; dr <= 1; dr++) {\n    for (int dc = -1; dc <= 1; dc++) {\n        if (dr == 0 && dc == 0) continue;\n        int nr = r + dr, nc = c + dc;\n        if (In(nr, nc)) res.Add((nr, nc));\n    }\n}",
+        "for (int dr = -1; dr <= 1; dr++) {\n    for (int dc = -1; dc <= 1; dc++) {\n        if (dr == dc) continue;\n        int nr = r + dr, nc = c + dc;\n        if (In(nr, nc)) res.Add((nr, nc));\n    }\n}",
+        "for (int dr = -1; dr <= 1; dr++) {\n    for (int dc = -1; dc <= 1; dc++) {\n        int nr = r + dr, nc = c + dc;\n        if (In(nr, nc)) res.Add((nr, nc));\n    }\n}"
+      ],
+      "answer": 1,
+      "explanation": "The double loop produces nine offsets and only (0,0), the cell itself, must be dropped: that is `dr == 0 && dc == 0`. With `||` every offset that has a zero in it is dropped, leaving just the four diagonals. `dr == dc` drops (0,0) but also the two diagonal offsets (-1,-1) and (1,1). With no skip at all the cell `(r, c)` itself is added, because it is always in bounds.",
+      "after": 4
+    },
+    {
+      "id": "bfs-matrix-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Rotting Oranges. `fresh` counts the fresh oranges and `q` holds every rotten one. `Spread()` processes exactly one BFS level: it dequeues the cells currently queued, rots their fresh neighbours, decrements `fresh` for each and enqueues them. Which code returns the minutes needed, or -1 if some orange never rots?",
+      "optionsAreCode": true,
+      "options": [
+        "int minutes = 0;\nwhile (q.Count > 0) {\n    Spread();\n    minutes++;\n}\nreturn fresh == 0 ? minutes : -1;",
+        "int minutes = 0;\nwhile (fresh > 0) {\n    Spread();\n    minutes++;\n}\nreturn minutes;",
+        "int minutes = 0;\nwhile (q.Count > 0 && fresh > 0) {\n    Spread();\n    minutes++;\n}\nreturn q.Count == 0 ? -1 : minutes;",
+        "int minutes = 0;\nwhile (q.Count > 0 && fresh > 0) {\n    Spread();\n    minutes++;\n}\nreturn fresh == 0 ? minutes : -1;"
+      ],
+      "answer": 3,
+      "explanation": "The loop needs both conditions: stop when nothing is fresh (so the final level, which rots nothing, is not counted) and stop when the queue is empty (so unreachable oranges do not loop forever). Then `fresh` decides the result. Looping on `q.Count > 0` alone counts one minute too many; a grid with a single rotten orange returns 1 instead of 0. Looping on `fresh > 0` alone never ends when an orange is unreachable. Deciding with `q.Count == 0` breaks on a grid with no oranges at all: the queue is empty and nothing is fresh, so the answer is 0, not -1.",
+      "after": 15
+    },
+    {
+      "id": "bfs-matrix-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Rotting Oranges (0 empty, 1 fresh, 2 rotten; rot spreads in 4 directions each minute). What does the standard multi-source BFS solution return for this grid?",
+      "code": "2 1 1\n0 0 1\n1 1 2",
+      "options": [
+        "-1",
+        "3",
+        "2",
+        "4"
+      ],
+      "answer": 2,
+      "explanation": "Both rotten corners spread at once. Minute 1: (0,0) rots (0,1); (2,2) rots (1,2) and (2,1). Minute 2: (0,2) rots from either side and (2,1) rots (2,0). All five fresh oranges are gone, so the answer is 2. Answering 3 counts the last level, which rots nothing. Answering 4 or more comes from spreading from one corner at a time instead of simultaneously, and -1 would require a fresh orange cut off by empty cells, which this grid does not have.",
+      "after": 15
+    },
+    {
+      "id": "bfs-matrix-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "The grid is 3 x 3 with no walls and `InGrid` checks bounds. Right after the **second** dequeued cell has been fully expanded, what does the queue hold, front to back?",
+      "code": "int[] dr = { 1, -1, 0, 0 };\nint[] dc = { 0, 0, 1, -1 };\nq.Enqueue((1, 1));\nseen[1, 1] = true;\nwhile (q.Count > 0) {\n    var (r, c) = q.Dequeue();\n    for (int d = 0; d < 4; d++) {\n        int nr = r + dr[d], nc = c + dc[d];\n        if (!InGrid(nr, nc)) continue;\n        if (seen[nr, nc]) continue;\n        seen[nr, nc] = true;\n        q.Enqueue((nr, nc));\n    }\n}",
+      "options": [
+        "(0,1) (1,2) (1,0) (2,2) (2,0)",
+        "(0,1) (1,2) (1,0) (2,0) (2,2)",
+        "(2,2) (2,0) (0,1) (1,2) (1,0)",
+        "(0,1) (1,2) (1,0)"
+      ],
+      "answer": 0,
+      "explanation": "The direction order is down, up, right, left. Expanding (1,1) enqueues (2,1), (0,1), (1,2), (1,0). The second dequeue is (2,1): down is out of bounds, up is (1,1) which is seen, right is (2,2) and left is (2,0), appended in that order. The queue is therefore (0,1) (1,2) (1,0) (2,2) (2,0). A queue appends at the back, so the new cells cannot be at the front, and right comes before left in the `dc` array.",
+      "after": 4
+    },
+    {
+      "id": "bfs-matrix-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about BFS on a grid where every move costs 1 are true? Select all that apply.",
+      "options": [
+        "The first time BFS reaches a cell, it has reached it by a shortest path",
+        "A cell must be marked visited only when dequeued, or distances come out wrong",
+        "DFS flood fill counts islands correctly but cannot be trusted for fewest steps",
+        "The queue must be a priority queue to keep cells in distance order",
+        "Multi-source BFS behaves like BFS from one virtual node joined to every source"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A FIFO (first in, first out) queue already releases cells in non-decreasing distance when every move costs 1, so the first arrival is the shortest and no priority queue is needed. DFS visits every cell of a region, which is all that counting needs, but the order in which it reaches cells has nothing to do with distance. Seeding several sources is the same as adding one imaginary start connected to all of them, which is why the first arrival comes from the nearest source. Marking on dequeue is not required and is harmful: it lets the same cell be queued many times.",
+      "after": 8
+    },
+    {
+      "id": "bfs-matrix-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Walls and Gates: a grid contains walls, gates and empty rooms, and every room must be filled with its distance to the nearest gate. In the multi-source BFS that starts from all gates at once, a room's distance is written the first time the search reaches it and is never updated. Why is that first value already the distance to the **nearest** gate?",
+      "options": [
+        "The queue releases cells in non-decreasing distance, so a later arrival is never shorter",
+        "Each room is reachable from only one gate, so no other gate competes for it",
+        "Gates are enqueued in row order, and the earliest enqueued gate is always the nearest",
+        "It is not safe: a correct solution keeps the minimum over all later arrivals"
+      ],
+      "answer": 0,
+      "explanation": "All gates start in the queue at distance 0, and a FIFO (first in, first out) queue then processes every distance-d cell before any distance-(d+1) cell, regardless of which gate it grew from. So when a room is first reached at distance d, no gate can offer anything smaller, and later arrivals can only tie or be longer. Rooms are usually reachable from several gates, and the order in which gates were enqueued only affects ties. Taking a minimum over later arrivals is what you would need with DFS, not with BFS.",
+      "after": 7
+    },
+    {
+      "id": "bfs-matrix-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A BFS must find the fewest moves for a chess knight between two squares of a board. In this search, what are the neighbours of a square?",
+      "options": [
+        "The four squares that share a side with it",
+        "The eight squares that touch it, corners included",
+        "The squares one knight move away, up to eight",
+        "Every square in the same row or the same column"
+      ],
+      "answer": 2,
+      "explanation": "On a grid the neighbours of a cell are whatever one **move** can reach, found by adding that move's row and column offsets. For a knight those are the eight L-shaped jumps, fewer near the edge of the board. Squares that touch the current one are the neighbours only when a move is a single step; the BFS itself is the same, only the list of offsets changes."
+    },
+    {
+      "id": "bfs-matrix-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "An `int[][] grid` has 3 rows and 5 columns. Which expression reads the cell in the bottom-right corner?",
+      "options": [
+        "`grid[3][5]`",
+        "`grid[4][2]`",
+        "`grid[2][4]`",
+        "`grid[5][3]`"
+      ],
+      "answer": 2,
+      "explanation": "A cell is addressed row first, then column, and both count from 0. The last row is `rows - 1` = 2 and the last column is `cols - 1` = 4, so the corner is `grid[2][4]`. `grid[4][2]` puts the column first and asks for a fifth row that does not exist; `grid[3][5]` forgets that counting starts at 0. Both throw `IndexOutOfRangeException`."
+    },
+    {
+      "id": "bfs-matrix-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A grid has 2 rows and 3 columns and no walls. With these arrays, the neighbour of `(r, c)` in direction `d` is `(r + dr[d], c + dc[d])`. For the cell (1, 2), which values of `d` give a neighbour that is inside the grid?",
+      "code": "int[] dr = { 1, -1, 0, 0 };\nint[] dc = { 0, 0, 1, -1 };",
+      "options": [
+        "1 and 3",
+        "0, 1 and 3",
+        "1 and 2",
+        "0 and 2"
+      ],
+      "answer": 0,
+      "explanation": "Cell (1, 2) is the bottom-right corner. `d = 0` gives (2, 2): row 2 does not exist, since the valid rows are 0 and 1. `d = 1` gives (0, 2), which is inside. `d = 2` gives (1, 3): column 3 does not exist. `d = 3` gives (1, 1), inside. Accepting `d = 0` is the `>` instead of `>=` mistake: a row index equal to `rows` is already outside."
+    },
+    {
+      "id": "bfs-matrix-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "In this grid 1 is a wall and 0 is open. Moves go up, down, left or right. BFS starts at the top-left cell (0,0). How many moves does it assign to the top-right cell (0,2)?",
+      "code": "0 1 0\n0 1 0\n0 0 0",
+      "options": [
+        "4",
+        "8",
+        "2",
+        "6"
+      ],
+      "answer": 3,
+      "explanation": "The wall in the middle column blocks the direct way, so the only route is down the left column, along the bottom row and up the right column: (1,0), (2,0), (2,1), (2,2), (1,2), (0,2), which is 6 moves. Answering 2 measures the distance as if the wall were not there. BFS needs no special logic for the detour: the rings simply spread around the wall."
+    },
+    {
+      "id": "bfs-matrix-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A grid of 3 rows and 4 columns has no walls. BFS starts in the top-left corner (0,0) and moves in four directions. How many cells are in the ring at distance exactly 2?",
+      "options": [
+        "3",
+        "4",
+        "8",
+        "2"
+      ],
+      "answer": 0,
+      "explanation": "A cell (r, c) is r + c moves from the corner when nothing is in the way, so the ring at distance 2 is (0,2), (1,1) and (2,0): 3 cells on a diagonal line. Cell (1,1) counts: with four directions a diagonal step is not one move but two. Answering 2 leaves it out, and 4 or 8 are the sizes of rings around a start in the middle of a grid, not in a corner."
+    },
+    {
+      "id": "bfs-matrix-c06",
+      "after": 10,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A floor plan is a grid of walls and open cells, and you must count its rooms: the separate regions of connected open cells. Which statement is right?",
+      "options": [
+        "Only BFS works, because DFS does not give shortest distances",
+        "Only DFS works, because BFS rings mix cells of several rooms",
+        "Neither works: counting regions needs dynamic programming",
+        "A BFS flood fill or a DFS flood fill both give the count"
+      ],
+      "answer": 3,
+      "explanation": "Counting regions only needs every cell of a region to be marked once, and both walks do that: each flood, started from an unmarked open cell, covers exactly one room. The order in which the cells are reached does not matter here. DFS is ruled out only when the question asks for the fewest steps, because the route it happens to take is not the shortest. A flood never crosses a wall, so one BFS cannot mix two rooms."
+    },
+    {
+      "id": "bfs-matrix-c07",
+      "after": 11,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "A level-by-level grid BFS starts at the top-left cell with `steps = 0`. It tests each cell against the target, the bottom-right cell, **when the cell is dequeued**, and adds 1 to `steps` after each finished level. What does it return for a grid that is a single open cell?",
+      "options": [
+        "It throws on the first neighbour",
+        "0",
+        "-1",
+        "1"
+      ],
+      "answer": 1,
+      "explanation": "The start cell is dequeued in the first level while `steps` is still 0, and it is also the target, so the method returns 0 before any neighbour is looked at. Testing on dequeue is what makes this case need no special code. Returning 1 would be right only if the question asked for the number of cells on the path, and nothing is thrown, because each neighbour is checked against the bounds before the grid is read."
+    },
+    {
+      "id": "bfs-matrix-c08",
+      "after": 11,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "In this grid 1 is a wall. A level-by-level BFS in four directions starts at the top-left cell (0,0) with `steps = 0`, adds 1 to `steps` after each level, and returns `steps` when it dequeues the bottom-right cell (1,2). What does it return?",
+      "code": "0 1 0\n0 0 0",
+      "options": [
+        "3",
+        "4",
+        "2",
+        "-1"
+      ],
+      "answer": 0,
+      "explanation": "The levels are (0,0), then (1,0), then (1,1), then (1,2): the target comes out of the queue in the fourth level, while `steps` is 3. That is the number of **moves**: down, right, right. 4 is the number of cells on that path, which would be the answer only if the counter started at 1. The wall at (0,1) does not cut the target off, so the result is not -1."
+    },
+    {
+      "id": "bfs-matrix-c09",
+      "after": 12,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "A knight moves on an unbounded board, so cells have no fixed range and there is no array to mark. Which visited set is correct for cells `(r, c)`?",
+      "options": [
+        "A `HashSet<int[]>` holding `new[] { r, c }`",
+        "A `bool[,]` created with `new bool[rows, cols]`",
+        "A `HashSet<(int, int)>` holding the tuple `(r, c)`",
+        "None is needed: a knight never returns to a cell"
+      ],
+      "answer": 2,
+      "explanation": "Value tuples compare by value, so `(2, 3)` added twice is the same entry and `Add` returns false the second time: test and mark in one call. Two `int[]` arrays with the same contents are different objects and a `HashSet` compares arrays by reference, so the same cell would be added again and again. A `bool[,]` needs a fixed size, which an unbounded board does not have, and a knight can certainly come back to a cell, so without marks the search never ends."
+    },
+    {
+      "id": "bfs-matrix-c10",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Shortest path in a binary matrix counts the **cells** on the path, and a move may go to any of the 8 neighbouring cells that is open (0). What is the answer for this grid, from the top-left cell to the bottom-right cell?",
+      "code": "0 1\n1 0",
+      "options": [
+        "-1",
+        "1",
+        "2",
+        "3"
+      ],
+      "answer": 2,
+      "explanation": "Both corners are open and they touch at a corner, which is one legal move when diagonals count. The path is (0,0), (1,1): one move, but two **cells**, and the question counts cells, so the answer is 2 (the level counter starts at 1). -1 would be right with only four directions, where the two walls cut the corners off from each other."
+    }
+  ]
+}

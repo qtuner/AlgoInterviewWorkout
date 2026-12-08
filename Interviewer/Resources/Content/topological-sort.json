@@ -1,0 +1,1065 @@
+{
+  "id": "topological-sort",
+  "title": "Topological Sort",
+  "tagline": "Order the nodes of a dependency graph so every prerequisite comes first, and detect cycles on the way, in O(V + E).",
+  "lesson": {
+    "idea": "Given tasks and rules of the form 'X must come before Y', draw each rule as an arrow (a directed edge) from X to Y. A **topological order** lists all the nodes so that every arrow points forward: each node appears after everything it depends on. Such an order exists exactly when the arrows form no cycle.\n\n**Kahn's algorithm** builds it one node at a time. A node whose **indegree** (the number of arrows pointing into it, so its count of unmet prerequisites) is 0 can safely go next. Output it, then remove its outgoing edges by decrementing each neighbour's indegree; a neighbour that drops to 0 has just become ready and joins a queue (a first-in, first-out waiting line). The invariant, meaning what is true at every step: the queue holds exactly the nodes that are not yet output but whose prerequisites have all been output.\n\nCycle detection comes for free. Nodes on a cycle wait for each other, so their indegree never reaches 0 and they are never output, and neither is anything downstream of them. If fewer than `n` nodes were processed, there is a cycle. The whole run handles each node and each edge once: O(V + E) for V nodes and E edges.\n\nIn interviews most of the difficulty is not the loop but the **modelling**: deciding what the nodes are and which way each edge points. An edge `u -> v` must mean that `u` comes before `v`.",
+    "deepDive": [
+      {
+        "title": "The problem: an order that breaks no rule",
+        "blocks": [
+          {
+            "text": "You have a set of tasks and a list of rules of the form \"X must be done before Y\": courses with prerequisites, build targets with dependencies, steps of a recipe. You want one complete order of all the tasks that breaks none of the rules, or the news that no such order exists.\n\n`Array.Sort` cannot do this. Sorting needs to compare **any** two items, and here most pairs have no rule between them, while other rules are only implied through a chain (0 before 2, 2 before 3, so 0 before 3). There is no single key to sort by.\n\nThe tool is a **graph**: the tasks are **nodes**, and every rule is an arrow, a **directed edge**, from the task that goes first to the task that goes later. A **topological order** is a list of all the nodes in which every arrow points forward. Producing one is called a topological sort."
+          }
+        ]
+      },
+      {
+        "title": "Arrows and indegree",
+        "blocks": [
+          {
+            "text": "Six tasks, numbered 0 to 5, and six rules. Read `0 ---> 2` as \"0 before 2\"."
+          },
+          {
+            "figure": "0 ---> 2 ---> 3\n       ^      |\n       |      v\n1 -----+      5\n|             ^\n+----> 4 -----+"
+          },
+          {
+            "text": "The key number for each node is its **indegree**: how many arrows point **into** it. That is the number of things that must happen before it. Node 2 has indegree 2 (it waits for 0 and for 1). Nodes 0 and 1 have indegree 0: nothing stands in front of them."
+          },
+          {
+            "figure": "node        0  1  2  3  4  5\nindegree    0  0  2  1  1  2"
+          },
+          {
+            "text": "The arrows leaving a node matter too: they are the tasks it unlocks. Node 1 points at 2 and 4.\n\nA **cycle** is a chain of arrows that returns to its start, such as 2 before 3, 3 before 5, 5 before 2. With a cycle no order can exist, because each of those tasks would have to come before itself. A directed graph without cycles is called a **DAG** (directed acyclic graph), and exactly those have a topological order."
+          }
+        ]
+      },
+      {
+        "title": "Building the graph in C#",
+        "blocks": [
+          {
+            "text": "Two structures are filled in the same loop: the **adjacency list** `g`, where `g[u]` lists the nodes that `u` points at, and the array `indeg` of indegrees."
+          },
+          {
+            "code": "int n = 6;\nint[][] edges = {\n    new[] {0, 2}, new[] {1, 2}, new[] {1, 4},\n    new[] {2, 3}, new[] {3, 5}, new[] {4, 5} };\n\nvar g = new List<int>[n];\nfor (int i = 0; i < n; i++) {\n    g[i] = new List<int>();\n}\nvar indeg = new int[n];\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    indeg[e[1]]++;\n}"
+          },
+          {
+            "figure": "g[0]: 2         indeg[0] = 0\ng[1]: 2, 4      indeg[1] = 0\ng[2]: 3         indeg[2] = 2\ng[3]: 5         indeg[3] = 1\ng[4]: 5         indeg[4] = 1\ng[5]: (empty)   indeg[5] = 2"
+          },
+          {
+            "text": "Here a pair `[u, v]` means u first. The two lines in the loop must agree: the node that receives the arrow is the one added to a list **and** the one whose count goes up.\n\nMany problems state the pair the other way round. The classic course prerequisites problem (this lesson's template and first worked problem) gives pairs `[a, b]` that mean course b must be taken before course a, so the arrow is b -> a and the lines become `g[p[1]].Add(p[0])` and `indeg[p[0]]++`. Decide the direction out loud before you type these two lines. Getting it backwards produces the reverse order."
+          }
+        ]
+      },
+      {
+        "title": "Kahn's algorithm: take what is ready",
+        "blocks": [
+          {
+            "text": "A node with indegree 0 is **ready**: nothing has to come before it, so it is safe to put next in the output.\n\nOnce it is in the output, the rules it was part of are satisfied. So cross out its outgoing arrows: every node it points at now waits for one thing fewer, which means subtracting 1 from that node's indegree. If the result is 0, that node has just become ready.\n\nA queue (a first-in, first-out line, `Queue<int>` in C#, covered in {{csharp-collections}}) holds the ready nodes that are not yet output. That is the whole algorithm:"
+          },
+          {
+            "code": "var q = new Queue<int>();\nfor (int i = 0; i < n; i++) {\n    if (indeg[i] == 0) q.Enqueue(i);\n}\nvar order = new List<int>();\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    order.Add(u);\n    foreach (int v in g[u]) {\n        indeg[v]--;\n        if (indeg[v] == 0) q.Enqueue(v);\n    }\n}"
+          },
+          {
+            "text": "Why the result is valid: a node enters the queue only when its count reaches 0, and the count only drops when one of its prerequisites is output. So every node comes after all of its prerequisites.\n\nNo visited set is needed. A count reaches 0 exactly once, so each node is enqueued exactly once."
+          }
+        ]
+      },
+      {
+        "title": "Kahn's algorithm step by step",
+        "blocks": [
+          {
+            "text": "Each row shows the indegrees and the queue **after** that step. The front of the queue is on the left."
+          },
+          {
+            "figure": "         indegree of\n         0 1 2 3 4 5    queue\nseed     0 0 2 1 1 2    [0, 1]\ntake 0   0 0 1 1 1 2    [1]\ntake 1   0 0 0 1 0 2    [2, 4]\ntake 2   0 0 0 0 0 2    [4, 3]\ntake 4   0 0 0 0 0 1    [3]\ntake 3   0 0 0 0 0 0    [5]\ntake 5   0 0 0 0 0 0    []\n\noutput: 0, 1, 2, 4, 3, 5"
+          },
+          {
+            "text": "Three moments to study. Taking 0 lowers node 2 from 2 to 1: it is **not** ready, it still waits for 1. Taking 1 lowers node 2 to 0 and node 4 to 0, so both join the queue. Taking 4 lowers node 5 only to 1, and it has to wait until 3 is taken.\n\nCheck the output against the picture: every arrow goes from an earlier position to a later one."
+          }
+        ]
+      },
+      {
+        "title": "How a cycle shows up",
+        "blocks": [
+          {
+            "text": "Add one rule, 5 before 2. Now 2, 3 and 5 chase each other: 2 -> 3 -> 5 -> 2. Run the same code:"
+          },
+          {
+            "figure": "         indegree of\n         0 1 2 3 4 5    queue\nseed     0 0 3 1 1 2    [0, 1]\ntake 0   0 0 2 1 1 2    [1]\ntake 1   0 0 1 1 0 2    [4]\ntake 4   0 0 1 1 0 1    []\n\noutput: 0, 1, 4    3 of 6 nodes"
+          },
+          {
+            "text": "The queue runs dry with nodes left over. Nodes 2, 3 and 5 each still wait for one prerequisite, and that prerequisite is another stuck node, so none of them ever reaches 0. Anything that depends on a stuck node is stuck as well.\n\nThe reverse also holds, which is what makes the test safe. Every leftover node waits for another leftover node. Follow those waits from node to node and, with only finitely many nodes, you must come back to one you already passed. So leftovers always mean a cycle, and no leftovers means the order is complete.\n\nSo the cycle test is one comparison after the loop: `order.Count < n` means there is a cycle and no valid order. There is no need to search for the cycle. For a yes or no question (\"can all courses be finished?\") count the dequeues and skip the list."
+          }
+        ]
+      },
+      {
+        "title": "Many valid orders",
+        "blocks": [
+          {
+            "text": "An order is rarely unique. The six-task graph has 7 valid orders, for example 1, 0, 2, 3, 4, 5. Kahn's algorithm returns one of them, and which one depends on how you pick among the ready nodes.\n\n**Is the order forced?** Whenever the queue holds two nodes at once, either could go next, so there are at least two orders. The order is unique only if the queue never holds more than one node. Here the seed is `[0, 1]`, so it is not unique.\n\n**The smallest order.** If the question wants the smallest ready node first each time, replace the queue with a min-heap, a container that always hands back its smallest item (the {{heap}} lesson shows how it works). In C# it is `PriorityQueue<int, int>`, and you enqueue with `pq.Enqueue(v, v)`:"
+          },
+          {
+            "figure": "with Queue:          0, 1, 2, 4, 3, 5\nwith PriorityQueue:  0, 1, 2, 3, 4, 5"
+          },
+          {
+            "text": "The difference appears after 2 is taken. Nodes 4 and 3 are both ready. The queue hands out 4 because it arrived first. The heap hands out 3 because it is smaller."
+          }
+        ]
+      },
+      {
+        "title": "Counting rounds",
+        "blocks": [
+          {
+            "text": "Suppose any number of ready tasks may be done at the same time. How many rounds are needed? Everything in the queue at the start of a round can go together, and what those nodes unlock forms the next round. Save `int size = q.Count`, dequeue exactly `size` nodes, then add 1 to the round counter."
+          },
+          {
+            "figure": "round 1:   0  1\nround 2:   2  4\nround 3:   3\nround 4:   5"
+          },
+          {
+            "text": "Four rounds, which is the number of nodes on the longest chain: 0, 2, 3, 5. No schedule can beat the longest chain, and taking everything ready each round achieves it."
+          }
+        ]
+      },
+      {
+        "title": "The other method: DFS",
+        "blocks": [
+          {
+            "text": "There is a second way, built on depth-first search (DFS), the walk that the {{dfs-graph}} lesson teaches. From each unvisited node, follow arrows as deep as possible, and append a node to a list at the moment it is **finished**, meaning everything it points at is already done. A node is appended after everything that must come later, so the list is a valid order backwards."
+          },
+          {
+            "figure": "finish order:   5, 3, 2, 0, 4, 1\nreversed:       1, 4, 0, 2, 3, 5"
+          },
+          {
+            "text": "Each node carries a state: 0 not visited, 1 entered but not finished, 2 finished. `Visit` returns `false` as soon as it meets a cycle."
+          },
+          {
+            "code": "bool Visit(List<int>[] g, int u, int[] state,\n           List<int> done) {\n    state[u] = 1;\n    foreach (int v in g[u]) {\n        if (state[v] == 1) return false;\n        if (state[v] == 0 &&\n            !Visit(g, v, state, done)) {\n            return false;\n        }\n    }\n    state[u] = 2;\n    done.Add(u);\n    return true;\n}"
+          },
+          {
+            "text": "`done.Add(u)` sits after the loop, so it runs only when everything `u` points at is finished. An arrow into a state 1 node leads back into a call that is still open, and that is a cycle: with the rule 5 before 2 added, the walk 0, 2, 3, 5 finds node 2 in state 1 and gives up. An arrow into a state 2 node is skipped, because that node is already in `done`."
+          },
+          {
+            "code": "int[] DfsOrder(int n, List<int>[] g) {\n    var state = new int[n];\n    var done = new List<int>();\n    for (int i = 0; i < n; i++) {\n        if (state[i] == 0 &&\n            !Visit(g, i, state, done)) {\n            return new int[0];\n        }\n    }\n    done.Reverse();\n    return done.ToArray();\n}"
+          },
+          {
+            "text": "The loop starts a walk from every node still in state 0, so nothing is missed. On the six-task graph `Visit(0)` goes 0, 2, 3, 5. Node 5 points at nothing and finishes first, then 3, 2 and 0 on the way back: `done` is 5, 3, 2, 0. The next start is 1. Its arrow to 2 is skipped, it visits 4, whose arrow to 5 is skipped too, so 4 finishes and then 1. That is the finish order in the figure, and `Reverse` turns it into the answer.\n\nThe reversed list is another of the 7 valid orders. This method needs three node states to detect a cycle and recurses as deep as the longest chain. Kahn's algorithm is usually the safer choice in an interview: no recursion, and the cycle check, the rounds and the uniqueness test come almost for free."
+          }
+        ]
+      },
+      {
+        "title": "Recognising it, and what it costs",
+        "blocks": [
+          {
+            "bullets": [
+              "\"Must come before\", prerequisites, dependencies, build or install order: topological sort.",
+              "\"Can everything be finished?\" or \"are these rules contradictory?\": the same loop, used as a cycle test.",
+              "An order hidden in pairwise hints (letters of an unknown alphabet): make each item a node and each hint an arrow.",
+              "Connections with no direction (undirected) and groups: {{dfs-graph}} or {{union-find}}. This technique needs arrows.",
+              "Fewest steps from A to B: breadth-first search, {{bfs-graph}}. A position in the order is not a distance.",
+              "Every item has its own key, like a deadline: just sort."
+            ]
+          },
+          {
+            "text": "Most of the work is the modelling. Say what a node is, then make an arrow u -> v mean \"u comes before v\"."
+          },
+          {
+            "figure": "build lists and counts   O(V + E)\nKahn's loop              O(V + E)\nwith a min-heap          O(V log V + E)\nmemory                   O(V + E)"
+          },
+          {
+            "text": "V is the number of nodes and E the number of rules. Each node is enqueued and dequeued once. Each arrow is looked at once, when the node it leaves is dequeued. The lists store E entries, and the counts, the queue and the output are V each."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Prerequisites, dependencies, build or install order: X must come before Y",
+      "Decide whether a set of ordering constraints is consistent (no circular dependency)",
+      "Recover an order from pairwise hints, such as an alphabet from a sorted word list",
+      "Minimum number of rounds when independent tasks can run in parallel (the levels of Kahn's algorithm)",
+      "Is the order forced, or are several orders valid (does the queue ever hold two nodes)",
+      "The smallest valid order under some tie-break (swap the queue for a min-heap, which hands back the smallest item first: {{heap}})"
+    ],
+    "notWhen": [
+      "If there are no ordering constraints and you only need reachability or the fewest hops, use plain breadth-first or depth-first search ({{bfs-graph}}, {{dfs-graph}}): a position in a topological order is not a distance.",
+      "If the edges are undirected and the question is about connectivity or groups, use {{union-find}}, which tracks groups as they merge (or DFS): a topological order is only defined for directed graphs.",
+      "If every item has a key that already ranks any two items against each other (a deadline, a score), just sort: a graph is only needed when the constraints are pairwise.",
+      "If you only need to know whether a directed graph has a cycle, a three-state DFS is the neighbouring tool; it works just as well but recurses as deep as the longest path."
+    ],
+    "template": "int[] FindOrder(int n, int[][] prereqs) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    var indeg = new int[n];\n    foreach (var p in prereqs) {\n        g[p[1]].Add(p[0]);\n        indeg[p[0]]++;\n    }\n    var q = new Queue<int>();\n    for (int i = 0; i < n; i++) {\n        if (indeg[i] == 0) q.Enqueue(i);\n    }\n    var order = new List<int>();\n    while (q.Count > 0) {\n        int u = q.Dequeue();\n        order.Add(u);\n        foreach (int v in g[u]) {\n            indeg[v]--;\n            if (indeg[v] == 0) q.Enqueue(v);\n        }\n    }\n    if (order.Count < n) return new int[0];\n    return order.ToArray();\n}",
+    "templateNotes": [
+      "A pair `[a, b]` here means b before a, so the edge is `b -> a`: `g[p[1]].Add(p[0])` and `indeg[p[0]]++`. Restate the direction out loud before coding; other problems give the pair the other way round.",
+      "Seed the queue only after **all** edges are counted, and scan every node `0..n-1` so that nodes with no edges at all are included.",
+      "A node is enqueued exactly once, at the moment its indegree reaches 0, so no visited set is needed.",
+      "`order.Count < n` is the cycle test. For a yes/no question keep a counter instead of the list.",
+      "Process the queue level by level (`int size = q.Count`) to count rounds or semesters; swap in a `PriorityQueue<int, int>` to get the smallest order."
+    ],
+    "walkthrough": "n = 4, prereqs `[[1,0],[2,0],[3,1],[3,2]]`. The edges are 0 -> 1, 0 -> 2, 1 -> 3, 2 -> 3 and `indeg` is `[0, 1, 1, 2]`.\n\nSeed: only node 0 has indegree 0, so the queue is `[0]`.\n\nDequeue 0, order `[0]`. Its neighbours 1 and 2 both drop to 0 and are enqueued: queue `[1, 2]`.\n\nDequeue 1, order `[0, 1]`. Node 3 drops from 2 to 1: not ready yet.\n\nDequeue 2, order `[0, 1, 2]`. Node 3 drops to 0 and is enqueued.\n\nDequeue 3, order `[0, 1, 2, 3]`. The count is 4 = n, so the order is returned.\n\nIf the pair `[0,3]` were added (edge 3 -> 0), node 0 would start with indegree 1, the queue would start empty, and `order.Count` (0) < 4 would report the cycle.",
+    "time": "O(V + E)",
+    "space": "O(V + E)",
+    "complexityWhy": "Building the lists touches each edge once. Every node is enqueued and dequeued at most once, and when it is dequeued each of its outgoing edges is examined once, so the loop is O(V + E). The adjacency lists hold E entries; the indegree array, the queue and the output hold up to V each. Replacing the queue with a min-heap adds a log factor per node: O(V log V + E).",
+    "pitfalls": [
+      "Reversing the edge: for a pair that means b before a, writing `g[a].Add(b)` yields the order backwards, and a `g` that disagrees with `indeg` yields garbage.",
+      "Seeding only the nodes that appear in some pair: isolated nodes vanish from the output and the count check fails. When the nodes are letters of an unknown alphabet, a letter with no constraint is such a node.",
+      "Forgetting the cycle check and returning a partial order.",
+      "`indeg[v]-- == 0` compares the value before the decrement; the one-line form must be `--indeg[v] == 0`.",
+      "Alien dictionary (the last worked problem: recover an unknown alphabet from a sorted word list): adding edges beyond the first differing letter, or missing the invalid case where a longer word comes before its own prefix.",
+      "Assuming the order is unique: whenever the queue holds two nodes, either may go first."
+    ],
+    "csharpTips": [
+      "`var g = new List<int>[n];` creates an array of nulls: allocate each list in a loop before adding edges.",
+      "`if (--indeg[v] == 0) q.Enqueue(v);` decrements and tests in one expression (prefix form). It also works when `indeg` is a `Dictionary<char, int>`.",
+      "`PriorityQueue<int, int>` needs both arguments: `pq.Enqueue(v, v)`. `Dequeue()` returns the element with the smallest priority.",
+      "`dict.TryAdd(key, value)` adds only when the key is missing and never throws; `dict.Add` throws `ArgumentException` on a duplicate key."
+    ]
+  },
+  "problems": [
+    {
+      "id": "topological-sort-p1",
+      "title": "Course schedule (can you finish?)",
+      "difficulty": "Easy",
+      "prompt": "There are `n` courses numbered `0..n-1` and a list of pairs `[a, b]` meaning course b must be completed before course a. Return true if it is possible to complete every course. Example: n = 2 with `[[1,0]]` is true; adding `[0,1]` makes it false.",
+      "insight": "**Key insight:** Every course can be finished exactly when the prerequisite graph has no cycle, and you never need to find the cycle itself. Repeatedly take a course whose `indeg` is 0 and lower the count of what it unlocks; a cycle keeps its courses stuck above 0, so they are never taken. Just compare `done` with `n` at the end.\n\nFinishing every course is possible exactly when the prerequisite graph has no cycle. Run Kahn's algorithm and count how many courses get processed; a cycle leaves its courses stuck with a positive indegree, so the count falls short of `n`. Only the count is needed, not the order.",
+      "code": "bool CanFinish(int n, int[][] prereqs) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    var indeg = new int[n];\n    foreach (var p in prereqs) {\n        g[p[1]].Add(p[0]);\n        indeg[p[0]]++;\n    }\n    var q = new Queue<int>();\n    for (int i = 0; i < n; i++) {\n        if (indeg[i] == 0) q.Enqueue(i);\n    }\n    int done = 0;\n    while (q.Count > 0) {\n        int u = q.Dequeue();\n        done++;\n        foreach (int v in g[u]) {\n            if (--indeg[v] == 0) q.Enqueue(v);\n        }\n    }\n    return done == n;\n}",
+      "time": "O(n + p)",
+      "space": "O(n + p)",
+      "complexityWhy": "With n courses and p pairs: building the graph is O(n + p), each course is dequeued at most once and each pair is examined once when its prerequisite is dequeued. The adjacency lists store p entries in total, and the indegree array and queue are O(n)."
+    },
+    {
+      "id": "topological-sort-p2",
+      "title": "Parallel courses (minimum semesters)",
+      "difficulty": "Medium",
+      "prompt": "There are `n` courses `0..n-1` and pairs `[a, b]` meaning a must be taken **before** b (note the direction). In one semester you may take any number of courses whose prerequisites were all completed in earlier semesters. Return the minimum number of semesters needed to take everything, or -1 if it is impossible. Example: n = 3 with `[[0,2],[1,2]]` returns 2.",
+      "insight": "**Key insight:** Everything that is available at the start of a semester should be taken together, and that is one **level** of the zero-indegree queue: process `size = q.Count` courses as a batch, and the courses they unlock form the next batch. Counting batches gives the length of the longest prerequisite chain, and `done < n` still catches a cycle.\n\nTaking every available course each semester is optimal, and that is exactly one **level** of Kahn's algorithm: everything in the queue at the start of a round is taken together, and the courses they unlock form the next round. The number of rounds is the length of the longest prerequisite chain. A cycle shows up as courses that were never taken.",
+      "code": "int MinSemesters(int n, int[][] relations) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    var indeg = new int[n];\n    foreach (var e in relations) {\n        g[e[0]].Add(e[1]);\n        indeg[e[1]]++;\n    }\n    var q = new Queue<int>();\n    for (int i = 0; i < n; i++) {\n        if (indeg[i] == 0) q.Enqueue(i);\n    }\n    int semesters = 0, done = 0;\n    while (q.Count > 0) {\n        int size = q.Count;\n        for (int i = 0; i < size; i++) {\n            int u = q.Dequeue();\n            done++;\n            foreach (int v in g[u]) {\n                if (--indeg[v] == 0) q.Enqueue(v);\n            }\n        }\n        semesters++;\n    }\n    return done == n ? semesters : -1;\n}",
+      "time": "O(n + r)",
+      "space": "O(n + r)",
+      "complexityWhy": "With n courses and r relations, this is the standard Kahn's loop; the level bookkeeping adds only a counter. Each course is dequeued once and each relation is examined once, and the graph stores r entries plus O(n) for the indegree array and queue."
+    },
+    {
+      "id": "topological-sort-p3",
+      "title": "Is the order unique?",
+      "difficulty": "Medium",
+      "prompt": "There are `n` items `0..n-1` and a list of sequences; within a sequence, each element must come before the next one. Return true if these constraints determine **exactly one** ordering of all the items. Example: n = 3 with `[[0,1],[1,2]]` is true (only 0, 1, 2 works); with `[[0,1],[0,2]]` it is false (1 and 2 can swap).",
+      "insight": "**Key insight:** The queue of zero-indegree items is exactly the set of items that could legally come next. The order is forced only if that set has one member at every step, so `q.Count > 1` at any moment means two items could swap and the answer is false. A cycle leaves `done < n`.\n\nEach adjacent pair in a sequence is an edge. During Kahn's algorithm the queue holds every item that could legally come next. If it ever holds two, either could go first and the order is not forced; if it always holds exactly one until all `n` items are output, the order is unique. A cycle (no valid order at all) fails the final count check.",
+      "code": "bool UniqueOrder(int n, int[][] seqs) {\n    var g = new List<int>[n];\n    for (int i = 0; i < n; i++) {\n        g[i] = new List<int>();\n    }\n    var indeg = new int[n];\n    foreach (var s in seqs) {\n        for (int i = 0; i + 1 < s.Length; i++) {\n            g[s[i]].Add(s[i + 1]);\n            indeg[s[i + 1]]++;\n        }\n    }\n    var q = new Queue<int>();\n    for (int i = 0; i < n; i++) {\n        if (indeg[i] == 0) q.Enqueue(i);\n    }\n    int done = 0;\n    while (q.Count > 0) {\n        if (q.Count > 1) return false;\n        int u = q.Dequeue();\n        done++;\n        foreach (int v in g[u]) {\n            if (--indeg[v] == 0) q.Enqueue(v);\n        }\n    }\n    return done == n;\n}",
+      "time": "O(n + L)",
+      "space": "O(n + L)",
+      "complexityWhy": "Let L be the total length of all sequences. They contribute at most L edges, built in O(L). Kahn's loop then dequeues each item once and examines each edge once. A pair that appears in several sequences is stored and counted once per appearance, which keeps `g` and `indeg` consistent without any deduplication."
+    },
+    {
+      "id": "topological-sort-p4",
+      "title": "Alien dictionary",
+      "difficulty": "Hard",
+      "prompt": "A list of words is sorted according to an unknown alphabet. Return any ordering of the letters used that is consistent with the list, or an empty string if the list is contradictory. Example: `[ba, bc, ac]` gives `bac` (the first two words show a before c, the last two show b before a).",
+      "insight": "**Key insight:** Two **adjacent** words reveal exactly one fact: at the first index `j` where they differ, `a[j]` comes before `b[j]`, and nothing after that index means anything. Because the list is sorted, adjacent pairs already imply every fact a distant pair could give. Those facts are edges between letters; order the letters by repeatedly taking one with `indeg` 0, and a cycle means the list is contradictory.\n\nThe letters are the nodes. Two adjacent words reveal exactly one fact: at the first position where they differ, the letter of the earlier word comes first. Nothing after that position is informative. Comparing only **adjacent** words is enough, because the list is sorted: whatever a distant pair could reveal already follows from the chain of adjacent facts between them.\n\nIf one word is a prefix of the other (`j == len`), there is no edge. The shorter word must come first, so an earlier word that is the longer one (`a.Length > len`) makes the list invalid.\n\nRegister every letter as a node first, even if it gets no edge, or it would be missing from the answer. Then run Kahn's algorithm; a cycle means the list contradicts itself. The same edge can be added twice by two word pairs, which is harmless because `g` and `indeg` both count it twice.",
+      "code": "string AlienOrder(string[] words) {\n    var g = new Dictionary<char, List<char>>();\n    var indeg = new Dictionary<char, int>();\n    foreach (string w in words) {\n        foreach (char ch in w) {\n            g.TryAdd(ch, new List<char>());\n            indeg.TryAdd(ch, 0);\n        }\n    }\n    for (int i = 0; i + 1 < words.Length; i++) {\n        string a = words[i], b = words[i + 1];\n        int len = Math.Min(a.Length, b.Length);\n        int j = 0;\n        while (j < len && a[j] == b[j]) j++;\n        if (j == len && a.Length > len) return \"\";\n        if (j == len) continue;\n        g[a[j]].Add(b[j]);\n        indeg[b[j]]++;\n    }\n    var q = new Queue<char>();\n    foreach (var kv in indeg) {\n        if (kv.Value == 0) q.Enqueue(kv.Key);\n    }\n    var sb = new StringBuilder();\n    while (q.Count > 0) {\n        char u = q.Dequeue();\n        sb.Append(u);\n        foreach (char v in g[u]) {\n            if (--indeg[v] == 0) q.Enqueue(v);\n        }\n    }\n    if (sb.Length < indeg.Count) return \"\";\n    return sb.ToString();\n}",
+      "time": "O(C)",
+      "space": "O(U + N)",
+      "complexityWhy": "Let C be the total number of characters, N the number of words and U the number of distinct letters. Registering letters is O(C), and each adjacent comparison stops at the end of the shorter word, so all comparisons together are O(C). The graph has U nodes (at most the alphabet size) and at most N - 1 edges, so Kahn's part is small. Space is the graph: O(U + N)."
+    }
+  ],
+  "questions": [
+    {
+      "id": "topological-sort-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A build system has targets, and each target lists other targets that must be built before it. Produce a valid build order, or report that the dependencies are circular. Which approach fits?",
+      "options": [
+        "Sort the targets by how many dependencies each one lists",
+        "BFS from the first target, visiting its dependents level by level",
+        "Kahn's algorithm: repeatedly emit a target whose dependencies are all built",
+        "Union find to group the targets that depend on one another"
+      ],
+      "answer": 2,
+      "explanation": "Pairwise before/after constraints plus a possible cycle is the signature of topological sort; Kahn's algorithm emits a target once its indegree reaches 0 and reports a cycle when some targets are never emitted. Sorting by dependency count is the tempting shortcut and it is wrong: a target with one dependency can depend on a target that has three. Breadth-first search ({{bfs-graph}}) from a single target ignores the other targets that have no dependencies and does not wait for all dependencies, and {{union-find}} only records which targets are grouped together, so it discards edge direction.",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "`n` computers are joined by **undirected** cables. You must report how many separate networks there are. Which approach fits?",
+      "options": [
+        "Union find (or one DFS/BFS per unvisited computer) over the cables",
+        "Kahn's algorithm, counting the computers that start with indegree 0",
+        "DFS post-order over the cables, reversing the result at the end",
+        "A min-heap of computers keyed by their number of cables"
+      ],
+      "answer": 0,
+      "explanation": "This is undirected connectivity: count the separate groups (connected components) with {{union-find}}, or with one DFS or BFS flood from each unvisited node as in {{dfs-graph}}. Topological sort is the look-alike that does not apply, because it needs directed before/after edges; a cable has no direction, so indegree is meaningless (every connected computer would have a positive degree and nothing would ever be ready). A reversed DFS post-order (list each node when its walk finishes, then reverse the list) is also an ordering tool, not a component counter.",
+      "after": 10,
+      "uses": "union-find"
+    },
+    {
+      "id": "topological-sort-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Each task has an id and a deadline (an integer day). Output the tasks ordered by deadline, ties broken by id. There are no dependencies between tasks. Which approach fits?",
+      "options": [
+        "Kahn's algorithm with an edge from task i to task i + 1",
+        "DFS post-order over the tasks, then reverse the result",
+        "A queue seeded with every task whose deadline is the earliest day",
+        "Sort the tasks with a comparison on (deadline, id)"
+      ],
+      "answer": 3,
+      "explanation": "Every task carries a key, and the key already ranks any two tasks against each other, so sorting with a comparison is the whole solution in O(n log n). Topological sort is for when the only information is **pairwise** constraints between items; here there are none, so there is no graph to build. Edges between consecutive ids would simply reproduce id order and ignore deadlines.",
+      "after": 10,
+      "uses": "csharp-strings-sorting"
+    },
+    {
+      "id": "topological-sort-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "You are given words sorted according to an unknown alphabet and must recover an ordering of its letters that is consistent with the list. Which plan is correct?",
+      "options": [
+        "Add an edge at every position where two adjacent words differ, then topological sort",
+        "Add one edge at the first position where two adjacent words differ, then topological sort",
+        "Order the distinct letters by where each first appears in the word list",
+        "Union find the letters that occur in the same word, then sort each group"
+      ],
+      "answer": 1,
+      "explanation": "Sorted order is decided by the **first** differing position, so each adjacent pair yields exactly one letter-before-letter edge; topological sort then combines the edges. Positions after the first difference carry no information, so adding edges there invents constraints and can even create a false cycle. First appearance is not the alphabet order: `ba` before `bb` shows that a precedes b, although b is the first letter seen.",
+      "after": 17
+    },
+    {
+      "id": "topological-sort-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Courses have prerequisite pairs. Each semester you may take any number of courses, provided all prerequisites of each were finished in an earlier semester. Find the minimum number of semesters, or -1 if it is impossible. Which approach fits?",
+      "options": [
+        "Kahn's algorithm processed level by level; the number of levels is the answer",
+        "Count the courses that start with indegree 0; that many semesters are needed",
+        "BFS from course 0, returning the deepest level that it reaches",
+        "Sort the courses by number of prerequisites and take one group per count"
+      ],
+      "answer": 0,
+      "explanation": "Taking everything available each semester is optimal, and one semester is one level of Kahn's algorithm, so the level count is the answer (the longest prerequisite chain), with a cycle detected by the processed count. A breadth-first search ({{bfs-graph}}) from course 0 measures the **shortest** distance from one node; a course must instead wait for its **last** prerequisite, which is what indegree counting enforces. The number of courses that start with indegree 0, or of direct prerequisites, says nothing about chain length.",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "In a directed dependency graph where every edge counts as one hop, find the fewest hops from task S to task T, or -1 if T cannot be reached from S. Which approach fits?",
+      "options": [
+        "Kahn's algorithm; the answer is T's index in the order minus S's index",
+        "DFS post-order from S; the answer is the gap between finishing positions",
+        "BFS from S, counting levels until T is dequeued",
+        "Union find; S and T are one hop apart when they share a set"
+      ],
+      "answer": 2,
+      "explanation": "The word dependency suggests topological sort, but nothing here asks for an ordering: it asks for the fewest hops from one node, with every edge counting as one step, which is plain breadth-first search ({{bfs-graph}}). A position in a topological order is not a distance; unrelated nodes can sit between S and T, and T can come after S in the order without being reachable from it at all. {{union-find}} only records which nodes are grouped together, so it ignores direction and distance entirely.",
+      "after": 10,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "topological-sort-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Kahn's algorithm with adjacency lists, an indegree array and a plain queue runs on a graph with V nodes and E edges. What is the tightest worst-case time?",
+      "options": [
+        "O(V + E)",
+        "O(V * E)",
+        "O(V log V + E)",
+        "O(V^2)"
+      ],
+      "answer": 0,
+      "explanation": "Each node is enqueued and dequeued once, and each edge is examined once, when its source node is dequeued: O(V + E). O(V * E) would mean rescanning all edges for every node, which the adjacency list avoids. There is no log factor because a plain queue has O(1) operations; the log appears only if you replace it with a heap, a smallest-first container ({{heap}}).",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Course Schedule with n courses and p prerequisite pairs, solved with Kahn's algorithm. What is the extra space?",
+      "options": [
+        "O(n)",
+        "O(p)",
+        "O(n + p)",
+        "O(n * p)"
+      ],
+      "answer": 2,
+      "explanation": "The adjacency lists store one entry per pair, p in total, spread over n lists; the indegree array and the queue are O(n) each. Neither term can be dropped: with few pairs the n-sized arrays dominate, and with many pairs the lists do. O(n) is the common slip of counting only the indegree array and the queue and forgetting the graph itself.",
+      "after": 14
+    },
+    {
+      "id": "topological-sort-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Alien Dictionary with N words and C characters in total, over a 26-letter alphabet. What is the tightest bound on the running time?",
+      "options": [
+        "O(N^2): every pair of words has to be compared",
+        "O(C log C): the words have to be sorted first",
+        "O(N * C): each word is checked against the whole list",
+        "O(C): reading the words dominates everything else"
+      ],
+      "answer": 3,
+      "explanation": "Only **adjacent** words are compared, and a comparison stops at the end of the shorter word, so all comparisons together read at most O(C) characters; registering the letters is another O(C). The graph is tiny: at most 26 nodes and N - 1 edges, so the topological sort costs less than reading the input. The input is already sorted, and comparing non-adjacent pairs adds nothing that adjacent pairs do not already imply.",
+      "after": 17
+    },
+    {
+      "id": "topological-sort-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "To output the lexicographically smallest topological order, the queue in Kahn's algorithm is replaced by a `PriorityQueue<int, int>`. With V nodes and E edges, what is the tightest worst-case time?",
+      "options": [
+        "O(V log V + E)",
+        "O(V + E)",
+        "O(V * E)",
+        "O(V^2 log V)"
+      ],
+      "answer": 0,
+      "explanation": "Each node still enters and leaves the container exactly once, but a `PriorityQueue` is a heap (a smallest-first container, see {{heap}}), so each of those operations now costs O(log V): O(V log V) for the heap. Decrementing an indegree is still O(1) per edge, and an edge only triggers a heap insertion when its target becomes ready, which happens once per node. So the edges contribute O(E) and the total is O(V log V + E), not a log factor on every edge.",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "A candidate drops the queue. Each round they scan the whole `indeg` array for an unprocessed node whose value is 0, output it, and decrement its neighbours. With V nodes and E edges, what is the tightest worst-case time?",
+      "options": [
+        "O(V + E)",
+        "O(V log V + E)",
+        "O(V * E)",
+        "O(V^2 + E)"
+      ],
+      "answer": 3,
+      "explanation": "There are V rounds and each one may scan up to V entries to find the next ready node, which is O(V^2); the decrements still total O(E). On a long chain whose ready node is always at the far end of the array, every scan really is linear. The queue exists precisely to remember ready nodes so that nobody has to search for them, which brings the cost back to O(V + E).",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Course Schedule: given courses and pairs saying which course must be taken before which, decide whether every course can be taken (that is, whether the requirements contain no cycle). It is solved with a recursive three-state DFS instead of Kahn's algorithm. The input is a single chain of 100,000 courses, each requiring the previous one. What is the real risk?",
+      "options": [
+        "Time degrades to O(n^2) because each call re-walks the rest of the chain",
+        "The recursion goes n calls deep and may overflow the call stack",
+        "The state array grows to O(n^2) entries on a chain-shaped graph",
+        "Nothing changes: the recursion is only O(log n) deep on a chain"
+      ],
+      "answer": 1,
+      "explanation": "DFS recurses along the dependency path, so on a chain the depth equals the number of courses; 100,000 nested frames can overflow the call stack, the fixed-size memory area that holds one frame per unfinished call ({{memory-model}}), and a `StackOverflowException` cannot be caught. Time is still O(V + E), because the state array stops any node from being explored twice, and that array is O(n). Kahn's algorithm keeps its pending work in a queue object on the heap, the large memory area for objects, so it has no depth problem.",
+      "after": 10
+    },
+    {
+      "id": "topological-sort-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Each pair `[course, pre]` means `pre` must be taken before `course`. Complete the graph build and the queue seeding for Kahn's algorithm, which must output prerequisites first.",
+      "code": "foreach (var p in prereqs) {\n    int course = p[0], pre = p[1];\n    [[1]];\n    [[2]];\n}\nvar q = new Queue<int>();\nfor (int i = 0; i < n; i++) {\n    if ([[3]]) q.Enqueue(i);\n}",
+      "blanks": [
+        {
+          "options": [
+            "g[course].Add(pre)",
+            "g[pre].Add(course)",
+            "g[pre].Add(pre)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "indeg[course]++",
+            "indeg[pre]++",
+            "indeg[course]--"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "g[i].Count == 0",
+            "indeg[i] > 0",
+            "indeg[i] == 0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "An edge must point from the thing that comes first to the thing that comes later: `pre -> course`. So the prerequisite's list gains the course, and the **course** gains one unit of indegree, because it is the one that has to wait. The first nodes to output are those waiting for nothing, `indeg[i] == 0`. `g[i].Count == 0` picks courses that unlock nothing, which is the opposite end of the graph.",
+      "after": 4
+    },
+    {
+      "id": "topological-sort-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Course Schedule: return true if every one of the `n` courses can be taken. `indeg` is filled and `q` holds every course with no prerequisites.",
+      "code": "int done = 0;\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    done++;\n    foreach (int v in g[u]) {\n        if ([[1]]) q.Enqueue(v);\n    }\n}\nreturn [[2]];",
+      "blanks": [
+        {
+          "options": [
+            "indeg[v]-- == 0",
+            "--indeg[v] == 0",
+            "indeg[v] == 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "q.Count == 0",
+            "done > 0",
+            "done == n"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Finishing `u` removes one unmet prerequisite from each neighbour, and a neighbour is ready when the count **after** the decrement is 0: the prefix form `--indeg[v] == 0`. The postfix form compares the old value, which is at least 1, so nothing is ever enqueued; with no decrement at all the same thing happens. At the end the queue is always empty, cycle or not, so `q.Count == 0` proves nothing. Only `done == n` shows that no course was left stuck on a cycle.",
+      "after": 14
+    },
+    {
+      "id": "topological-sort-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Parallel Courses: return the minimum number of semesters to take all `n` courses when any number of ready courses can be taken together, or -1 if there is a cycle. `q` holds the courses with indegree 0.",
+      "code": "int semesters = 0, done = 0;\nwhile (q.Count > 0) {\n    for (int i = [[1]]; i > 0; i--) {\n        int u = q.Dequeue();\n        done++;\n        foreach (int v in g[u]) {\n            if (--indeg[v] == 0) q.Enqueue(v);\n        }\n    }\n    [[2]];\n}\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "n",
+            "q.Count",
+            "done"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "semesters++",
+            "done++",
+            "semesters += done"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "semesters",
+            "done == n ? done : -1",
+            "done == n ? semesters : -1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The loop initialiser reads `q.Count` once, so the inner loop takes exactly the courses that are ready at the start of the semester; the ones they unlock wait for the next round. Starting from `n` would dequeue from an empty queue and throw, and starting from `done` (0 at first) would never dequeue anything. One round is one semester, so `semesters++` follows the inner loop. A cycle leaves courses untaken, so the result is the semester count only when `done == n`.",
+      "after": 15
+    },
+    {
+      "id": "topological-sort-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Alien Dictionary: derive the letter-order edges from each pair of adjacent words, returning an empty string as soon as the list is seen to be invalid. Every letter already has an entry in `g` and `indeg`.",
+      "code": "for (int i = 0; i + 1 < words.Length; i++) {\n    string a = words[i], b = words[i + 1];\n    int len = Math.Min(a.Length, b.Length);\n    int j = 0;\n    while ([[1]]) j++;\n    if (j == len) {\n        if ([[2]]) return \"\";\n        continue;\n    }\n    [[3]];\n    indeg[b[j]]++;\n}",
+      "blanks": [
+        {
+          "options": [
+            "j < len && a[j] == b[j]",
+            "a[j] == b[j] && j < len",
+            "j <= len && a[j] == b[j]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "a.Length < b.Length",
+            "a.Length > b.Length",
+            "a.Length != b.Length"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "g[b[j]].Add(a[j])",
+            "g[a[0]].Add(b[0])",
+            "g[a[j]].Add(b[j])"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The scan must test the bound **before** indexing: `&&` short-circuits left to right, so `j < len && a[j] == b[j]` is safe, while the reversed form reads `a[len]` or `b[len]` when one word is a prefix of the other, and `j <= len` does the same. If no difference was found, one word is a prefix of the other; that is fine when the shorter comes first and invalid when the earlier word `a` is the longer one. Otherwise the first differing letters give one edge from the earlier word's letter to the later word's: `a[j] -> b[j]`, matching the `indeg[b[j]]++` below it.",
+      "after": 17
+    },
+    {
+      "id": "topological-sort-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Return the lexicographically smallest topological order of nodes `0..n-1` (at every step, the smallest-numbered available node goes next), or an empty array if there is a cycle. `g` and `indeg` are already built.",
+      "code": "var pq = new PriorityQueue<int, int>();\nfor (int i = 0; i < n; i++) {\n    if (indeg[i] == 0) pq.Enqueue([[1]]);\n}\nvar order = new List<int>();\nwhile (pq.Count > 0) {\n    int u = [[2]];\n    order.Add(u);\n    foreach (int v in g[u]) {\n        if (--indeg[v] == 0) pq.Enqueue(v, v);\n    }\n}\nif ([[3]]) return new int[0];\nreturn order.ToArray();",
+      "blanks": [
+        {
+          "options": [
+            "i",
+            "i, i",
+            "i, indeg[i]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pq.Peek()",
+            "pq.Count",
+            "pq.Dequeue()"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "order.Count < n",
+            "pq.Count > 0",
+            "order.Count == n"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "`PriorityQueue<TElement, TPriority>.Enqueue` takes the element **and** its priority, so a node that should come out smallest-first is enqueued as `(i, i)`; a single argument does not compile, and using `indeg[i]` as the priority gives every seed priority 0, so their order is arbitrary. `Dequeue()` removes and returns the element with the smallest priority; `Peek()` would leave it in place and loop forever. The cycle test is unchanged from the queue version: fewer than `n` nodes were output.",
+      "after": 13
+    },
+    {
+      "id": "topological-sort-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`q` holds every node with indegree 0. Arrange the main loop of Kahn's algorithm so that `order` ends up as a topological order.",
+      "lines": [
+        "while (q.Count > 0) {",
+        "    int u = q.Dequeue(); order.Add(u);",
+        "    foreach (int v in g[u]) {",
+        "        indeg[v]--;",
+        "        if (indeg[v] == 0) q.Enqueue(v);",
+        "    }",
+        "}"
+      ],
+      "explanation": "Take a ready node, output it, then release its neighbours: decrement first, and only then test for 0. Testing before the decrement would look at a value that is still at least 1 and never enqueue anything. A neighbour is enqueued at the exact moment its last prerequisite has been output, which is why it can never enter the queue twice.",
+      "after": 4
+    },
+    {
+      "id": "topological-sort-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "A pair `[a, b]` means b before a. `g` holds `n` empty lists and `q` is an empty queue. Arrange the setup for Kahn's algorithm.",
+      "lines": [
+        "var indeg = new int[n];",
+        "foreach (var p in prereqs) {",
+        "    g[p[1]].Add(p[0]); indeg[p[0]]++;",
+        "}",
+        "for (int i = 0; i < n; i++) {",
+        "    if (indeg[i] == 0) q.Enqueue(i);",
+        "}"
+      ],
+      "explanation": "The indegree array must exist before edges are counted, and **all** edges must be counted before the queue is seeded. Seeding first would enqueue every node, because every indegree is still 0 at that point. The seeding loop runs over all `n` nodes rather than over the pairs, so that nodes with no edges are included.",
+      "after": 4
+    },
+    {
+      "id": "topological-sort-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "DFS alternative. `state[u]` is 0 for unvisited, 1 for on the current path, 2 for finished. Arrange the body of `bool Dfs(int u)`, which returns false if a cycle is reachable from `u` and otherwise appends `u` to `post` after all of its descendants. The loop body is a single statement, so it has no braces.",
+      "lines": [
+        "if (state[u] != 0) return state[u] == 2;",
+        "state[u] = 1;",
+        "foreach (int v in g[u])",
+        "    if (!Dfs(v)) return false;",
+        "state[u] = 2; post.Add(u);",
+        "return true;"
+      ],
+      "explanation": "First deal with nodes seen before: a finished node (2) is fine, while a node still on the current path (1) means the search has walked back into its own ancestor, a cycle. Then mark `u` as on the path **before** recursing, or a cycle would recurse forever. Only after every neighbour has returned is `u` finished and appended, which is what makes `post` a post-order; reversing it gives a topological order.",
+      "after": 9
+    },
+    {
+      "id": "topological-sort-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`g[u]` lists the courses that require `u`, and `indeg[v]` is the number of prerequisites of `v`. The code should return true if all `n` courses can be completed. Tap the buggy line.",
+      "code": "var q = new Queue<int>();\nfor (int i = 0; i < n; i++) {\n    if (indeg[i] == 0) q.Enqueue(i);\n}\nint done = 0;\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    done++;\n    foreach (int v in g[u]) {\n        indeg[u]--;\n        if (indeg[v] == 0) q.Enqueue(v);\n    }\n}\nreturn done == n;",
+      "bugLine": 10,
+      "fix": "        indeg[v]--;",
+      "explanation": "Completing `u` satisfies one prerequisite of each course `v` that requires it, so it is `indeg[v]` that must go down. Decrementing `indeg[u]` changes the node that was just removed and leaves every neighbour's count untouched, so no neighbour ever reaches 0. Only the courses that start with indegree 0 are processed, and the method returns false for any input that has at least one prerequisite pair.",
+      "after": 6
+    },
+    {
+      "id": "topological-sort-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`g` and `indeg` were built from `prereqs` for courses `0..n-1`, and `q` holds every course with indegree 0. The code should return a valid course order, or an empty array if the prerequisites contain a cycle. Tap the buggy line.",
+      "code": "var order = new List<int>();\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    order.Add(u);\n    foreach (int v in g[u]) {\n        if (--indeg[v] == 0) q.Enqueue(v);\n    }\n}\nif (order.Count < prereqs.Length) {\n    return new int[0];\n}\nreturn order.ToArray();",
+      "bugLine": 9,
+      "fix": "if (order.Count < n) {",
+      "explanation": "A cycle shows up as **nodes** that were never output, so the processed count must be compared with the number of nodes `n`, not with the number of pairs. The two are unrelated: with 4 courses and the pairs `[0,1]`, `[1,0]` only two courses are output and `2 < 2` is false, so a partial order is returned; and 4 courses with 6 valid pairs would be rejected because `4 < 6`.",
+      "after": 13
+    },
+    {
+      "id": "topological-sort-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`q` holds every node with indegree 0. The code should return true only if the graph on nodes `0..n-1` has **exactly one** topological order. Tap the buggy line.",
+      "code": "int done = 0;\nwhile (q.Count > 0) {\n    int u = q.Dequeue();\n    if (q.Count > 1) return false;\n    done++;\n    foreach (int v in g[u]) {\n        if (--indeg[v] == 0) q.Enqueue(v);\n    }\n}\nreturn done == n;",
+      "bugLine": 4,
+      "fix": "    if (q.Count > 0) return false;",
+      "explanation": "The order is unique only if there is never a choice of which node to output next. The test runs **after** one node has been dequeued, so anything still in the queue is a second node that was ready at the same moment: the threshold must be 0, not 1. As written, two independent nodes with no edges pass the test (after the dequeue the count is 1) and the method returns true although both orders are valid.",
+      "after": 16
+    },
+    {
+      "id": "topological-sort-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Kahn's algorithm on courses `0..n-1`. A pair `[a, b]` means b before a, `g[b]` contains a, and `indeg` is already filled. Which code seeds the queue correctly?",
+      "optionsAreCode": true,
+      "options": [
+        "q.Enqueue(0);",
+        "for (int i = 0; i < n; i++) {\n    if (g[i].Count == 0) q.Enqueue(i);\n}",
+        "for (int i = 0; i < n; i++) {\n    if (indeg[i] == 0) q.Enqueue(i);\n}",
+        "foreach (var p in prereqs) {\n    if (indeg[p[1]] == 0) q.Enqueue(p[1]);\n}"
+      ],
+      "answer": 2,
+      "explanation": "The starting set is every node that waits for nothing: all `i` in `0..n-1` with `indeg[i] == 0`. Course 0 is not special; it may have prerequisites, and there may be several courses that wait for nothing. `g[i].Count == 0` selects courses that nothing depends on, which are the last ones in the order, not the first. Looping over the pairs enqueues the same root once for every pair it appears in and misses courses that appear in no pair at all.",
+      "after": 4
+    },
+    {
+      "id": "topological-sort-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "The graph is a DAG with edges from prerequisite to dependent. The caller runs `Dfs` on every unseen node in index order and then calls `res.Reverse()`. Which `Dfs` makes the final `res` a valid topological order (prerequisites first)?",
+      "optionsAreCode": true,
+      "options": [
+        "void Dfs(int u) {\n    seen[u] = true;\n    res.Add(u);\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(v);\n    }\n}",
+        "void Dfs(int u) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(v);\n    }\n    res.Add(u);\n}",
+        "void Dfs(int u) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        if (!seen[v]) Dfs(v);\n    }\n    res.Insert(0, u);\n}",
+        "void Dfs(int u) {\n    seen[u] = true;\n    foreach (int v in g[u]) {\n        Dfs(v);\n    }\n    res.Add(u);\n}"
+      ],
+      "answer": 1,
+      "explanation": "Appending a node only **after** all of its dependents have been appended is a post-order: every node sits after everything that must follow it, so reversing the list puts prerequisites first. Appending before the recursion (pre-order) and then reversing puts dependents first; for the single edge 0 -> 1 it yields 1, 0. `Insert(0, u)` already builds the reversed post-order, so the caller's `Reverse()` undoes it (and each insert is O(n)). Dropping the `seen` check re-explores shared dependents, so a node with two prerequisites is appended twice.",
+      "after": 9
+    },
+    {
+      "id": "topological-sort-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Alien Dictionary. The edges are already built, and `indeg` (a `Dictionary<char, int>`) so far contains only the letters that have an incoming edge. Which snippet makes every letter that occurs in `words` a key, without disturbing the existing counts?",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (string w in words) {\n    foreach (char ch in w) indeg[ch] = 0;\n}",
+        "foreach (string w in words) {\n    foreach (char ch in w) indeg.Add(ch, 0);\n}",
+        "foreach (string w in words) {\n    indeg.TryAdd(w[0], 0);\n}",
+        "foreach (string w in words) {\n    foreach (char ch in w) indeg.TryAdd(ch, 0);\n}"
+      ],
+      "answer": 3,
+      "explanation": "Letters with no incoming edge are exactly the ones Kahn's algorithm must start from, so each needs an entry with count 0. `TryAdd` inserts only when the key is missing and leaves existing counts alone. The indexer assignment `indeg[ch] = 0` overwrites the counts already stored, turning every letter into a starting node. `Add` throws `ArgumentException` the first time a letter is already present, and registering only first letters misses letters that occur later in a word.",
+      "after": 17
+    },
+    {
+      "id": "topological-sort-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Kahn's algorithm with a FIFO queue, seeded with the indegree-0 nodes in increasing index order. n = 5 and the edges, in the order they were added to the adjacency lists, are 0 -> 1, 0 -> 2, 1 -> 3, 2 -> 3, 4 -> 1. What order is produced?",
+      "options": [
+        "0, 4, 1, 2, 3",
+        "0, 4, 2, 1, 3",
+        "0, 1, 2, 3, 4",
+        "0, 2, 4, 1, 3"
+      ],
+      "answer": 1,
+      "explanation": "The indegrees are 0, 2, 1, 2, 0, so the queue starts as [0, 4]. Dequeuing 0 lowers node 1 to 1 (it still waits for 4) and node 2 to 0, giving [4, 2]; dequeuing 4 releases node 1, giving [2, 1]. Then 2 lowers node 3 to 1, 1 lowers it to 0, and 3 comes out last: 0, 4, 2, 1, 3. Two of the other options are valid topological orders but are not what a first-in, first-out (FIFO) queue produces, and 0, 1, 2, 3, 4 is not valid at all because 4 must precede 1.",
+      "after": 5
+    },
+    {
+      "id": "topological-sort-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "n = 5 with edges 0 -> 1, 1 -> 2, 2 -> 3, 3 -> 1 and 3 -> 4. Kahn's algorithm runs until the queue is empty. Which nodes end up in `order`?",
+      "options": [
+        "Nodes 0 and 4",
+        "Nodes 0, 1 and 4",
+        "No nodes at all",
+        "Only node 0"
+      ],
+      "answer": 3,
+      "explanation": "Node 0 is the only node with indegree 0. Dequeuing it lowers node 1 from 2 to 1; node 1 still waits for node 3, which waits for 2, which waits for 1: the cycle 1 -> 2 -> 3 -> 1 never releases. Node 4 is not on the cycle, but its only prerequisite is node 3, so it is stuck too. Kahn's algorithm outputs everything that is neither on a cycle nor downstream of one, which here is just node 0; `order.Count` is 1 < 5 and the cycle is reported.",
+      "after": 6
+    },
+    {
+      "id": "topological-sort-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about Kahn's algorithm on a directed graph with `n` nodes are true? Select all that apply.",
+      "options": [
+        "If fewer than n nodes are processed, the graph contains a cycle",
+        "A node that is reachable from a cycle is never output, even if it is not on the cycle",
+        "Whenever the graph has no cycle, the order it produces is the only valid one",
+        "Replacing the queue with a stack still produces a valid topological order",
+        "A graph with no edges at all has no valid topological order"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "A node is output only when all of its prerequisites have been output. In a graph without cycles that eventually happens to every node, so a shortfall proves a cycle, and anything downstream of a cycle waits forever on a node that is never output. The container only decides **which** ready node goes next; a stack (last in, first out), a queue (first in, first out) or a heap (smallest first) all give valid orders, which also shows the order is usually not unique. With no edges every node is ready immediately and every permutation is valid.",
+      "after": 7
+    },
+    {
+      "id": "topological-sort-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Checking whether a DAG has a unique topological order: Kahn's algorithm answers no as soon as the queue holds two nodes at once. Why is that conclusion sound?",
+      "options": [
+        "Two queued nodes reveal a cycle that runs between them",
+        "Either queued node can be output next, and each choice still completes to a valid order",
+        "One of the two nodes must have no outgoing edges, so it can be placed anywhere",
+        "It is only a heuristic; a second run with a stack is needed to confirm it"
+      ],
+      "answer": 1,
+      "explanation": "Both nodes in the queue have every prerequisite already output, so neither depends on the other and either may legally come next. Because the graph is a DAG, the algorithm finishes with a complete valid order whichever one is taken first, and those two orders differ at this position. Conversely, if the queue never holds more than one node, every step was forced and the order is unique. A cycle shows up as a shortfall in the processed count, not as two ready nodes.",
+      "after": 7
+    },
+    {
+      "id": "topological-sort-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Four tasks P, Q, R and S have the rules: P before R, Q before R, R before S. Kahn's algorithm starts with the nodes whose indegree is 0. Which are they?",
+      "options": [
+        "Only S",
+        "P and Q",
+        "Only R",
+        "P, Q and S"
+      ],
+      "answer": 1,
+      "explanation": "Indegree counts the arrows pointing **into** a node, so it is the number of things that must come first. Nothing points at P or Q, so both are ready. S is the tempting wrong pick: it has no arrow leaving it, but R points at it, so its indegree is 1 and it must wait. R has indegree 2."
+    },
+    {
+      "id": "topological-sort-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Kahn's algorithm runs on 5 tasks. The queue becomes empty after only 3 tasks have been output. What follows?",
+      "options": [
+        "The other 2 tasks have no rules, so they can go anywhere in the order",
+        "The 3 tasks form the complete answer and the other 2 are optional",
+        "The run has to be restarted from one of the 2 tasks that were left over",
+        "The rules contain a cycle, so no valid order of all 5 tasks exists"
+      ],
+      "answer": 3,
+      "explanation": "Tasks on a cycle wait for each other, so their indegree never reaches 0 and they are never output; processing fewer than `n` nodes is exactly the sign of a cycle. A task with no rules is not left over: its indegree is 0 from the start, so it is output. Restarting from a stuck task would output it before one of its prerequisites."
+    },
+    {
+      "id": "topological-sort-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Four tasks, 0 to 3, have the rules: 0 before 2, 2 before 3, 1 before 3. Which list is a topological order?",
+      "options": [
+        "0, 1, 3, 2",
+        "2, 0, 1, 3",
+        "1, 0, 2, 3",
+        "0, 3, 1, 2"
+      ],
+      "answer": 2,
+      "explanation": "In a topological order every arrow points forward: 0 is ahead of 2, 2 is ahead of 3 and 1 is ahead of 3 only in `1, 0, 2, 3`. No rule links 0 and 1, so 1 may come first; that is why this is not ordinary sorting. `0, 1, 3, 2` looks tidy but puts 3 ahead of 2, and `2, 0, 1, 3` puts 2 ahead of 0."
+    },
+    {
+      "id": "topological-sort-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Four tasks, 0 to 3, have the rules: 0 before 1, 0 before 2, 1 before 2, 3 before 2. What are the indegrees of nodes 0, 1, 2, 3, in that order?",
+      "options": [
+        "0, 1, 3, 0",
+        "2, 1, 0, 1",
+        "2, 2, 3, 1",
+        "0, 1, 2, 0"
+      ],
+      "answer": 0,
+      "explanation": "Indegree counts only the arrows that point **into** a node. Nothing points at 0 or 3; one arrow (from 0) points at 1; three arrows (from 0, 1 and 3) point at 2. `2, 1, 0, 1` counts the arrows leaving each node instead, which are the tasks it unlocks, and `2, 2, 3, 1` counts every arrow that touches the node."
+    },
+    {
+      "id": "topological-sort-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Three tasks, 0 to 2. Which set of rules has **no** topological order?",
+      "options": [
+        "0 before 1, 0 before 2, 1 before 2",
+        "0 before 1, 2 before 1",
+        "0 before 1, 1 before 2",
+        "0 before 1, 1 before 2, 2 before 0"
+      ],
+      "answer": 3,
+      "explanation": "An order is impossible only when the arrows form a cycle: 0 -> 1 -> 2 -> 0 returns to its start, so each task would have to come before itself. The set with 0 before 1, 0 before 2, 1 before 2 also joins all three nodes, but following its arrows never leads back: 0, 1, 2 satisfies it. The other two sets are plain chains or two arrows into one node."
+    },
+    {
+      "id": "topological-sort-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A pair `[u, v]` means u first. `g` holds 3 empty lists and `indeg` is `new int[3]`. After this loop, what do `g[2]` and `indeg[1]` hold?",
+      "code": "int[][] edges = {\n    new[] {2, 0}, new[] {2, 1}, new[] {0, 1} };\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    indeg[e[1]]++;\n}",
+      "options": [
+        "`g[2]` is empty and `indeg[1]` is 0",
+        "`g[2]` holds 0, 1 and `indeg[1]` is 1",
+        "`g[2]` holds 0, 1 and `indeg[1]` is 2",
+        "`g[2]` is empty and `indeg[1]` is 2"
+      ],
+      "answer": 2,
+      "explanation": "Each pair adds its second number to the list of its first and raises the count of its second. Node 2 is first in two pairs, so `g[2]` is 0, 1. Node 1 is second in `[2, 1]` and in `[0, 1]`, so `indeg[1]` is 2. An empty `g[2]` comes from reading the pairs backwards: `g[u]` lists what u points **at**, not what points at u."
+    },
+    {
+      "id": "topological-sort-c07",
+      "after": 3,
+      "kind": "choice",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "A pair `[u, v]` means u first. A candidate writes the loop below. After it runs on the single pair `[0, 1]`, what is wrong?",
+      "code": "foreach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    indeg[e[0]]++;\n}",
+      "options": [
+        "`g[1]` contains 0: the arrow was stored pointing backwards",
+        "`indeg[0]` is 1 and `indeg[1]` is 0: the sender of the arrow was counted",
+        "`indeg[1]` is 2: the same arrow was counted a second time",
+        "Nothing: both lines read the same pair, so the two structures agree"
+      ],
+      "answer": 1,
+      "explanation": "The list line is right: `g[0]` gains 1, the arrow 0 -> 1. The count must go to the node that **receives** the arrow, `indeg[e[1]]++`, because that node is the one waiting. As written node 0 looks as if it waits for something and node 1 looks ready, so the two structures describe different graphs. Reading the same pair in both lines is not enough; they must agree on which end is which."
+    },
+    {
+      "id": "topological-sort-c08",
+      "after": 5,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Kahn's algorithm runs on 4 nodes with the arrows 0 -> 2, 1 -> 2 and 2 -> 3. The queue is seeded as `[0, 1]`. Right after the step that takes 0, what are `indeg[2]` and the queue?",
+      "options": [
+        "`indeg[2]` is 0 and the queue is `[1, 2]`",
+        "`indeg[2]` is 1 and the queue is `[1, 2]`",
+        "`indeg[2]` is 2 and the queue is `[1]`",
+        "`indeg[2]` is 1 and the queue is `[1]`"
+      ],
+      "answer": 3,
+      "explanation": "Node 2 starts with indegree 2 because it waits for both 0 and 1. Taking 0 crosses out one arrow, so the count drops to 1, and a node joins the queue only when its count reaches 0. Enqueueing 2 here is the classic slip: it would be output before its other prerequisite, node 1."
+    },
+    {
+      "id": "topological-sort-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Five tasks, 0 to 4, have the rules: 0 before 1, 1 before 2, 2 before 3, 4 before 3. Any number of ready tasks may be done in the same round. What is the smallest possible number of rounds?",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "answer": 2,
+      "explanation": "The rounds are 0 and 4 together, then 1, then 2, then 3: four rounds. That equals the number of **nodes** on the longest chain 0, 1, 2, 3. Answering 3 counts the arrows on that chain instead of its nodes, 2 is only the number of tasks ready at the start, and 5 would do one task per round although 0 and 4 can share one."
+    },
+    {
+      "id": "topological-sort-c10",
+      "after": 9,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Three nodes have the arrows 0 -> 1 and 0 -> 2, stored as `g[0] = [1, 2]`. What does the DFS method `DfsOrder(3, g)` from this card return?",
+      "options": [
+        "[0, 1, 2]",
+        "[1, 2, 0]",
+        "[0, 2, 1]",
+        "[2, 1, 0]"
+      ],
+      "answer": 2,
+      "explanation": "A node is appended to `done` when it **finishes**. `Visit(0)` enters 1, which points at nothing and finishes first, then 2, and only then 0 itself: `done` is 1, 2, 0. Reversing gives `[0, 2, 1]`. `[1, 2, 0]` forgets the `Reverse`, and `[0, 1, 2]` is the order in which nodes were entered, which this method never records."
+    },
+    {
+      "id": "topological-sort-c11",
+      "after": 11,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "An installer is given packages and pairs saying 'X must be installed before Y'. Whenever several packages are ready, it must install the alphabetically first one next. Which approach fits?",
+      "options": [
+        "Kahn's algorithm with a plain queue, then sort the output by name",
+        "BFS from the alphabetically first package, level by level",
+        "Kahn's algorithm with a min-heap of ready packages instead of the queue",
+        "Union find over the pairs, then list each group in name order"
+      ],
+      "answer": 2,
+      "explanation": "The before/after pairs call for a topological sort, and the tie-break only changes **which** ready node is taken: a min-heap hands back the smallest ready package each time. Sorting the finished output by name is the tempting shortcut, but it throws the constraints away: a package named `a` that needs `z` would be moved in front of it. BFS from one package and union find do not wait for all prerequisites of a package."
+    },
+    {
+      "id": "topological-sort-c12",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "In this lesson's template a pair `[a, b]` means b before a, and the queue is seeded by scanning nodes 0 to n - 1. What does `FindOrder(3, prereqs)` return when the pairs are `[0,1]` and `[0,2]`?",
+      "options": [
+        "[1, 2, 0]",
+        "[0, 1, 2]",
+        "[0, 2, 1]",
+        "An empty array"
+      ],
+      "answer": 0,
+      "explanation": "Both pairs say that something comes before 0: the arrows are 1 -> 0 and 2 -> 0, so `indeg` is `[2, 0, 0]`. The seed scan enqueues 1 and then 2; node 0 reaches 0 only after both are taken, giving `[1, 2, 0]`. `[0, 1, 2]` comes from reading the pair as a before b, the reversed-edge mistake. There is no cycle, so the result is not empty."
+    },
+    {
+      "id": "topological-sort-c13",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "In this lesson's template a pair `[a, b]` means b before a. What does `FindOrder(3, prereqs)` return when the pairs are `[1,0]` and `[0,1]`?",
+      "options": [
+        "[2]",
+        "[2, 0, 1]",
+        "[0, 1, 2]",
+        "An empty array"
+      ],
+      "answer": 3,
+      "explanation": "The arrows are 0 -> 1 and 1 -> 0, a cycle, so both nodes keep indegree 1 forever. Node 2 has no arrows, is seeded and is output, so `order` ends as `[2]`. The last check sees `order.Count` (1) < 3 and returns the empty array instead of that partial list; returning `[2]` is what happens when the cycle check is forgotten."
+    },
+    {
+      "id": "topological-sort-c14",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`UniqueOrder(4, seqs)` runs on the two sequences `[0, 1, 3]` and `[0, 2, 3]`. What does it return, and where is that decided?",
+      "options": [
+        "true: the queue starts with one item, 0, so the order is forced",
+        "true: both sequences begin with 0 and both end with 3",
+        "false: item 3 has two incoming arrows, which makes a cycle",
+        "false: after 0 is taken the queue holds both 1 and 2"
+      ],
+      "answer": 3,
+      "explanation": "The arrows are 0 -> 1, 1 -> 3, 0 -> 2 and 2 -> 3. Taking 0 lowers both 1 and 2 to indegree 0, so the queue holds two items at once and either may go next: 0, 1, 2, 3 and 0, 2, 1, 3 are both valid. A single item at the start is not enough; the test has to hold on every round. Two arrows into 3 are two prerequisites, not a cycle."
+    }
+  ]
+}

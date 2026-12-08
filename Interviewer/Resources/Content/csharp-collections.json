@@ -1,0 +1,1103 @@
+{
+  "id": "csharp-collections",
+  "title": "C# Collections for Interviews",
+  "tagline": "Pick the right .NET container and call it correctly from memory: O(1) hash lookups, O(log n) heaps and sorted trees, and no surprises from missing keys or empty pops.",
+  "lesson": {
+    "idea": "Most interview solutions are one algorithm plus one or two containers, and the container decides the cost. Costs are written in Big-O notation, which the {{big-o}} lesson explains: O(1) is a fixed cost however many items there are, O(n) grows in step with the number of items n, and O(log n) grows far more slowly than n. `Dictionary` and `HashSet` give O(1) average lookup, `Queue` and `Stack` give O(1) at their ends, `PriorityQueue` hands you the smallest priority in O(log n), and `SortedSet` keeps everything ordered at O(log n) per change.\n\nThe other half is knowing exactly what each call does when things go wrong. Reading `dict[key]` for a missing key throws. `Pop`, `Dequeue` and `Peek` throw on an empty container. `Add` on a `Dictionary` throws for a duplicate key, while `Add` on a `HashSet` just returns false. The `Try...` methods (`TryGetValue`, `TryAdd`, `TryPop`, `TryDequeue`) report failure with a bool instead of an exception.\n\n`PriorityQueue<TElement, TPriority>` always hands back the entry with the smallest **priority** (a min-heap): you call `Enqueue(element, priority)` and `Dequeue()` returns the **element**. For largest first (a max-heap), negate the priority or pass a reversed comparer. A priority cannot be updated in place, so enqueue the element again with its new priority and ignore the outdated entry when it comes out.\n\nKeys are compared by value for ints, strings and tuples, but by reference for arrays and lists. Use `(int r, int c)` tuples, never `int[]`, as keys.",
+    "deepDive": [
+      {
+        "title": "Why the container is half the answer",
+        "blocks": [
+          {
+            "text": "Most interview solutions are a loop plus one or two containers, and the container sets the cost. Asking \"have I seen this value?\" of a `List` scans every element: O(n) per question, O(n^2) for the whole loop. The same question to a `HashSet` is O(1). Same algorithm, different container, and one passes while the other times out.\n\nSo the first skill is matching the need to the type:"
+          },
+          {
+            "figure": "need                       use\nposition, append at end    List<T>\nlook up a value by key     Dictionary\nseen it before?            HashSet\nnewest first               Stack\noldest first               Queue\nsmallest first, repeated   PriorityQueue\nsorted, min and max        SortedSet"
+          },
+          {
+            "text": "The second skill is knowing what each call returns and what throws, so you can write it without an IDE. All of these live in `System.Collections.Generic`."
+          }
+        ]
+      },
+      {
+        "title": "Arrays, List and LinkedList",
+        "blocks": [
+          {
+            "text": "An array has a fixed size, chosen when you create it, and starts out filled with zeros (or `null`, or `false`). A `List<T>` is an array that grows: it keeps spare room at the end and copies itself into a block twice the size when it runs out. That makes `Add` O(1) **amortised**, meaning on average once the rare copy is spread over all the cheap adds."
+          },
+          {
+            "code": "int[] arr = new int[3];      // 0, 0, 0\nvar list = new List<int> { 5, 8 };\nlist.Add(3);                 // 5, 8, 3\nint last = list[^1];         // 3\nlist.Insert(0, 9);           // 9, 5, 8, 3\nlist.RemoveAt(0);            // 5, 8, 3\nbool had = list.Remove(8);   // true: 5, 3\nint at = list.IndexOf(7);    // -1\nint n = list.Count;          // 2"
+          },
+          {
+            "text": "`list[^1]` is the last element: `^1` means one from the end, the same as `list[list.Count - 1]`.\n\nWork at the **end** is O(1). `Insert(0, x)`, `RemoveAt(0)`, `Remove(value)`, `Contains` and `IndexOf` are O(n), because elements have to be shifted or scanned. If you keep removing from the front, you wanted a `Queue`.\n\nA `LinkedList<T>` is a chain of nodes. It cannot index by position, but if you hold a node it unlinks it in O(1). Its one common interview use is the LRU cache: a store of fixed size that, when full, throws out the entry that was used least recently. It is the last worked problem of this lesson, and the {{caches}} lesson covers it in full."
+          },
+          {
+            "code": "var order = new LinkedList<int>();\nLinkedListNode<int> n7 = order.AddFirst(7);\norder.AddFirst(4);               // 4, 7\norder.Remove(n7);                // 4\nint oldest = order.Last.Value;   // 4"
+          }
+        ]
+      },
+      {
+        "title": "Dictionary: look up by key",
+        "blocks": [
+          {
+            "text": "A `Dictionary<TKey, TValue>` stores key and value pairs and finds the value for a key in O(1) on average. It does that by **hashing**: the key is turned into a number that says which slot (a **bucket**) to look in, so nothing is scanned. The price is that there is no order. A `foreach` hands you the pairs in no order you may rely on."
+          },
+          {
+            "code": "var d = new Dictionary<string, int>();\nd[\"a\"] = 1;                 // insert\nd[\"a\"] = 5;                 // overwrite\nd.Add(\"b\", 2);              // insert\n// d.Add(\"b\", 9);     throws: duplicate key\n// int x = d[\"zz\"];   throws: key not found\nbool ok = d.TryGetValue(\"a\", out int v);\n                            // true, v = 5\nint z = d.GetValueOrDefault(\"zz\");  // 0\nbool added = d.TryAdd(\"a\", 7);  // false\nbool has = d.ContainsKey(\"a\");  // true\nbool gone = d.Remove(\"b\");      // true\nint n = d.Count;                // 1"
+          },
+          {
+            "text": "The rule to memorise: **reading** `d[key]` for a missing key throws `KeyNotFoundException`, while **writing** `d[key] = v` never throws. `d[key]++` reads before it writes, so it throws the first time a key appears. That is why the counting idiom goes through `GetValueOrDefault`, and grouping goes through `TryGetValue`:"
+          },
+          {
+            "code": "cnt[x] = cnt.GetValueOrDefault(x) + 1;\n\nif (!groups.TryGetValue(key, out var g)) {\n    g = new List<string>();\n    groups[key] = g;\n}\ng.Add(item);"
+          },
+          {
+            "text": "To walk a dictionary: `foreach (var kv in d)` gives `kv.Key` and `kv.Value`. `d.Keys` and `d.Values` give one side only."
+          }
+        ]
+      },
+      {
+        "title": "HashSet: keys with no values",
+        "blocks": [
+          {
+            "text": "A `HashSet<T>` is a dictionary with only the keys: a collection of distinct values with O(1) add, remove and membership test."
+          },
+          {
+            "code": "var seen = new HashSet<int>();\nbool a = seen.Add(4);        // true: new\nbool b = seen.Add(4);        // false: ignored\nbool c = seen.Contains(4);   // true\nbool e = seen.Remove(9);     // false: absent\nint n = seen.Count;          // 1\nvar uniq = new HashSet<int>(\n    new[] { 1, 1, 2 });      // holds 1, 2"
+          },
+          {
+            "text": "Nothing here throws. Because `Add` reports whether the value was new, one call both tests and inserts: `if (!seen.Add(x))` reads as \"x was already there\"."
+          }
+        ]
+      },
+      {
+        "title": "Stack and Queue",
+        "blocks": [
+          {
+            "text": "Both keep items in arrival order and differ only in which end you take from. A `Stack<T>` returns the **newest** item (last in, first out). A `Queue<T>` returns the **oldest** (first in, first out)."
+          },
+          {
+            "code": "var st = new Stack<int>();\nst.Push(1); st.Push(2); st.Push(3);\nint a = st.Pop();        // 3\nint b = st.Peek();       // 2, not removed\n\nvar q = new Queue<int>();\nq.Enqueue(1); q.Enqueue(2); q.Enqueue(3);\nint c = q.Dequeue();     // 1\nint f = q.Peek();        // 2, not removed"
+          },
+          {
+            "text": "On an empty container `Pop`, `Dequeue` and `Peek` throw `InvalidOperationException`. Guard with `Count > 0` (the usual loop is `while (q.Count > 0)`) or use the `Try` form, which returns `false` instead of throwing:"
+          },
+          {
+            "code": "if (st.TryPop(out int top)) {\n    // top holds the removed item\n}"
+          },
+          {
+            "text": "Stack: matching brackets, undo, and depth-first search (DFS), which explores by following one path to its end before backing up to try the next (see {{dfs-tree}}). Queue: breadth-first search (BFS), which visits everything one step from the start, then everything two steps away (see {{bfs-tree}}), and anything else processed in arrival order."
+          }
+        ]
+      },
+      {
+        "title": "PriorityQueue: smallest first",
+        "blocks": [
+          {
+            "text": "A `PriorityQueue<TElement, TPriority>` hands back the entry with the **smallest priority**, whatever order entries went in. Each entry is two things: the element you get back, and the priority it is ordered by. The {{heap}} lesson explains how it works inside."
+          },
+          {
+            "code": "var pq = new PriorityQueue<string, int>();\npq.Enqueue(\"b\", 5);\npq.Enqueue(\"a\", 9);\npq.Enqueue(\"c\", 1);\nstring x = pq.Dequeue();    // \"c\"\nstring y = pq.Peek();       // \"b\"\npq.TryDequeue(out string el, out int pr);\n                            // \"b\" and 5"
+          },
+          {
+            "bullets": [
+              "Element first, priority second. Swapped `int` arguments compile and give wrong answers.",
+              "For largest first, negate the priority: `pq.Enqueue(x, -x)`, or pass a reversed comparer (see the template).",
+              "Equal priorities come out in no guaranteed order.",
+              "It cannot search, remove from the middle, or change a priority. To change one, enqueue the element again with the new priority and skip the old entry when it comes out."
+            ]
+          },
+          {
+            "text": "`Enqueue` and `Dequeue` are O(log n), `Peek` is O(1)."
+          }
+        ]
+      },
+      {
+        "title": "SortedSet and SortedDictionary",
+        "blocks": [
+          {
+            "text": "These keep their contents **in sorted order at all times**, using a balanced {{dfs-tree|binary search tree}}: a branching structure that holds the values in order and stays shallow, so any value is about log2(n) steps from the top. Add, remove and lookup are all O(log n): slower than hashing, but you get order."
+          },
+          {
+            "code": "var ss = new SortedSet<int> { 5, 1, 9 };\nbool a = ss.Add(5);       // false: no dups\nint lo = ss.Min;          // 1\nint hi = ss.Max;          // 9\nss.Remove(1);             // 5, 9\nvar mid = ss.GetViewBetween(4, 8);\n                          // holds only 5"
+          },
+          {
+            "text": "Choose it over a `PriorityQueue` when you need both the smallest and the largest, or must remove an arbitrary value. Two traps: it silently drops duplicates (store `(value, id)` tuples to keep them), and `Min` on an empty `SortedSet<int>` returns 0 instead of throwing.\n\n`SortedDictionary<K, V>` is the same tree with a value on each key. Use it like a `Dictionary`; its `foreach` visits keys in ascending order."
+          }
+        ]
+      },
+      {
+        "title": "Nearest value: floor and ceiling",
+        "blocks": [
+          {
+            "text": "A sorted set can also answer \"which stored value is closest to `x`?\". The **ceiling** of `x` is the smallest element `>= x`. The **floor** is the largest element `<= x`. `SortedSet` has no method named for either. You take a **view**, the part of the set between two bounds (both bounds included), and read its `Min` or `Max`."
+          },
+          {
+            "code": "var ss = new SortedSet<int> { 10, 20, 30 };\nvar up = ss.GetViewBetween(15, int.MaxValue);\nint ceil = up.Min;            // 20\nvar down = ss.GetViewBetween(int.MinValue, 15);\nint floor = down.Max;         // 10\nvar none = ss.GetViewBetween(31, int.MaxValue);\nint cnt = none.Count;         // 0\nint bad = none.Min;           // 0, no error"
+          },
+          {
+            "text": "The last two lines are the trap. When nothing lies in the range the view is empty, and `Min` and `Max` of an empty set return the default value, 0 for `int`. That looks like a real answer. Guard every read with the view's `Count`:"
+          },
+          {
+            "code": "if (up.Count > 0) {\n    int c = up.Min;    // a real element\n}"
+          },
+          {
+            "text": "Because the bounds are included, `x` itself comes back when it is in the set: the ceiling of 20 is 20.\n\nA view's `Count` is not guaranteed to be O(1). When speed matters, test the whole set instead of the view: a ceiling of `x` exists exactly when `ss.Count > 0 && ss.Max >= x`, and a floor when `ss.Count > 0 && ss.Min <= x`."
+          }
+        ]
+      },
+      {
+        "title": "What can be a key",
+        "blocks": [
+          {
+            "text": "Hash containers decide \"is this the same key?\" by comparing keys for equality. Numbers, `char`, `string` and tuples compare by **value**: equal contents mean the same key. Arrays and lists compare by **reference**: two separate array objects are never equal, even when they hold the same numbers."
+          },
+          {
+            "code": "var bad = new HashSet<int[]>();\nbad.Add(new[] { 1, 2 });\nbool a = bad.Contains(new[] { 1, 2 });\n                               // false\n\nvar good = new HashSet<(int, int)>();\ngood.Add((1, 2));\nbool b = good.Contains((1, 2));  // true"
+          },
+          {
+            "text": "For a grid cell use an `(r, c)` tuple. For a variable-length sequence build a string key such as `string.Join(\",\", arr)`. Tuples also order themselves by first item, then second, which is why they work inside a `SortedSet` and as a `PriorityQueue` priority."
+          }
+        ]
+      },
+      {
+        "title": "Mistakes after time away from C#",
+        "blocks": [
+          {
+            "bullets": [
+              "Arrays and strings have `Length`. Every collection has `Count`.",
+              "`new List<int>(n)` is an **empty** list with room for n. `list[0]` throws. `new int[n]` is n zeros.",
+              "`new List<int>[n]` is an array of n nulls. Each slot needs its own `new List<int>()`.",
+              "`new int[n][]` is n null rows. `new int[n, m]` is one block, read as `a[i, j]`.",
+              "For `int[n, m]` the sizes are `a.GetLength(0)` and `a.GetLength(1)`. `a.Length` is n * m.",
+              "Convert with `list.ToArray()` and `new List<int>(arr)`. Both copy, O(n).",
+              "Adding to or removing from a `List` inside a `foreach` over it throws on the next step.",
+              "`var b = a;` copies the reference, not the list. Use `new List<int>(a)` for a real copy.",
+              "Coming from Java: the indexer does not return null for a missing key. It throws."
+            ]
+          },
+          {
+            "text": "The copy rule bites in backtracking, a search that builds each candidate answer in one working list, adding and removing items as it goes (see {{backtracking-basic}}): `res.Add(path)` stores the same list you keep changing, so every saved result ends up identical. Store `new List<int>(path)`."
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "List   Add, [i], remove last    O(1)\nList   Insert, Remove, Contains O(n)\nDictionary, HashSet: all        O(1)\nStack, Queue: all               O(1)\nPriorityQueue Enqueue, Dequeue  O(log n)\nPriorityQueue Peek              O(1)\nSortedSet Add, Remove, Contains O(log n)\nLinkedList add, remove a node   O(1)"
+          },
+          {
+            "text": "The hash O(1) is an average and includes hashing the key, so a string key of length L costs O(L) per operation. The O(1) for `Add`, `Push` and `Enqueue` is amortised. Everything holds n items in O(n) space."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Seen-before or membership tests while scanning: `HashSet<T>`, using the bool returned by `Add`.",
+      "Counting, grouping or value-to-index lookups: `Dictionary<K, V>` with `GetValueOrDefault` or `TryGetValue`.",
+      "Process in arrival order (BFS, streams): `Queue<T>`. Most recent first (matching brackets, undo, DFS): `Stack<T>`.",
+      "Repeatedly take the smallest or largest of a changing set: `PriorityQueue<TElement, TPriority>`.",
+      "Need both ends, ordered iteration, or removal of arbitrary values in O(log n): `SortedSet<T>` or `SortedDictionary<K, V>`.",
+      "Grid cells or pairs as keys: tuples, such as `HashSet<(int r, int c)>`."
+    ],
+    "notWhen": [
+      "If you only append and index, use `List<T>` or an array; a `LinkedList<T>` only pays off when you keep node references and need O(1) removal from the middle (LRU cache).",
+      "If you must remove arbitrary elements or read the maximum as well as the minimum, use `SortedSet<T>` because `PriorityQueue` only exposes its smallest-priority element.",
+      "If equal values must all be kept in sorted order, a `SortedSet<int>` silently drops the duplicates; use a `PriorityQueue`, or a `SortedSet<(int val, int id)>` with a unique second field.",
+      "If the keys are a small dense range (letters, 0..n-1), use an `int[]` or `bool[]` instead of a hash table (a `Dictionary` or `HashSet`; the {{hash-tables}} lesson shows how one works) because it is simpler and faster."
+    ],
+    "template": "void CheatSheet(int x, int n) {\n    // Dictionary: count by key. GetValueOrDefault gives 0 when missing.\n    var cnt = new Dictionary<int, int>();\n    cnt[x] = cnt.GetValueOrDefault(x) + 1;\n\n    // Safe read: cnt[key] THROWS if the key is missing\n    bool has = cnt.TryGetValue(x, out int cur);\n\n    // HashSet: Add returns false if x was already there\n    var seen = new HashSet<int>();\n    bool isNew = seen.Add(x);\n\n    // List: grows as needed; removing the last item is O(1)\n    var list = new List<int> { 3, 1, 2 };\n    list.RemoveAt(list.Count - 1);\n\n    // Queue: first in, first out (BFS)\n    var q = new Queue<int>();\n    q.Enqueue(x);\n    int front = q.Dequeue();\n\n    // Stack: last in, first out\n    var st = new Stack<int>();\n    st.Push(x);\n    int top = st.Pop();\n\n    // PriorityQueue: (element, priority); smallest priority out first\n    var pq = new PriorityQueue<string, int>();\n    pq.Enqueue(\"task\", 5);\n    string best = pq.Dequeue();\n\n    // Max-heap: reverse the comparer\n    var maxPq = new PriorityQueue<int, int>(\n        Comparer<int>.Create(\n            (a, b) => b.CompareTo(a)));\n\n    // SortedSet: always in order; Min and Max are O(log n)\n    var ss = new SortedSet<int> { 5, 1, 9 };\n    int lo = ss.Min, hi = ss.Max;\n\n    // A tuple as a key: grid cells you've visited\n    var vis = new HashSet<(int r, int c)>();\n    vis.Add((0, x));\n\n    // Jagged array: allocate every row yourself\n    int[][] jag = new int[n][];\n    for (int i = 0; i < n; i++) {\n        jag[i] = new int[n];\n    }\n\n    // Rectangular 2D array: one block, jag[i][j] vs rect[i, j]\n    int[,] rect = new int[n, n];\n}",
+    "templateNotes": [
+      "`cnt[x] = cnt.GetValueOrDefault(x) + 1` is the counting idiom; `cnt[x]++` throws `KeyNotFoundException` the first time a key is seen.",
+      "`TryGetValue` does one lookup and gives both the yes/no answer and the value; `ContainsKey` followed by the indexer does two.",
+      "`seen.Add(x)` returns false when `x` was already present, so one call both tests and inserts.",
+      "`Enqueue(element, priority)`, then `Dequeue()` returns the element with the **smallest** priority. `maxPq` is a max-heap: its comparer `(a, b) => b.CompareTo(a)` compares priorities with the sides swapped, so the largest priority counts as the smallest and comes out first.",
+      "`new int[n][]` creates n null rows, so each row is allocated in the loop. `new int[n, n]` is one block indexed as `rect[i, j]`.",
+      "Lists, sets, queues and stacks use `Count`; arrays use `Length`."
+    ],
+    "walkthrough": "Call `CheatSheet(7, 2)` and read it top to bottom.\n`cnt` is empty, so `GetValueOrDefault(7)` is 0 and `cnt[7]` becomes 1.\n`TryGetValue(7, out cur)` returns true with `cur = 1`.\n`seen.Add(7)` returns true (a second call would return false).\n`list` holds 3, 1, 2. `RemoveAt(list.Count - 1)` drops the final 2 in O(1), leaving 3, 1.\nThe queue and the stack each hold only 7, so `front` and `top` are both 7 and both containers end up empty.\n`pq.Dequeue()` returns the element `task`, not its priority 5.\n`maxPq` stays empty; anything enqueued would come out largest priority first.\n`ss` stores 1, 5, 9 in order, so `lo = 1` and `hi = 9`.\n`vis` contains the tuple (0, 7).\n`jag` starts as two null rows and the loop gives it two rows of two zeros.\n`rect` is a single 2 x 2 block of zeros.",
+    "time": "O(1) hash and end ops; O(log n) heap and tree ops",
+    "space": "O(n)",
+    "complexityWhy": "`Dictionary` and `HashSet` hash straight to a bucket, so add, remove and lookup are O(1) on average (plus the cost of hashing the key, which is O(L) for a string of length L). `List.Add`, `Stack.Push` and `Queue.Enqueue` are O(1) amortised because the backing array doubles when it fills. `List.Insert(0, x)`, `RemoveAt(0)` and `Contains` are O(n) because elements are shifted or scanned. `PriorityQueue` is a heap: `Enqueue` and `Dequeue` are O(log n) and `Peek` is O(1). `SortedSet` and `SortedDictionary` are balanced {{dfs-tree|binary search trees}}, which keep their values in order and stay shallow: add, remove and lookup walk one short path and are O(log n) and enumeration is in sorted order.",
+    "pitfalls": [
+      "Reading `dict[key]` (including `dict[key]++` and `dict[key] += 1`) for a key that is not there throws `KeyNotFoundException`.",
+      "`Pop`, `Dequeue` and `Peek` on an empty container throw `InvalidOperationException`; check `Count > 0` or use `TryPop`, `TryDequeue`, `TryPeek`.",
+      "Swapping the arguments of `pq.Enqueue(element, priority)` compiles silently when both are `int`.",
+      "`new List<int>(n)` sets capacity, not size: `Count` is 0 and `list[0] = 1` throws. `new List<int>[n]` is an array of n nulls.",
+      "Adding to or removing from a `List` inside a `foreach` over it throws `InvalidOperationException` on the next step; loop backwards by index or use `RemoveAll`.",
+      "`HashSet<int[]>` and `Dictionary<int[], V>` compare array references, so two arrays with equal contents are different keys."
+    ],
+    "csharpTips": [
+      "`foreach (var kv in dict)` yields `kv.Key` and `kv.Value`; the order is not guaranteed, so use `SortedDictionary` when you need key order.",
+      "`pq.TryDequeue(out var item, out var prio)` gives you both the element and its priority; plain `Dequeue()` returns only the element.",
+      "Tuples have value equality and compare field by field, so `(int, int)` works as a dictionary key and as a `SortedSet` element.",
+      "`list[^1]` reads the last element of a `List<T>` or an array; `stack.Peek()` and `queue.Peek()` look without removing."
+    ]
+  },
+  "problems": [
+    {
+      "id": "csharp-collections-p1",
+      "title": "First value seen twice",
+      "difficulty": "Easy",
+      "prompt": "Given an array of non-negative ints, return the first value that turns up a second time as you scan left to right, or -1 if every value is distinct. For `[4, 2, 7, 2, 4]` the answer is 2: its second occurrence (index 3) comes before the second 4 (index 4).",
+      "insight": "**Key insight:** You only need to know whether a value has been seen before, never how often or where, so a `HashSet<int>` is the whole state. `seen.Add(x)` returns false when `x` is already present, so one call both records the value and detects the repeat, and the first false is the answer.\n\nYou only need to know whether a value has been seen, never how often or where, so a `HashSet<int>` is enough. `Add` returns false when the value is already present, so one call both checks and records; no separate `Contains` is needed.",
+      "code": "int FirstRepeated(int[] nums) {\n    var seen = new HashSet<int>();\n    foreach (int x in nums) {\n        if (!seen.Add(x)) return x;\n    }\n    return -1;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the array length. One pass with a single O(1) average `Add` per value. In the worst case (all values distinct) the set ends up holding all n values."
+    },
+    {
+      "id": "csharp-collections-p2",
+      "title": "Balanced brackets",
+      "difficulty": "Easy",
+      "prompt": "Given a string made only of the characters `( ) [ ] { }`, return true if every bracket is closed by the matching kind in the right order. `{[()]}` is balanced; `([)]` and `((` are not. The empty string is balanced.",
+      "insight": "**Key insight:** A closer must match the most recently opened bracket that is still open, which is exactly what a stack hands back, last in first out. Push openers; on a closer, pop and compare with `close[c]`, and a failed `TryPop` means a closer arrived with nothing open. At the end `st` must be empty, otherwise some opener was never closed.\n\nA closer must match the **most recent** unclosed opener, which is exactly what a stack hands back. A `Dictionary<char, char>` from closer to opener replaces a three-way `if`, and `TryPop` covers a closer arriving with nothing open, without a separate `Count` check. At the end the stack must be empty, or some openers were never closed.",
+      "code": "bool IsBalanced(string s) {\n    var close = new Dictionary<char, char> {\n        [')'] = '(', [']'] = '[', ['}'] = '{'\n    };\n    var st = new Stack<char>();\n    foreach (char c in s) {\n        if (close.TryGetValue(c, out char open)) {\n            if (!st.TryPop(out char top)\n                || top != open) {\n                return false;\n            }\n        } else {\n            st.Push(c);\n        }\n    }\n    return st.Count == 0;\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the string. Each character does one O(1) dictionary lookup and at most one push or pop. The stack holds at most n characters (a string made entirely of openers)."
+    },
+    {
+      "id": "csharp-collections-p3",
+      "title": "Top k frequent values",
+      "difficulty": "Medium",
+      "prompt": "Given an int array and `k`, return the `k` values that occur most often, most frequent first. Assume the answer is unique and `k` is at most the number of distinct values. For `[1, 1, 1, 2, 2, 3]` and `k = 2` return `[1, 2]`.",
+      "insight": "**Key insight:** Count with `cnt`, then keep the `k` largest counts in a {{heap|min-heap}} `pq` capped at `k`: its top is the weakest of the current top `k`, so when the heap grows past `k`, `Dequeue` throws out exactly the value that no longer belongs. What survives is the answer, emerging smallest count first, which is why `res` is filled from the back.\n\nCount with a `Dictionary` using the `GetValueOrDefault` idiom. To keep the `k` **largest** counts, use a **min**-heap capped at `k` entries with the count as the priority: its smallest entry is the weakest of the current top `k`, which is exactly the one to throw out when a better candidate arrives. Whenever the heap grows past `k`, `Dequeue` removes that least frequent value.\n\nWhat survives is the top `k`. They come out smallest count first, so the result is filled from the back to put the most frequent first.\n\nThe trace runs the example. Each row is one distinct value arriving with its count, and the heap is written as count:value with the smallest count first. A `Dictionary` may hand the values over in a different order; the result is the same.",
+      "code": "int[] TopKFrequent(int[] nums, int k) {\n    var cnt = new Dictionary<int, int>();\n    foreach (int x in nums) {\n        cnt[x] = cnt.GetValueOrDefault(x) + 1;\n    }\n    var pq = new PriorityQueue<int, int>();\n    foreach (var kv in cnt) {\n        pq.Enqueue(kv.Key, kv.Value);\n        if (pq.Count > k) pq.Dequeue();\n    }\n    var res = new int[pq.Count];\n    for (int i = res.Length - 1; i >= 0; i--) {\n        res[i] = pq.Dequeue();\n    }\n    return res;\n}",
+      "time": "O(n + m log k)",
+      "space": "O(m)",
+      "complexityWhy": "n is the array length and m the number of distinct values. Counting is O(n). Each distinct value is enqueued once and dequeued at most once on a heap that never exceeds k + 1 entries, so the heap work is O(m log k). The dictionary holds m entries and the heap at most k + 1. Sorting the m distinct values by count also works, at O(n + m log m); the capped heap is better when `k` is much smaller than m.",
+      "trace": "nums = [1, 1, 1, 2, 2, 3], k = 2\n\nvalue  count  heap after (count:value)\n1      3      3:1\n2      2      2:2  3:1\n3      1      1:3  2:2  3:1\n              over k: Dequeue drops 1:3\n\nDequeue gives 2, into res[1]\nDequeue gives 1, into res[0]\nres = [1, 2]"
+    },
+    {
+      "id": "csharp-collections-p4",
+      "title": "LRU cache",
+      "difficulty": "Medium",
+      "prompt": "Design a cache with a fixed capacity of at least 1. `Get(key)` returns the stored value, or -1 if the key is absent. `Put(key, val)` inserts or updates. Both count as a use of the key. When inserting a new key into a full cache, evict the least recently used key first. Both operations must run in O(1).",
+      "insight": "**Key insight:** `LinkedList<int>` can unlink any node in O(1), but only if you already hold the node, so `nodes` maps each key to its `LinkedListNode`. `Touch` unlinks the key's old node and adds a fresh one at the front, so the least recently used key is always `order.Last`. The list stores keys, not values, so eviction knows what to delete from `vals` and `nodes`.\n\nA `Dictionary` finds a key in O(1) but knows nothing about recency. A `LinkedList<int>` of keys keeps recency order (front = most recent, back = least recent) and can unlink any node in O(1), but only **if you hold the node**. So a second dictionary maps each key to its `LinkedListNode<int>`. A use (`Touch`) unlinks the key's old node, if it has one, and adds a new node at the front; eviction reads `order.Last`.\n\nThe list stores **keys**, not values, because eviction starts from the list and must know which key to remove from both dictionaries. `Put` evicts only when the key is new **and** the cache is full: updating an existing key does not grow the cache, so nothing has to leave.\n\nThe trace uses capacity 2. Each row is one call, what it returns, and the recency list afterwards with the most recent key first.",
+      "code": "class LRUCache {\n    int cap;\n    LinkedList<int> order = new();\n    Dictionary<int, int> vals = new();\n    Dictionary<int, LinkedListNode<int>> nodes\n        = new();\n    public LRUCache(int cap) { this.cap = cap; }\n\n    void Touch(int key) {\n        if (nodes.TryGetValue(key, out var n)) {\n            order.Remove(n);\n        }\n        nodes[key] = order.AddFirst(key);\n    }\n\n    public int Get(int key) {\n        if (!vals.TryGetValue(key, out int v)) {\n            return -1;\n        }\n        Touch(key);\n        return v;\n    }\n\n    public void Put(int key, int val) {\n        if (!vals.ContainsKey(key)\n            && vals.Count == cap) {\n            int old = order.Last.Value;\n            order.RemoveLast();\n            vals.Remove(old);\n            nodes.Remove(old);\n        }\n        vals[key] = val;\n        Touch(key);\n    }\n}",
+      "time": "O(1) per operation",
+      "space": "O(capacity)",
+      "complexityWhy": "Every dictionary operation is O(1) on average, and `Remove(node)`, `AddFirst` and `RemoveLast` on a `LinkedList` are O(1) because no search is needed. Removing a key from the list by value would be an O(n) scan, which is exactly why the nodes are stored. The two dictionaries and the list each hold at most capacity entries.",
+      "trace": "capacity 2\n\ncall         returns  list, front first\nPut(1, 10)            1\nPut(2, 20)            2  1\nGet(1)       10       1  2\nPut(3, 30)            3  1   evicts 2\nGet(2)       -1       3  1\nPut(1, 11)            1  3   update only"
+    }
+  ],
+  "questions": [
+    {
+      "id": "csharp-collections-q01",
+      "deskPractice": {
+        "problemID": "hash-tables-p1",
+        "prompt": "Adapt Two Sum to keep the first index of each value with TryAdd. Test [2, 2, 5] with a target of 7."
+      },
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "While scanning `nums` you want `first[x]` to hold the index of the **first** occurrence of each value `x`, with one lookup per element. Which call belongs in the loop body?",
+      "options": [
+        "`first[x] = i;`",
+        "`first.Add(x, i);`",
+        "`first.TryAdd(x, i);`",
+        "`first.GetValueOrDefault(x, i);`"
+      ],
+      "answer": 2,
+      "explanation": "`TryAdd` inserts only when the key is absent and returns false otherwise, so the first index is kept and nothing throws. The indexer setter overwrites, so you would end up with the **last** index. `Add` throws `ArgumentException` on the second occurrence of a value. `GetValueOrDefault` only reads; it never stores anything in the dictionary.",
+      "after": 3
+    },
+    {
+      "id": "csharp-collections-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Jobs arrive over time, each with a deadline (deadlines can repeat). You repeatedly pull out the job with the earliest deadline, and you never look up or remove any other job. Which container fits best?",
+      "options": [
+        "`Queue<string>` of job names",
+        "`SortedSet<int>` of deadlines",
+        "`List<int>` re-sorted with `Sort()` per pull",
+        "`PriorityQueue<string, int>`"
+      ],
+      "answer": 3,
+      "explanation": "A `PriorityQueue<string, int>` with the deadline as priority returns the earliest job in O(log n) per `Enqueue` and `Dequeue`, and it holds equal priorities without complaint. A `SortedSet<int>` of deadlines silently drops a repeated deadline (and has nowhere to keep the job name). A `Queue` returns jobs in arrival order, not deadline order. Re-sorting a `List` before each pull costs O(n log n) every time.",
+      "after": 7
+    },
+    {
+      "id": "csharp-collections-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "A window of the last `k` readings slides over a stream (values can repeat). After every step you must report both the smallest and the largest reading in the window, and the reading that leaves the window must be removed. Which container supports all of that in O(log k) per step?",
+      "options": [
+        "`PriorityQueue<int, int>`",
+        "`SortedSet<int>`",
+        "`SortedSet<(int val, int idx)>`",
+        "`HashSet<(int val, int idx)>`"
+      ],
+      "answer": 2,
+      "explanation": "A `SortedSet` of `(val, idx)` tuples offers `Min` and `Max`, and `Remove((val, idx))` deletes exactly the reading that leaves, all in O(log k); the index makes equal values distinct. `PriorityQueue` looks right but only exposes its smallest-priority element: no maximum and no efficient removal of an arbitrary entry. A plain `SortedSet<int>` collapses duplicates, so removing a departing 5 would also erase a 5 that is still in the window. A `HashSet` has no order at all.",
+      "after": 9
+    },
+    {
+      "id": "csharp-collections-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A BFS explores an unbounded grid where coordinates can reach a billion in either direction, but only a few thousand cells are ever visited. What should the visited set be?",
+      "options": [
+        "`HashSet<int[]>` holding `new[] { r, c }`",
+        "`HashSet<(int r, int c)>`",
+        "`bool[,]` sized to the coordinate range",
+        "`List<(int r, int c)>` with `Contains`"
+      ],
+      "answer": 1,
+      "explanation": "Tuples have value equality and a matching hash code, so `seen.Add((r, c))` and `seen.Contains((r, c))` are O(1) on average and memory grows only with the cells visited. `HashSet<int[]>` compiles but compares array **references**, so a freshly built `new[] { r, c }` is never found and cells are revisited forever. A `bool[,]` covering a range of billions cannot be allocated. `List.Contains` is a linear scan, which makes the search quadratic.",
+      "after": 9
+    },
+    {
+      "id": "csharp-collections-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "To find how many intervals are open at the same time, you record `+1` at each interval start time and `-1` at each end time (times repeat, so deltas for the same time must be summed). Then you walk the distinct times in ascending order keeping a running total. This technique is called a sweep line. Which container does both jobs directly?",
+      "options": [
+        "`Dictionary<int, int>`",
+        "`SortedSet<int>`",
+        "`PriorityQueue<int, int>`",
+        "`SortedDictionary<int, int>`"
+      ],
+      "answer": 3,
+      "explanation": "`SortedDictionary<int, int>` lets you add a delta to the entry for a time in O(log n), and a `foreach` over it visits the keys in ascending order. A plain `Dictionary` accumulates just as well but enumerates in no guaranteed order, so the keys would need a separate sort. A `SortedSet<int>` keeps the times ordered but has nowhere to store the delta. A `PriorityQueue` cannot find an existing time to add to it; it would only pile up duplicate entries.",
+      "after": 7
+    },
+    {
+      "id": "csharp-collections-q06",
+      "deskPractice": {
+        "problemID": "csharp-collections-p4",
+        "prompt": "Use a dictionary lookup to find the node to move to the front."
+      },
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "An LRU cache must, in O(1), move a key that was just used to the most-recent end of its recency order and evict from the least-recent end. Keys in the middle of the order are used all the time. Which combination works?",
+      "options": [
+        "`Dictionary` of `LinkedListNode<int>` plus a `LinkedList<int>`",
+        "`Dictionary<int, int>` plus a `Queue<int>` of keys",
+        "`Dictionary<int, int>` plus a `List<int>` of keys",
+        "`SortedDictionary<int, int>` keyed by the cache key"
+      ],
+      "answer": 0,
+      "explanation": "With each key's `LinkedListNode` stored in a dictionary, `list.Remove(node)` and `list.AddFirst(...)` are both O(1), and the eviction victim is `list.Last`. A `Queue` looks natural for oldest-out-first, but it cannot pull an entry out of its middle when a key is used again. A `List<int>` can, but `Remove` and `RemoveAt` shift elements, which is O(n). A `SortedDictionary` orders by key, which has nothing to do with recency, and costs O(log n) anyway.",
+      "after": 18
+    },
+    {
+      "id": "csharp-collections-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "You build a `List<int>` of `n` items by calling `list.Insert(0, x)` once per item. What does that cost?",
+      "options": [
+        "O(1) amortised per call, O(n) total",
+        "O(log n) per call, O(n log n) total",
+        "O(n) per call at worst, O(n^2) total",
+        "O(n) only on a resize, O(n) total"
+      ],
+      "answer": 2,
+      "explanation": "`Insert(0, x)` shifts every existing element one slot to the right, so the i-th call costs O(i) and the total is 1 + 2 + ... + n = O(n^2). The amortised O(1) argument belongs to `Add`, which writes at the end and pays O(n) only on the occasional resize. If you need the items in reverse order, `Add` them all and call `list.Reverse()` once, for O(n) in total.",
+      "after": 2
+    },
+    {
+      "id": "csharp-collections-q08",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the frequency-counting loop from memory, then trace it on [4, 4, 7]."
+      },
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Top-k frequent: count `n` values into a `Dictionary` (there are `m` distinct values), then enqueue each distinct value into a min-heap keyed on its count, dequeuing whenever the heap holds more than `k` entries. What is the tightest bound on the time?",
+      "options": [
+        "O(n log n)",
+        "O(n + m log k)",
+        "O(n + m log m)",
+        "O(n + k log m)"
+      ],
+      "answer": 1,
+      "explanation": "Counting is O(n) with O(1) average dictionary updates. Each of the `m` distinct values is enqueued once and dequeued at most once, and the heap never holds more than k + 1 entries, so every heap operation is O(log k): O(m log k) altogether. O(n + m log m) is what you pay if you sort all the distinct values or let the heap grow to `m`. O(n + k log m) describes a different method (build one heap from all `m` values in a single step, called heapify, then dequeue `k` times).",
+      "after": 17
+    },
+    {
+      "id": "csharp-collections-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A BFS on a graph with `V` nodes and `E` edges uses a `List<int>` as its queue: `int u = list[0]; list.RemoveAt(0);`. Nodes are marked visited when they are added. What is the worst-case total time?",
+      "options": [
+        "O(V + E)",
+        "O((V + E) log V)",
+        "O(V * E)",
+        "O(V^2 + E)"
+      ],
+      "answer": 3,
+      "explanation": "`RemoveAt(0)` shifts every remaining element left, so it costs O(current length). Each node is removed once and the list can hold nearly `V` nodes at a time (for example a star graph, one centre node joined directly to every other node, started from its centre), giving O(V^2) for the removals plus O(E) for scanning edges. With a real `Queue<int>`, `Dequeue` is O(1) and the total is the usual O(V + E) of a breadth-first search (see {{bfs-graph}}). No sorted structure is involved, so there is no log factor.",
+      "after": 11
+    },
+    {
+      "id": "csharp-collections-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Dijkstra's shortest-path algorithm repeatedly takes the unfinished node with the smallest known distance from a `PriorityQueue<int, long>`. The queue cannot lower a node's priority in place, so every time an edge shortens a neighbour's distance a new entry is enqueued, and out-of-date entries are skipped when dequeued. For a connected graph with `V` nodes and `E` edges, which statement is right?",
+      "options": [
+        "O(V log V) time; the heap holds at most V entries",
+        "O(E log E) time; the heap can hold O(E) entries",
+        "O(E + V log V) time; the heap can hold O(E) entries",
+        "O(V^2) time; the heap holds at most V entries"
+      ],
+      "answer": 1,
+      "explanation": "{{bfs-graph|Dijkstra's algorithm}} finds the shortest distance from one node to every other node when edges have different lengths: it repeatedly takes the unfinished node with the smallest known distance and checks whether each edge leaving it gives a neighbour a shorter distance (a successful check is called a relaxation). Each edge can cause one successful relaxation and therefore one `Enqueue`, so the heap can grow to O(E) entries and every operation costs O(log E). That is O(E log E) overall, which is the same order as O(E log V) because E is at most V^2. The claims that the heap holds at most V entries assume decrease-key (lowering the priority of an entry that is already in the heap), which this class does not offer. O(E + V log V) needs a Fibonacci heap, a more elaborate heap that .NET does not provide and whose decrease-key is O(1), and O(V^2) is the version that scans an array for the smallest distance, with no heap at all.",
+      "after": 14
+    },
+    {
+      "id": "csharp-collections-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "`set` is a `SortedSet<int>` holding `n` values. What does this loop cost in total?",
+      "code": "long sum = 0;\nfor (int k = 0; k < set.Count; k++) {\n    sum += set.ElementAt(k);\n}",
+      "options": [
+        "O(n)",
+        "O(n log n)",
+        "O(n^2)",
+        "O(n^2 log n)"
+      ],
+      "answer": 2,
+      "explanation": "`SortedSet` has no indexer. `ElementAt` is the LINQ extension, and on a collection that is not a list it starts a fresh in-order enumeration and steps forward `k` times. That is O(k) per call, so the loop costs 0 + 1 + ... + (n - 1) = O(n^2). A `SortedSet` is a balanced {{dfs-tree|binary search tree}}, and O(n log n) would be right if each call were a single walk down that tree, but the tree cannot jump to the k-th element. One `foreach (int x in set)` visits everything in sorted order in O(n).",
+      "after": 18
+    },
+    {
+      "id": "csharp-collections-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "You call `list.Add(x)` `n` times on a `List<int>` that starts empty with the default capacity. Which statement is accurate?",
+      "options": [
+        "O(n) total, though one `Add` can cost O(n)",
+        "O(n) total, and every `Add` is O(1) worst case",
+        "O(n log n) total, since it resizes log n times",
+        "O(n^2) total, since each `Add` copies the array"
+      ],
+      "answer": 0,
+      "explanation": "When the backing array is full, `Add` allocates one twice as large and copies everything across, which is O(n) for that single call. Because the capacity doubles, the copies add up to 1 + 2 + 4 + ... < 2n, so the total is O(n) and each `Add` is O(1) **amortised**, not worst case. There are about log n resizes, but their costs form a geometric series rather than log n equal charges. Copying on every `Add` would be O(n^2); that is what growing by a fixed amount would cause.",
+      "after": 2
+    },
+    {
+      "id": "csharp-collections-q13",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the frequency-counting loop from memory, then trace it on [4, 4, 7]."
+      },
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the counting loop so that `cnt` maps each character of `s` to the number of times it occurs.",
+      "code": "var cnt = new Dictionary<char, int>();\nforeach (char ch in s) {\n    cnt[ch] = [[1]] + 1;\n}",
+      "blanks": [
+        {
+          "options": [
+            "cnt[ch]",
+            "cnt.GetValueOrDefault(ch)",
+            "cnt.ContainsKey(ch)",
+            "cnt.TryAdd(ch, 0)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`GetValueOrDefault(ch)` returns the stored count, or 0 (the default `int`) when the key is missing, so the first occurrence stores 1. Reading `cnt[ch]` for a key that is not there throws `KeyNotFoundException`; only the indexer **setter** may create a key. `ContainsKey` and `TryAdd` return a `bool`, and `bool + 1` does not compile.",
+      "after": 3
+    },
+    {
+      "id": "csharp-collections-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the BFS loop. `g` is a `List<int>[]` adjacency list and `seen` is a `HashSet<int>` that already contains `start`.",
+      "code": "var q = new Queue<int>();\nq.Enqueue(start);\nwhile ([[1]]) {\n    int u = [[2]];\n    foreach (int v in g[u]) {\n        if ([[3]]) q.Enqueue(v);\n    }\n}",
+      "blanks": [
+        {
+          "options": [
+            "q.Count > 0",
+            "q.Length > 0",
+            "q.Count >= 0",
+            "q != null"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "q.Peek()",
+            "q.Dequeue()",
+            "q.Pop()",
+            "q[0]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "seen.Contains(v)",
+            "!seen.Add(v)",
+            "seen.Add(v)"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`Queue<T>` exposes `Count` (only arrays have `Length`) and the loop must stop when the queue is empty; `Count >= 0` and `q != null` are always true, so `Dequeue` would eventually throw on an empty queue. `Dequeue()` removes and returns the front, whereas `Peek()` only looks, so the loop would never end; `Queue` has no `Pop` and no indexer. `seen.Add(v)` returns true only when `v` was not yet in the set, so it tests and marks in one call. `Contains(v)` and `!seen.Add(v)` are true only for nodes that were already visited.",
+      "after": 5
+    },
+    {
+      "id": "csharp-collections-q15",
+      "deskPractice": {
+        "problemID": "csharp-strings-sorting-p3",
+        "prompt": "Build the dictionary of anagram groups. Trace where \"eat\" and \"tea\" go."
+      },
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the loop that groups the words by their length.",
+      "code": "var m = new Dictionary<int, List<string>>();\nforeach (string w in words) {\n    if (![[1]](w.Length, out var grp)) {\n        grp = new List<string>();\n        [[2]];\n    }\n    grp.Add(w);\n}",
+      "blanks": [
+        {
+          "options": [
+            "m.TryGetValue",
+            "m.ContainsKey",
+            "m.TryAdd",
+            "m.GetValueOrDefault"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "m.Add(grp)",
+            "m[w.Length] = grp",
+            "m[w.Length].Add(w)",
+            "grp.Add(w)"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "`TryGetValue` is the only one of these with a `(key, out value)` shape: it returns false and sets `grp` to null when the length has no list yet. `ContainsKey` takes just a key, and `TryAdd` and `GetValueOrDefault` take a value rather than an `out` argument. Inside the `if`, the new list must be stored under its key with the indexer setter. `m[w.Length].Add(w)` reads a missing key and throws, `m.Add` needs both a key and a value, and adding to `grp` without storing it leaves the dictionary empty.",
+      "after": 3
+    },
+    {
+      "id": "csharp-collections-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Stones are smashed two at a time, always the two heaviest: equal stones both vanish, otherwise the difference goes back in. Complete the max-heap code that returns the weight of the last stone, or 0 if none is left.",
+      "code": "var pq = new PriorityQueue<int, int>();\nforeach (int w in stones) pq.Enqueue(w, [[1]]);\nwhile (pq.Count > 1) {\n    int a = pq.Dequeue(), b = pq.Dequeue();\n    if (a != b) pq.Enqueue(a - b, [[2]]);\n}\nreturn pq.Count == 0 ? 0 : [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "w",
+            "-w",
+            "0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a - b",
+            "b - a",
+            "-a"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "pq.Count",
+            "-pq.Peek()",
+            "pq.Peek()"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`PriorityQueue` is a min-heap on the priority, so the heaviest stone comes out first only if its priority is the **negated** weight. `a` is dequeued first, so `a >= b`; the new stone weighs `a - b` and its priority must be the negation of that, `b - a`. Using `a - b` or `-a` as the priority files the stone in the wrong place in the heap. `Peek()` returns the element, which is the weight itself; negating it confuses the element with its priority.",
+      "after": 6
+    },
+    {
+      "id": "csharp-collections-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Merge the sorted arrays in `int[][] a` into one sorted list. The heap holds positions `(i, j)`, meaning `a[i][j]`, prioritised by that value. Complete it.",
+      "code": "var pq = new PriorityQueue<(int i, int j), int>();\nfor (int i = 0; i < a.Length; i++) {\n    if (a[i].Length == 0) continue;\n    pq.Enqueue((i, 0), a[i][0]);\n}\nvar res = new List<int>();\nwhile (pq.TryDequeue(out var p, out int val)) {\n    res.Add([[1]]);\n    int j = p.j + 1;\n    if (j < a[p.i].Length) {\n        pq.Enqueue([[2]], [[3]]);\n    }\n}\nreturn res;",
+      "blanks": [
+        {
+          "options": [
+            "val",
+            "p.i",
+            "p.j"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "(p.i, p.j)",
+            "(p.i, j)",
+            "(j, p.i)"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "a[p.i][p.j]",
+            "val + 1",
+            "a[p.i][j]",
+            "a[j][p.i]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`TryDequeue(out element, out priority)` returns false when the heap is empty and otherwise hands back both parts: `p` is the position and `val` is its priority, which is the array value, so `val` goes into the result (`p.i` and `p.j` are positions, not data). The successor is the next column of the **same** array, so the element is `(p.i, j)` and its priority is `a[p.i][j]`. Re-enqueueing `(p.i, p.j)` never advances and loops forever, and `val + 1` invents a value that may not be in the array.",
+      "after": 13
+    },
+    {
+      "id": "csharp-collections-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines to return the k-th largest value in `nums` (1 <= k <= nums.Length) using a min-heap that holds at most `k` values at the end of each iteration.",
+      "lines": [
+        "var pq = new PriorityQueue<int, int>();",
+        "foreach (int x in nums) {",
+        "    pq.Enqueue(x, x);",
+        "    if (pq.Count > k) pq.Dequeue();",
+        "}",
+        "return pq.Peek();"
+      ],
+      "explanation": "The heap keeps the `k` largest values seen so far, so its minimum is the k-th largest. Each value is enqueued first and then, if the heap has grown to k + 1 entries, the smallest is thrown away. Checking the size before enqueueing leaves k + 1 values in the heap at the end, so `Peek()` would return the (k+1)-th largest. `Peek()` after the loop reads the smallest survivor without removing it; the total cost is O(n log k).",
+      "after": 6
+    },
+    {
+      "id": "csharp-collections-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`st` is a `Stack<int>` and `tokens` is a valid postfix expression: each operator comes **after** its two operands, so the tokens `8`, `6`, `2`, `-`, `/` mean 8 / (6 - 2). The only operators are `-` and `/`. Arrange the body of `foreach (string t in tokens) { ... }`.",
+      "lines": [
+        "if (int.TryParse(t, out int num)) {",
+        "    st.Push(num);",
+        "    continue;",
+        "}",
+        "int b = st.Pop(), a = st.Pop();",
+        "st.Push(t == \"-\" ? a - b : a / b);"
+      ],
+      "explanation": "A number is pushed and the iteration ends with `continue`; anything else is an operator. The right operand was pushed last, so it is popped **first** into `b` and then `a`; for `-` and `/` that order matters. The result goes back on the stack for later operators to use. The pop line cannot come before the number check, because it would pop operands for a token that is itself an operand.",
+      "after": 5
+    },
+    {
+      "id": "csharp-collections-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "An LRU cache keeps `LinkedList<(int key, int val)> order` (front = most recent) and a dictionary `map` from each key to its list node. Arrange the body of `Put(int key, int val)` for a capacity `cap` of at least 1.",
+      "lines": [
+        "if (map.TryGetValue(key, out var node)) {",
+        "    order.Remove(node);",
+        "} else if (map.Count == cap) {",
+        "    map.Remove(order.Last.Value.key);",
+        "    order.RemoveLast();",
+        "}",
+        "map[key] = order.AddFirst((key, val));"
+      ],
+      "explanation": "An existing key only needs its old node unlinked; a new key arriving at full capacity must evict first. Eviction has to read `order.Last` for the victim's key **before** `RemoveLast()`, otherwise the key removed from `map` belongs to a different entry. Only after both cases are handled is the fresh node added at the front and stored in `map`, which covers insert and update alike. Running the `AddFirst` line first would make `TryGetValue` succeed for every key and immediately unlink the node just added.",
+      "after": 18
+    },
+    {
+      "id": "csharp-collections-q21",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the frequency-counting loop from memory, then trace it on [4, 4, 7]."
+      },
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "This should return the value that occurs most often in a non-empty array (any one of them on a tie). Tap the buggy line.",
+      "code": "int MostCommon(int[] nums) {\n    var cnt = new Dictionary<int, int>();\n    int best = nums[0];\n    foreach (int x in nums) {\n        cnt[x]++;\n        if (cnt[x] > cnt[best]) best = x;\n    }\n    return best;\n}",
+      "bugLine": 5,
+      "fix": "cnt[x] = cnt.GetValueOrDefault(x) + 1;",
+      "explanation": "`cnt[x]++` reads `cnt[x]` before writing it, and reading a missing key throws `KeyNotFoundException`, so this fails on the very first element. `GetValueOrDefault(x)` returns 0 for a missing key, and the indexer **setter** is allowed to create it. The comparison on the next line is safe: `best` starts as `nums[0]`, which is counted in the first iteration before `cnt[best]` is ever read.",
+      "after": 3
+    },
+    {
+      "id": "csharp-collections-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return a list whose element `i` is the sum of `a[0..i]` inclusive. Tap the buggy line.",
+      "code": "List<int> Prefix(int[] a) {\n    var pre = new List<int>(a.Length);\n    int sum = 0;\n    for (int i = 0; i < a.Length; i++) {\n        sum += a[i];\n        pre[i] = sum;\n    }\n    return pre;\n}",
+      "bugLine": 6,
+      "fix": "pre.Add(sum);",
+      "explanation": "The constructor argument is a **capacity**: it reserves room, but `Count` stays 0, so `pre[i] = sum` throws `ArgumentOutOfRangeException` on the first iteration. The indexer can only overwrite positions below `Count`; `Add` is what grows the list. Reserving the capacity up front is legitimate and even avoids resizes, so that line is fine. An array is different: `new int[n]` really does have n elements that can be assigned by index.",
+      "after": 10
+    },
+    {
+      "id": "csharp-collections-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "`g[u]` lists the edges leaving node `u` as `(int to, int w)` tuples with non-negative weights. This should fill `dist` with the shortest distance from `src` to every node, leaving `int.MaxValue` for unreachable nodes. Tap the buggy line.",
+      "code": "var dist = new int[n];\nArray.Fill(dist, int.MaxValue);\ndist[src] = 0;\nvar pq = new PriorityQueue<int, int>();\npq.Enqueue(src, 0);\nwhile (pq.TryDequeue(out int u, out int d)) {\n    if (d > dist[u]) continue;\n    foreach (var (v, w) in g[u]) {\n        int nd = d + w;\n        if (nd >= dist[v]) continue;\n        dist[v] = nd;\n        pq.Enqueue(nd, v);\n    }\n}",
+      "bugLine": 12,
+      "fix": "pq.Enqueue(v, nd);",
+      "explanation": "The signature is `Enqueue(element, priority)`. Here the element is the node and the priority is its tentative distance, but the buggy line passes them the other way round. Both are `int`, so it compiles, and the next `TryDequeue` then treats a distance as a node and a node id as a distance. The earlier `Enqueue(src, 0)` has the right order. The `d > dist[u]` test is the correct way to skip stale entries, since the queue cannot update a priority in place.",
+      "after": 14
+    },
+    {
+      "id": "csharp-collections-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Select the snippet that correctly builds an undirected adjacency list for nodes `0..n-1` from `int[][] edges`.",
+      "optionsAreCode": true,
+      "options": [
+        "var g = new List<int>[n];\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}",
+        "var g = new List<int>[n];\nArray.Fill(g, new List<int>());\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}",
+        "var g = new List<int>[n];\nfor (int i = 0; i < n; i++) g[i] = new();\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}",
+        "var g = new List<List<int>>(n);\nforeach (var e in edges) {\n    g[e[0]].Add(e[1]);\n    g[e[1]].Add(e[0]);\n}"
+      ],
+      "answer": 2,
+      "explanation": "`new List<int>[n]` creates an array of `n` **null** references, so each slot needs its own new list before anything is added; skipping that throws `NullReferenceException` on the first edge. `Array.Fill(g, new List<int>())` evaluates the `new` once and stores that same list in every slot, so all nodes share one neighbour list. `new List<List<int>>(n)` only sets a capacity: its `Count` is 0, so `g[e[0]]` throws `ArgumentOutOfRangeException`.",
+      "after": 10
+    },
+    {
+      "id": "csharp-collections-q25",
+      "deskPractice": {
+        "problemID": "csharp-collections-p3",
+        "prompt": "Write the frequency-counting loop from memory, then trace it on [4, 4, 7]."
+      },
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`cnt` is a `Dictionary<string, int>`. Select the snippet that returns the count stored for `key`, or 0 when the key is absent, without throwing and without changing the dictionary.",
+      "optionsAreCode": true,
+      "options": [
+        "return cnt[key];",
+        "cnt.TryAdd(key, 0);\nreturn cnt[key];",
+        "return cnt.ContainsKey(key)\n    ? 0 : cnt[key];",
+        "cnt.TryGetValue(key, out int v);\nreturn v;"
+      ],
+      "answer": 3,
+      "explanation": "`TryGetValue` never throws for a missing key: it returns false and sets the `out` variable to the default for its type, which is 0 for `int`, so returning `v` is right either way. `cnt[key]` throws `KeyNotFoundException` when the key is absent. `TryAdd` followed by the indexer returns the right number but inserts a zero entry, which changes the dictionary. The `ContainsKey` version has its branches the wrong way round. `cnt.GetValueOrDefault(key)` is the one-call equivalent of the correct snippet.",
+      "after": 3
+    },
+    {
+      "id": "csharp-collections-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Select the snippet that removes every negative number from `List<int> list` and leaves the rest in their original order.",
+      "optionsAreCode": true,
+      "options": [
+        "foreach (int x in list) {\n    if (x < 0) list.Remove(x);\n}",
+        "for (int i = list.Count - 1; i >= 0; i--) {\n    if (list[i] < 0) list.RemoveAt(i);\n}",
+        "for (int i = 0; i < list.Count; i++) {\n    if (list[i] < 0) list.RemoveAt(i);\n}",
+        "for (int i = list.Count; i > 0; i--) {\n    if (list[i] < 0) list.RemoveAt(i);\n}"
+      ],
+      "answer": 1,
+      "explanation": "Walking backwards means a removal only shifts elements that have already been examined, so nothing is skipped. The `foreach` version throws `InvalidOperationException` on the step after the first removal, because the list was modified during enumeration. The forward loop skips the element that slides into slot `i` after a removal, so the second of two adjacent negatives survives. Starting at `list.Count` reads one past the end and throws. `list.RemoveAll(x => x < 0)` does the same job in a single O(n) call.",
+      "after": 14
+    },
+    {
+      "id": "csharp-collections-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What is `res` after this code runs?",
+      "code": "var st = new Stack<int>();\nvar q = new Queue<int>();\nforeach (int x in new[] { 1, 2, 3, 4 }) {\n    st.Push(x);\n    q.Enqueue(x);\n}\nst.Pop();\nq.Dequeue();\nint res = st.Peek() * 10 + q.Peek();",
+      "options": [
+        "23",
+        "32",
+        "42",
+        "31"
+      ],
+      "answer": 1,
+      "explanation": "The stack is last-in first-out: `Pop()` removes 4, so `Peek()` then shows 3. The queue is first-in first-out: `Dequeue()` removes 1, so `Peek()` shows 2. That gives 3 * 10 + 2 = 32. 23 comes from swapping the two disciplines, while 42 and 31 come from thinking `Pop` or `Dequeue` left its element in place. `Peek` never removes anything.",
+      "after": 5
+    },
+    {
+      "id": "csharp-collections-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What is `s` after this code runs?",
+      "code": "var pq = new PriorityQueue<string, int>();\npq.Enqueue(\"a\", 3);\npq.Enqueue(\"b\", 1);\npq.Enqueue(\"c\", 2);\npq.Dequeue();\npq.Enqueue(\"d\", 0);\nstring s = pq.Dequeue() + pq.Dequeue();",
+      "options": [
+        "dc",
+        "cb",
+        "bc",
+        "cd"
+      ],
+      "answer": 0,
+      "explanation": "The queue is a min-heap on the `int` priority and `Dequeue()` returns the **element**. The first `Dequeue()` removes `b` (priority 1). After `d` is added with priority 0, the two smallest priorities are 0 and 2, so the last line gets `d` and then `c`, giving `dc`. `cb` treats it as a max-heap, and `bc` treats it as a plain FIFO queue that ignores the priorities.",
+      "after": 6
+    },
+    {
+      "id": "csharp-collections-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Which statements about `PriorityQueue<TElement, TPriority>` are true? Select all that apply.",
+      "options": [
+        "`Dequeue()` returns the element with the smallest priority, not the priority itself",
+        "Elements with equal priority are guaranteed to come out in the order they were enqueued",
+        "An entry's priority cannot be changed in place; the usual workaround is to enqueue again and skip stale entries",
+        "`Peek()` on an empty queue returns the default value of `TElement`",
+        "Constructing it with `Comparer<int>.Create((a, b) => b.CompareTo(a))` makes the largest priority come out first"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "It is a min-heap ordered by priority, and `Dequeue()` and `Peek()` hand back the element; use `TryDequeue(out element, out priority)` when you need both. A priority cannot be changed once its entry is inside (the missing operation is called decrease-key), so an algorithm that finds a better priority for an element, such as a shortest-path search that finds a shorter distance to a node, enqueues a duplicate and ignores outdated entries when they surface. A reversed comparer (or negated priorities) turns it into a max-heap. It is **not** stable: equal priorities come out in no guaranteed order, so add a sequence number to the priority if FIFO ties matter. `Peek()` and `Dequeue()` throw `InvalidOperationException` on an empty queue, while `TryPeek` and `TryDequeue` return false.",
+      "after": 13
+    },
+    {
+      "id": "csharp-collections-q30",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Given only the declarations below, which statements are true? Select all that apply.",
+      "code": "int[,] a = new int[2, 5];\nint[][] b = new int[3][];\nvar g = new List<int>[4];",
+      "options": [
+        "`a.Length` is 10",
+        "`a.GetLength(1)` is 2",
+        "`b.Length` is 3",
+        "`b[0].Length` is 0",
+        "`b[0]` is null",
+        "`g[0].Count` is 0"
+      ],
+      "answers": [
+        0,
+        2,
+        4
+      ],
+      "explanation": "A rectangular array is one block: `Length` is the total element count (2 * 5 = 10), `GetLength(0)` is 2 and `GetLength(1)` is 5. A jagged array is an array of row references, so `b.Length` is the number of rows (3) and each row is null until you assign `b[i] = new int[cols]`. Likewise `new List<int>[4]` is four null references, not four empty lists. Touching `b[0].Length` or `g[0].Count` therefore throws `NullReferenceException`.",
+      "after": 10
+    },
+    {
+      "id": "csharp-collections-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`d` is a `Dictionary<string, int>` that already holds the key `a`, `set` is a `HashSet<int>` that already holds 4, and `q` is an empty `Queue<int>`. Which call throws an exception?",
+      "options": [
+        "`set.Add(4)`",
+        "`d.Add(\"a\", 2)`",
+        "`d.TryGetValue(\"zz\", out int v)`",
+        "`q.TryDequeue(out int x)`"
+      ],
+      "answer": 1,
+      "explanation": "`Add` on a `Dictionary` throws when the key is already present. `Add` on a `HashSet` is the look-alike: it throws nothing and returns false for a value it already holds. The `Try...` methods exist to report failure with a bool, so a missing key and an empty queue both just give false."
+    },
+    {
+      "id": "csharp-collections-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A loop runs once for each of `n` order ids and asks `done.Contains(id)`, where `done` is a `List<int>` of the ids handled so far. What does the whole loop cost, and which change fixes it?",
+      "options": [
+        "O(n); nothing needs to change",
+        "O(n^2); make `done` a `Stack<int>`",
+        "O(n^2); make `done` a `HashSet<int>`",
+        "O(n log n); make `done` a `Queue<int>`"
+      ],
+      "answer": 2,
+      "explanation": "`Contains` on a `List` scans the elements one by one, O(n) per question, so n questions cost O(n^2). A `HashSet` answers the same question in O(1), which makes the loop O(n) without changing the algorithm. A `Stack` or a `Queue` is only fast at its ends, so a membership test on one would still be a scan."
+    },
+    {
+      "id": "csharp-collections-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A help desk must always answer the ticket that has been waiting longest, while new tickets keep arriving. Which type matches that need?",
+      "options": [
+        "`Stack<T>`",
+        "`HashSet<T>`",
+        "`Dictionary<K, V>`",
+        "`Queue<T>`"
+      ],
+      "answer": 3,
+      "explanation": "Longest waiting means oldest first, which is what a `Queue` hands back: first in, first out. A `Stack` is the mirror image: it would answer the newest ticket first and leave old ones waiting. A `HashSet` and a `Dictionary` find things by value or by key and keep no arrival order to take from."
+    },
+    {
+      "id": "csharp-collections-c04",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What are `dup` and `seen.Count` after this code runs?",
+      "code": "var seen = new HashSet<int>();\nint dup = 0;\nforeach (int x in new[] { 3, 5, 3, 3, 5 }) {\n    if (!seen.Add(x)) dup++;\n}",
+      "options": [
+        "`dup` is 2, `seen.Count` is 2",
+        "`dup` is 3, `seen.Count` is 2",
+        "`dup` is 2, `seen.Count` is 3",
+        "`dup` is 3, `seen.Count` is 5"
+      ],
+      "answer": 1,
+      "explanation": "`Add` returns true for the first 3 and the first 5 and false for the other three values, so `!seen.Add(x)` is true three times. The set keeps one copy of each distinct value, 3 and 5, so `Count` is 2. Answering 2 for `dup` counts the values that repeat instead of the repeated arrivals, and a count of 5 forgets that a set ignores a value it already holds."
+    },
+    {
+      "id": "csharp-collections-c05",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What happens when this code runs?",
+      "code": "var set = new HashSet<int>(new[] { 4, 4, 7 });\nbool a = set.Add(7);\nbool b = set.Remove(5);\nint n = set.Count;",
+      "options": [
+        "`a` is true, `b` is false, `n` is 3",
+        "`Add(7)` throws, because 7 is a duplicate",
+        "`a` is false, `b` is false, `n` is 2",
+        "`a` is false, then `Remove(5)` throws"
+      ],
+      "answer": 2,
+      "explanation": "Building a set from 4, 4, 7 keeps the distinct values 4 and 7. `Add(7)` finds 7 already there and returns false, and `Remove(5)` finds nothing to remove and returns false, so the count stays 2. Nothing on a `HashSet` throws for a duplicate or a missing value; it is `Dictionary.Add` that throws on a duplicate key."
+    },
+    {
+      "id": "csharp-collections-c06",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What are `a` and `b` after this code runs?",
+      "code": "var ss = new SortedSet<int> { 4, 9, 15 };\nvar up = ss.GetViewBetween(9, int.MaxValue);\nint a = up.Min;\nvar down = ss.GetViewBetween(int.MinValue, 8);\nint b = down.Max;",
+      "options": [
+        "`a` is 15, `b` is 4",
+        "`a` is 9, `b` is 9",
+        "`a` is 15, `b` is 9",
+        "`a` is 9, `b` is 4"
+      ],
+      "answer": 3,
+      "explanation": "The view from 9 upward includes its bounds, so it holds 9 and 15 and its `Min`, the ceiling of 9, is 9 itself. The view up to 8 holds only 4, so its `Max`, the floor of 8, is 4. Answering 15 treats the lower bound as excluded, and a floor of 9 picks the nearest value even though 9 is above 8."
+    },
+    {
+      "id": "csharp-collections-c07",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This code looks for the smallest element that is at least 10. What happens?",
+      "code": "var ss = new SortedSet<int> { 5, 8 };\nvar v = ss.GetViewBetween(10, int.MaxValue);\nint c = v.Min;",
+      "options": [
+        "`c` is 0 and nothing is thrown",
+        "`c` is 8, the nearest element to 10",
+        "It throws, because the view is empty",
+        "`c` is 10, the lower bound of the view"
+      ],
+      "answer": 0,
+      "explanation": "No element is 10 or more, so the view is empty, and `Min` of an empty `SortedSet<int>` returns the default value 0 instead of throwing. That 0 looks like a real answer, which is why every read is guarded with `v.Count > 0`. A view never reaches outside its bounds, so 8 cannot come back, and the bound 10 is not an element of the set."
+    },
+    {
+      "id": "csharp-collections-c08",
+      "after": 11,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "A `Dictionary<string, int>` holds `n` keys, and each key is a string of `L` characters. What does one lookup cost on average?",
+      "options": [
+        "O(1), whatever the key is",
+        "O(L), to hash the key",
+        "O(n), to scan the keys",
+        "O(L log n), walking down a tree"
+      ],
+      "answer": 1,
+      "explanation": "The O(1) of a hash lookup counts the buckets visited, but the key has to be hashed first, and hashing a string reads all L of its characters: O(L). The cost does not grow with n, because no other keys are scanned. A log n factor belongs to `SortedDictionary`, which walks down a tree."
+    },
+    {
+      "id": "csharp-collections-c09",
+      "after": 12,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A graph search over nodes numbered 0 to n - 1 must record which nodes it has visited. Which structure is the simplest and fastest fit, and why?",
+      "options": [
+        "`HashSet<int>`: only hashing gives O(1) tests",
+        "`bool[]`: dense keys can index an array directly",
+        "`SortedSet<int>`: node ids need to stay ordered",
+        "`Dictionary<int, bool>`: an array cannot hold flags"
+      ],
+      "answer": 1,
+      "explanation": "When the keys are a small dense range such as 0 to n - 1, each key can be its own array index, so a `bool[]` answers the visited test with one array read: simpler and faster than hashing. A `HashSet<int>` works but pays for hashing it does not need. Nothing here asks for sorted order, so a `SortedSet` would only add an O(log n) cost."
+    },
+    {
+      "id": "csharp-collections-c10",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This queue is built like the template's `maxPq`. What is `s` after this code runs?",
+      "code": "var maxPq = new PriorityQueue<string, int>(\n    Comparer<int>.Create(\n        (a, b) => b.CompareTo(a)));\nmaxPq.Enqueue(\"x\", 1);\nmaxPq.Enqueue(\"y\", 3);\nmaxPq.Enqueue(\"z\", 2);\nstring s = maxPq.Dequeue();",
+      "options": [
+        "`x`",
+        "`z`",
+        "`3`",
+        "`y`"
+      ],
+      "answer": 3,
+      "explanation": "The comparer compares priorities with the sides swapped, so the largest priority counts as the smallest and comes out first: priority 3, whose element is `y`. `x` is what a plain `PriorityQueue` would return, because it hands back the smallest priority. `Dequeue` returns the element, never the priority, so 3 cannot be the answer."
+    },
+    {
+      "id": "csharp-collections-c11",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `FirstRepeated` return for the array `[5, 1, 3, 1, 5]`?",
+      "code": "int FirstRepeated(int[] nums) {\n    var seen = new HashSet<int>();\n    foreach (int x in nums) {\n        if (!seen.Add(x)) return x;\n    }\n    return -1;\n}",
+      "options": [
+        "5",
+        "1",
+        "3",
+        "-1"
+      ],
+      "answer": 1,
+      "explanation": "The scan adds 5, 1 and 3, and then meets the second 1: `seen.Add(1)` returns false, so the method returns 1 at once. 5 is the tempting answer because it is the first value in the array that has a twin, but its second occurrence comes later than the second 1. The question is which repeat is reached first, not which value appeared first."
+    },
+    {
+      "id": "csharp-collections-c12",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "What does `IsBalanced` return for the string `[](`, and where?",
+      "code": "bool IsBalanced(string s) {\n    var close = new Dictionary<char, char> {\n        [')'] = '(', [']'] = '[', ['}'] = '{'\n    };\n    var st = new Stack<char>();\n    foreach (char c in s) {\n        if (close.TryGetValue(c, out char open)) {\n            if (!st.TryPop(out char top)\n                || top != open) {\n                return false;\n            }\n        } else {\n            st.Push(c);\n        }\n    }\n    return st.Count == 0;\n}",
+      "options": [
+        "true: every closer matched its opener",
+        "false, in the loop: `TryPop` finds nothing",
+        "false, in the loop: `top != open`",
+        "false, at the last line: an opener is left"
+      ],
+      "answer": 3,
+      "explanation": "`[` is pushed, `]` pops it and matches, and `(` is pushed. The loop ends with one opener still on the stack, so `st.Count == 0` is false. Neither test inside the loop fails, because the only closer found its matching opener; those tests catch a closer with nothing open or with the wrong opener. Returning true would forget the final check."
+    },
+    {
+      "id": "csharp-collections-c13",
+      "after": 18,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "An `LRUCache` of capacity 2 receives `Put(5, 50)`, `Put(6, 60)`, `Put(5, 51)` and `Put(7, 70)`, in that order. Which key does the last call evict?",
+      "options": [
+        "5, the key that was inserted first",
+        "6, the least recently used key",
+        "7, the key that is being inserted",
+        "None: the cache still has room"
+      ],
+      "answer": 1,
+      "explanation": "`Put(5, 51)` updates an existing key, and an update counts as a use: `Touch` moves 5 to the front, so the list reads 5, 6. `Put(7, 70)` is a new key arriving at a full cache, so it evicts `order.Last`, which is 6. Choosing 5 confuses oldest inserted with least recently used, and the cache is full because the update did not add an entry."
+    }
+  ]
+}

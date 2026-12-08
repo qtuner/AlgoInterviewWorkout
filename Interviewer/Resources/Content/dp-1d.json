@@ -1,0 +1,1088 @@
+{
+  "id": "dp-1d",
+  "title": "Dynamic Programming (1D)",
+  "tagline": "Say what dp[i] means, express it through smaller indices and fill a table once: exponential recursion becomes states times transition cost.",
+  "lesson": {
+    "idea": "Dynamic programming (DP) makes a slow recursive solution fast. It applies when the answer to a problem can be built from answers to smaller versions of the same problem, and those smaller answers are needed again and again. Compute each one once, store it in a table (an array conventionally named `dp`) and reuse it. In the 1D case one index numbers the smaller problems: `dp[i]` is the answer for the first i items (a **prefix**), or for the best result that ends exactly at position i.\n\nThe method is always the same five steps. **State**: say in words what `dp[i]` means. **Recurrence**: the formula that builds `dp[i]` from earlier entries, found by asking what the last decision was. **Base cases**: the entries the recurrence cannot produce. **Order**: iterate so that everything a state reads is already filled. **Answer**: decide whether it is `dp[n]`, `dp[n - 1]` or the best over the whole table.\n\nMost bugs come from an imprecise state. 'Best for the first i items' gives an array of size n + 1 in which `dp[0]` is the empty prefix and item i lives at `a[i - 1]`. 'Best ending exactly at index i' gives an array of size n, and the answer is the best over all i.\n\nTop-down (the recursion plus a cache of answers, called a memo) and bottom-up (a loop filling the table) compute the same states. Bottom-up avoids deep recursion and makes it obvious when only the last one or two entries are read, which lets you replace the table with two variables that roll forward.",
+    "deepDive": [
+      {
+        "title": "What dynamic programming actually is",
+        "blocks": [
+          {
+            "text": "Dynamic programming (DP) is not a data structure and not one specific algorithm. It is a way of making a slow recursive solution fast: **when a recursion keeps solving the same smaller problem over and over, solve each one once and remember the answer.**\n\nThe name is historical and tells you nothing. Think of it as recursion with a notebook.\n\nTwo things have to be true for it to work. **Overlapping subproblems**: the same smaller question gets asked many times. **Optimal substructure**: the answer to the big question can be built from the answers to the smaller ones. The next section shows both on a tiny example."
+          }
+        ]
+      },
+      {
+        "title": "Seeing the waste: climbing stairs",
+        "blocks": [
+          {
+            "text": "You climb a staircase of n stairs, taking 1 or 2 stairs per move. How many different ways are there to reach the top?\n\nThink about the **last move**. You arrive on stair n either from stair n - 1 (a single) or from stair n - 2 (a double). Every way of reaching the top ends in exactly one of those two, so the count is the sum: ways(n) = ways(n - 1) + ways(n - 2). A formula like this, which builds an answer from smaller answers, is called a **recurrence**. There is one way to be on stair 0 (do nothing) and one way to reach stair 1."
+          },
+          {
+            "code": "long Ways(int n) {\n    if (n <= 1) return 1;\n    return Ways(n - 1) + Ways(n - 2);\n}"
+          },
+          {
+            "text": "This is correct and hopeless. Look at who calls whom for n = 5:"
+          },
+          {
+            "figure": "Ways(5)\n  Ways(4)\n    Ways(3)\n      Ways(2)\n      Ways(1)\n    Ways(2)\n  Ways(3)        <- already solved above\n    Ways(2)      <- third time\n    Ways(1)"
+          },
+          {
+            "text": "`Ways(3)` is worked out twice and `Ways(2)` three times (the calls beneath each `Ways(2)` are left out). Those repeats are the overlapping subproblems. It gets worse fast: the number of calls grows by about 1.6 times for every extra stair, which is rounded to O(2^n). For n = 50 that is about 40 billion calls.\n\nYet there are only 51 **different** questions being asked: `Ways(0)` up to `Ways(50)`. Billions of calls, 51 distinct answers. That gap is what DP removes."
+          }
+        ]
+      },
+      {
+        "title": "Fix 1: memoization (top-down)",
+        "blocks": [
+          {
+            "text": "Keep the recursion and add the notebook. Before computing an answer, check whether it is already written down. After computing it, write it down. This is called **memoization**, and the notebook is the **memo**."
+          },
+          {
+            "code": "long Ways(int n, long[] memo) {\n    if (n <= 1) return 1;\n    if (memo[n] != 0) return memo[n];\n    memo[n] = Ways(n - 1, memo)\n            + Ways(n - 2, memo);\n    return memo[n];\n}\n// first call: Ways(n, new long[n + 1])"
+          },
+          {
+            "text": "Each of the n + 1 questions is now computed once, and computing one takes O(1) work on top of its sub-answers. That is O(n) time instead of exponential, for the price of an O(n) array.\n\nHere 0 can mean \"not computed yet\" because every real answer is at least 1. When 0 is a possible answer, fill the memo with -1 first.\n\nIt is called top-down because you start from the question you want, n, and recurse down toward the base cases."
+          }
+        ]
+      },
+      {
+        "title": "Fix 2: tabulation (bottom-up)",
+        "blocks": [
+          {
+            "text": "Turn it around. Start from the base cases and fill an array upward with a loop, in an order where everything a cell needs is already there. The array is conventionally named `dp`, and this style is called **tabulation**."
+          },
+          {
+            "code": "long Ways(int n) {\n    if (n <= 1) return 1;\n    var dp = new long[n + 1];\n    dp[0] = 1;\n    dp[1] = 1;\n    for (int i = 2; i <= n; i++) {\n        dp[i] = dp[i - 1] + dp[i - 2];\n    }\n    return dp[n];\n}"
+          },
+          {
+            "figure": "i      0  1  2  3  4  5\ndp[i]  1  1  2  3  5  8"
+          },
+          {
+            "text": "Same answers, no recursion, no risk of overflowing the call stack on a large n. This is the form the lesson's template uses and the one interviewers usually want to end up with.\n\nMemoization is often easier to **find**: write the plain recursion, then add the cache. Tabulation is easier to **tune**: the fill order is in plain sight, so you can see which cells are still needed and drop the rest (shown below). Both are dynamic programming and both have the same time cost. A good interview path is: say the recursion, point out the repeated work, then write the table."
+          }
+        ]
+      },
+      {
+        "title": "The five questions behind every DP",
+        "blocks": [
+          {
+            "text": "Every DP solution answers the same five questions. Say them out loud, in this order."
+          },
+          {
+            "bullets": [
+              "**State**: what does `dp[i]` mean, as one plain sentence? (\"The number of ways to reach stair i.\")",
+              "**Recurrence**: how is `dp[i]` built from smaller states? Find it by asking what the **last decision** was.",
+              "**Base cases**: which states cannot use the recurrence because nothing smaller exists?",
+              "**Order**: which direction do I fill so that everything I read is already filled in?",
+              "**Answer**: which cell, or which combination of cells, is the result?"
+            ]
+          },
+          {
+            "text": "The state sentence comes first for a reason. If you cannot say what `dp[i]` means, the recurrence, the base cases and the final answer will all be guesses. And if you change the meaning of `dp[i]`, all four other answers change with it."
+          }
+        ]
+      },
+      {
+        "title": "A real decision: house robber",
+        "blocks": [
+          {
+            "text": "Houses in a row hold money: `a = [2, 7, 9, 3, 1]`. You may not take from two houses that are next to each other. What is the most you can take?\n\nSimple rules fail. \"Take every other house\" gives 3 on `[2, 1, 1, 2]`, where taking the two ends gives 4. The choice at one house changes what is allowed at the next, which is the signature of DP. Now the five questions.\n\n**State**: `dp[i]` is the most money you can take from the first i houses. **Last decision**: what happens to house i? Skip it and you keep `dp[i - 1]`. Take it and you get its money plus the best from the first i - 2 houses, because house i - 1 is now off limits. The better of the two wins.\n\n**Base cases**: `dp[0] = 0` (no houses) and `dp[1] = a[0]`. **Order**: left to right. **Answer**: `dp[n]`."
+          },
+          {
+            "figure": "a     =      2   7   9   3   1\ni     =  0   1   2   3   4   5\ndp[i] =  0   2   7  11  11  12\n\ndp[3] = max(skip, take)\n      = max(dp[2], dp[1] + 9)\n      = max(7, 11) = 11\nanswer = dp[5] = 12   (take 2, 9, 1)"
+          },
+          {
+            "text": "Notice the index shift. `dp` has n + 1 cells because `dp[0]` stands for \"no houses at all\", so house number i lives at `a[i - 1]`. That is why the recurrence, written as code, is `dp[i] = Math.Max(dp[i - 1], dp[i - 2] + a[i - 1])`. This shift by one is the most common source of DP bugs, and it is worth a comment in your code."
+          }
+        ]
+      },
+      {
+        "title": "Shrinking the table",
+        "blocks": [
+          {
+            "text": "In both examples `dp[i]` reads only the two cells before it. Then the full array is unnecessary: two variables that slide along are enough, and the space drops from O(n) to O(1)."
+          },
+          {
+            "code": "long Ways(int n) {\n    long prev2 = 1, prev1 = 1;\n    for (int i = 2; i <= n; i++) {\n        long cur = prev1 + prev2;\n        prev2 = prev1;\n        prev1 = cur;\n    }\n    return prev1;\n}"
+          },
+          {
+            "text": "`prev1` plays the part of `dp[i - 1]` and `prev2` of `dp[i - 2]`. The order of the two assignments matters: copy `prev1` into `prev2` before overwriting `prev1`.\n\nDo this only after the table version is right, and say that you are doing it. It is an optimisation of a working answer, not the place to start. It also has a price: without the table you can no longer tell which choices produced the answer."
+          }
+        ]
+      },
+      {
+        "title": "Follow-up: which houses were taken?",
+        "blocks": [
+          {
+            "text": "A common follow-up is to return the choices, not only the total. The table already holds them. Walk it backwards from `dp[n]` and redo the comparison the recurrence made.\n\nIf `dp[i] == dp[i - 1]`, skipping house i was at least as good: move to i - 1. Otherwise house i was taken: record it and move to i - 2, because house i - 1 could not have been used. Stop when i reaches 0 or below."
+          },
+          {
+            "figure": "a     =      2   7   9   3   1\ni     =  0   1   2   3   4   5\ndp[i] =  0   2   7  11  11  12\n\ni=5: 12 != dp[4]=11  take house 5 (1)\ni=3: 11 != dp[2]=7   take house 3 (9)\ni=1:  2 != dp[0]=0   take house 1 (2)\ntaken: 2 + 9 + 1 = 12"
+          },
+          {
+            "text": "The same walk-back works for any DP: start at the answer cell and follow the branch that won. It needs the full table, which is the reason not to shrink to two variables too early."
+          }
+        ]
+      },
+      {
+        "title": "When dp[i] has to look further back",
+        "blocks": [
+          {
+            "text": "Not every state depends on just its two neighbours. Sometimes the last decision has many options and `dp[i]` must try every earlier position.\n\n**Longest increasing subsequence**: pick numbers from the array, keeping their order, so that each is larger than the one before; make the selection as long as possible. Here the useful state is \"`dp[i]` is the length of the longest such selection that **ends exactly at index i**\". Any earlier index j with `a[j] < a[i]` can be extended by `a[i]`, so `dp[i]` is 1 plus the best such `dp[j]`, or just 1 if there is none."
+          },
+          {
+            "figure": "a     = 10   9   2   5   3   7\ndp[i] =  1   1   1   2   2   3\n\ndp[5]: 7 can follow 2, 5 or 3\n       best is dp[3] + 1 = 3\nanswer = largest cell = 3  (2, 5, 7)"
+          },
+          {
+            "text": "Two things changed. Each cell scans all earlier cells, so the cost is n states times O(n) work: O(n^2). And because the state says \"ends at i\", the answer is the **largest value in the table**, not the last cell.\n\nA state that ends exactly at i does not always need a scan. **Maximum subarray** asks for the largest sum of a run of adjacent elements (at least one). Let `dp[i]` be the best sum of a run that ends exactly at index i. Either extend the run that ended at i - 1, or, if that run's sum is negative and would only drag this one down, start again at `a[i]`: `dp[i] = max(a[i], dp[i - 1] + a[i])`. That is O(1) work per cell, O(n) in total, and it is known as Kadane's algorithm."
+          },
+          {
+            "figure": "a     =  4  -5   3   2  -1\ndp[i] =  4  -1   3   5   4\n\ndp[2]: run so far is -1, start again: 3\nanswer = largest cell = 5   (3 + 2)"
+          },
+          {
+            "text": "Those are the two families of 1D state. \"Best using the first i items\" puts the answer in the last cell. \"Best ending exactly at i\" needs the best over all cells."
+          }
+        ]
+      },
+      {
+        "title": "How to recognise a DP problem",
+        "blocks": [
+          {
+            "bullets": [
+              "It asks for a **count** of ways, a **largest or smallest** total, or **whether something is possible**. It does not ask you to list every solution (that is backtracking, the search taught in {{backtracking-basic}}).",
+              "At each step you make a choice, and the choice changes what you may do later, so grabbing the best-looking option now can be wrong (that rules out the one-pass method of {{greedy-sort}}).",
+              "Your brute force is a recursion that gets called with the same arguments again and again. The arguments that change **are** the state. One changing index means a 1D table."
+            ]
+          },
+          {
+            "text": "The cost follows from one formula: **time = number of states x work per state**. Stairs and house robber have n states with O(1) work each, O(n). Longest increasing subsequence has n states with an O(n) scan each, O(n^2). Space is the size of the table, unless only the last few cells are ever read."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "Count the number of ways to do something (climb stairs, decode a digit string) where the count is far too large to enumerate",
+      "Maximise or minimise a total over a sequence with a take-or-skip decision at each position (house robber, min cost climbing stairs)",
+      "A yes/no question about whether a whole string or array can be built from pieces (word break: can this string be cut into words from a list; jump reachability: can you hop from the first index to the last when `a[i]` is the longest jump allowed from `i`)",
+      "The brute force is a recursion that keeps being called with the same argument: one changing index means a 1D table",
+      "Best subarray or subsequence 'ending here' (maximum subarray, longest increasing subsequence)",
+      "A greedy choice looks tempting but a small counterexample breaks it (fewest perfect squares summing to n)"
+    ],
+    "notWhen": [
+      "If a local choice is provably safe, use greedy ({{greedy-sort}}) because it is simpler and cheaper: the jump reachability question needs only the farthest reachable index, O(n) time and O(1) space.",
+      "If every solution must be listed (all segmentations, all paths), use backtracking ({{backtracking-basic}}) because DP counts or decides but does not enumerate.",
+      "If the constraint is on a contiguous range, and growing the range can only push it towards breaking the rule while shrinking can only pull it back, use a sliding window ({{sliding-window-longest}}).",
+      "If the state needs two indices (two strings, a start and an end, an index plus a remaining capacity), use a 2D DP because one dimension cannot hold that information ({{dp-grid-sequences}} for two strings, {{dp-knapsack}} for a remaining capacity)."
+    ],
+    "template": "int Rob(int[] a) {\n    int n = a.Length;\n    if (n == 0) return 0;\n    // dp[i] = best total from the first i houses\n    var dp = new int[n + 1];\n    dp[0] = 0;\n    dp[1] = a[0];\n    for (int i = 2; i <= n; i++) {\n        int skip = dp[i - 1];\n        int take = dp[i - 2] + a[i - 1];\n        dp[i] = Math.Max(skip, take);\n    }\n    return dp[n];\n}\n// Same recurrence with rolling variables\nint RobRolling(int[] a) {\n    int prev2 = 0, prev1 = 0;\n    foreach (int x in a) {\n        int cur = Math.Max(prev1, prev2 + x);\n        prev2 = prev1;\n        prev1 = cur;\n    }\n    return prev1;\n}",
+    "templateNotes": [
+      "The comment is the most important line: `dp[i]` covers the first i houses, so the table has n + 1 entries and house i is `a[i - 1]`.",
+      "Recurrence = last decision. Skip house i: `dp[i - 1]`. Take it: `dp[i - 2] + a[i - 1]`, because house i - 1 must then be left alone.",
+      "Base cases are the entries the loop cannot compute: `dp[0] = 0` (no houses) and `dp[1] = a[0]`.",
+      "The loop runs i = 2..n inclusive and the answer is `dp[n]`. Stopping at `i < n` is the classic off-by-one.",
+      "`dp[i]` reads only the previous two entries, so two variables are enough: `prev1` plays `dp[i - 1]` and `prev2` plays `dp[i - 2]`. Shift in that order: `prev2 = prev1` before `prev1 = cur`.",
+      "Top-down equivalent: `Best(i)` returns 0 for i <= 0, otherwise the larger of `Best(i - 1)` and `Best(i - 2) + a[i - 1]`, cached in an `int[]` memo. Same states, same O(n) time."
+    ],
+    "walkthrough": "Take a = [5, 1, 1, 9, 2]. `dp[i]` is the best total from the first i houses. Each row of the table is one pass of the loop: the house being decided (`a[i - 1]`), `skip` = `dp[i - 1]`, `take` = `dp[i - 2]` plus that house, and the larger of the two.\n\nRows 0 and 1 are the base cases.\nAt i = 2 and i = 5 skipping wins; at i = 3 and i = 4 taking wins.\n\nThe answer is dp[5] = 14: the houses worth 5 and 9, with two houses skipped between them. A fixed every-other-house rule gets at most 10.\n\n`RobRolling` carries the same numbers: after each house, (prev2, prev1) is the pair (`dp[i - 1]`, `dp[i]`). It returns prev1 = 14.",
+    "time": "O(n)",
+    "space": "O(n) table, O(1) with rolling variables",
+    "complexityWhy": "Complexity is the number of states times the work per state. Here there are n + 1 states and each looks at two earlier entries, so the time is O(n). The table costs O(n) space, and because only two entries are ever read it collapses to O(1). When a state scans all earlier states (longest increasing subsequence, word break) the same formula gives O(n^2), plus any hidden cost such as building a substring. Top-down has the same time but adds a recursion stack up to n deep.",
+    "pitfalls": [
+      "Not being able to say what `dp[i]` means. If the definition is vague, the base cases and the final answer end up off by one.",
+      "Mixing conventions: with a table of size n + 1 the item belonging to `dp[i]` is `a[i - 1]`, not `a[i]`.",
+      "Returning the last entry when the state is 'ending at i': the answer is then the maximum over all entries (maximum subarray, longest increasing subsequence).",
+      "Wrong base value: counting problems usually need `dp[0] = 1` (one way to do nothing), best-total problems 0, feasibility problems `true`.",
+      "Initialising a maximum with 0 when every value can be negative: the maximum subarray must be non-empty.",
+      "Updating rolling variables in the wrong order, overwriting `prev1` before copying it into `prev2`."
+    ],
+    "csharpTips": [
+      "`new int[n + 1]` is zero-filled and `new bool[n + 1]` is all `false`. Use `Array.Fill(dp, int.MaxValue)` for another start value, and remember that `int.MaxValue + 1` overflows.",
+      "`s.Substring(start, length)` takes a **length**, not an end index: the piece between cuts j and i is `s.Substring(j, i - j)`, and building it costs O(length).",
+      "Digits from characters: `s[i] - '0'`. Forgetting the subtraction silently uses the character code (48 to 57).",
+      "For top-down, fill the memo with -1 when 0 is a legitimate result, so a computed 0 is not mistaken for 'not computed yet'. Recursion n levels deep can overflow the stack for large n; bottom-up cannot."
+    ],
+    "walkthroughTrace": "a = [5, 1, 1, 9, 2]\n\ni  house  skip  take        dp[i]\n0  -      -     -           0\n1  5      -     -           5\n2  1      5     0 + 1 = 1   5\n3  1      5     5 + 1 = 6   6\n4  9      6     5 + 9 = 14  14\n5  2      14    6 + 2 = 8   14\n\nRobRolling, (prev2, prev1) per house:\n(0, 5) (5, 5) (5, 6)\n(6, 14) (14, 14)"
+  },
+  "problems": [
+    {
+      "id": "dp-1d-p1",
+      "title": "Min cost climbing stairs",
+      "difficulty": "Easy",
+      "prompt": "`cost[i]` is the fee for stepping off stair i, after which you may climb one or two stairs. You may start on stair 0 or stair 1 for free. Return the minimum total fee to get past the last stair. Example: cost = [10, 15, 20] gives 15 (start on stair 1, pay 15, climb two).",
+      "insight": "**Key insight:** Decide that the fee is paid when you leave a stair, not when you land on it, and the indices fall into place: standing on stair i costs the cheaper of arriving from i - 1 (paying `cost[i - 1]`) or from i - 2 (paying `cost[i - 2]`). Stairs 0 and 1 are free starts, so `dp[0] = dp[1] = 0`, and the stair past the end, `dp[n]`, is the answer.\n\nState: `dp[i]` = cheapest total to be standing on stair i, where i = n is the floor beyond the last stair. You arrive at i from i - 1 or from i - 2, paying the fee of the stair you leave. Starting is free, so `dp[0] = dp[1] = 0`, which the zero-filled array already provides, and the answer is `dp[n]`. Deciding that the fee is paid on leaving a stair, not on arriving, is what pins down the indices.\n\nThe trace shows, for each stair, the total when arriving from i - 1 and from i - 2, and the smaller one kept as `dp[i]`.",
+      "code": "int MinCost(int[] cost) {\n    int n = cost.Length;\n    // dp[i] = cheapest way to stand on stair i\n    var dp = new int[n + 1];\n    for (int i = 2; i <= n; i++) {\n        dp[i] = Math.Min(dp[i - 1] + cost[i - 1],\n                         dp[i - 2] + cost[i - 2]);\n    }\n    return dp[n];\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the number of stairs. There are n + 1 states and each is the minimum of two candidates, so the time is O(n). The table is O(n); since `dp[i]` reads only the previous two entries it can be replaced by two variables for O(1) space.",
+      "trace": "cost = [10, 15, 20]\n\ni  from i - 1    from i - 2   dp[i]\n0  -             -            0\n1  -             -            0\n2  0 + 15 = 15   0 + 10 = 10  10\n3  10 + 20 = 30  0 + 15 = 15  15\n\nreturn dp[3] = 15"
+    },
+    {
+      "id": "dp-1d-p2",
+      "title": "Decode ways",
+      "difficulty": "Medium",
+      "prompt": "A non-empty string of digits encodes letters, with A = 1 up to Z = 26. Count the ways to split it into valid codes; a code may not start with 0. Example: `226` gives 3 (2-2-6, 22-6 and 2-26), while `06` gives 0.",
+      "insight": "**Key insight:** Whatever decoding you pick, its last code is either the final digit alone or the final two digits together. So `dp[i]`, the ways to decode the first i characters, is `dp[i - 1]` if the last digit is not 0, plus `dp[i - 2]` if the last two digits form 10 to 26. `dp[0] = 1` gives the empty prefix one decoding so a two-digit code at the very start counts.\n\nState: `dp[i]` = number of ways to decode the first i characters. The last code is either one digit (valid unless it is 0), contributing `dp[i - 1]`, or two digits (valid from 10 to 26), contributing `dp[i - 2]`. `dp[0] = 1`: the empty prefix has exactly one decoding, which is what lets a leading two-digit code count. A zero simply contributes nothing, so undecodable strings come out as 0 without special cases.\n\nThe traces show, for each i, what the one-digit code and the two-digit code ending at character i contribute to `dp[i]`. In `06` the 0 cannot stand alone and `06` is below 10, so the only valid step adds `dp[1]`, which is 0.",
+      "code": "int NumDecodings(string s) {\n    int n = s.Length;\n    // dp[i] = ways to decode the first i chars\n    var dp = new int[n + 1];\n    dp[0] = 1;\n    for (int i = 1; i <= n; i++) {\n        if (s[i - 1] != '0') dp[i] += dp[i - 1];\n        if (i >= 2) {\n            int two = (s[i - 2] - '0') * 10\n                    + (s[i - 1] - '0');\n            if (two >= 10 && two <= 26) {\n                dp[i] += dp[i - 2];\n            }\n        }\n    }\n    return dp[n];\n}",
+      "time": "O(n)",
+      "space": "O(n)",
+      "complexityWhy": "n is the length of the string. There are n + 1 states and each does a constant amount of character arithmetic, so the time is O(n). The table is O(n) and can be replaced by two rolling counters, because only `dp[i - 1]` and `dp[i - 2]` are read.",
+      "trace": "s = 226, dp[0] = 1\n\ni  one digit   two digits   dp[i]\n1  2: + dp[0]  -            1\n2  2: + dp[1]  22: + dp[0]  2\n3  6: + dp[2]  26: + dp[1]  3\n\ns = 06, dp[0] = 1\n\ni  one digit   two digits  dp[i]\n1  0: no       -           0\n2  6: + dp[1]  06: no      0"
+    },
+    {
+      "id": "dp-1d-p3",
+      "title": "Word break",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s` and a list of words, decide whether `s` can be cut into a sequence of listed words (a word may be used more than once). Example: `applepenapple` with [`apple`, `pen`] gives true; `catsandog` with [`cats`, `dog`, `sand`, `and`, `cat`] gives false.",
+      "insight": "**Key insight:** If the first i characters can be segmented, the last word begins at some cut j, and the part before j must itself be segmentable. So `dp[i]` is true when some j < i has `dp[j]` true and `s.Substring(j, i - j)` is in `dict`; `dp[0]` is true for the empty prefix, and the answer is `dp[n]`.\n\nState: `dp[i]` = the first i characters can be segmented. The last word starts at some cut j < i, so `dp[i]` is true when some j has `dp[j]` true and the piece from j to i is in the dictionary. `dp[0] = true` for the empty prefix. Unlike the fixed look-back of house robber, each state scans every earlier cut, and each test builds a substring. `if (!dp[j]) continue` skips a cut that cannot be reached before paying for a substring, and `break` stops at the first cut that works. The trace lists the cells that become true on `applepenapple`, with the cut j and the piece that made each one true.\n\nGreedy longest-match fails: with words `aaaa` and `aaa`, the string `aaaaaa` needs two copies of the shorter word.",
+      "code": "bool WordBreak(string s, IList<string> words) {\n    var dict = new HashSet<string>(words);\n    int n = s.Length;\n    // dp[i] = first i chars can be segmented\n    var dp = new bool[n + 1];\n    dp[0] = true;\n    for (int i = 1; i <= n; i++) {\n        for (int j = 0; j < i; j++) {\n            if (!dp[j]) continue;\n            string w = s.Substring(j, i - j);\n            if (dict.Contains(w)) {\n                dp[i] = true;\n                break;\n            }\n        }\n    }\n    return dp[n];\n}",
+      "time": "O(n^3)",
+      "space": "O(n) plus the word set",
+      "complexityWhy": "n is the length of `s`. There are O(n^2) pairs (j, i), and each one may build and hash a substring of up to n characters, so the worst case is O(n^3). If the longest word has length L, restricting j to the last L cuts gives O(n * L^2). The table is O(n) and the `HashSet` stores the words.",
+      "trace": "s = applepenapple\nwords: apple, pen\n\ni   cut j  piece  dp[i]\n5   0      apple  true\n8   5      pen    true\n13  8      apple  true\n\nevery other dp[i] stays false\nreturn dp[13] = true"
+    },
+    {
+      "id": "dp-1d-p4",
+      "title": "Longest increasing subsequence",
+      "difficulty": "Medium",
+      "prompt": "Return the length of the longest strictly increasing subsequence of an array (elements keep their relative order but need not be adjacent). Example: [10, 9, 2, 5, 3, 7, 101, 18] gives 4, for instance 2, 3, 7, 18.",
+      "insight": "**Key insight:** 'Best within the first i elements' cannot be extended, because you do not know what it ends with. Define `dp[i]` as the longest increasing subsequence that ends exactly at `a[i]`: one more than the best `dp[j]` over earlier j with `a[j] < a[i]`, or 1 on its own. The answer is the largest entry, not the last one.\n\n'Best within the first i elements' is not enough to extend: you must know what the subsequence ends with. So the state is `dp[i]` = length of the longest increasing subsequence that ends exactly at `a[i]`. It extends any `dp[j]` with j < i and `a[j] < a[i]`. Every element alone has length 1, and the answer is the maximum over all i, not the last entry. The trace shows `dp` under the example array.\n\nThe usual follow-up is an O(n log n) method, often called patience sorting after the card game it resembles. Keep a list `tails` where `tails[k]` is the smallest value that can end an increasing subsequence of length k + 1; it is always sorted. For each x, binary search ({{binary-search}}) for the first entry >= x and overwrite it with x, or append x if there is none. The answer is the final length of `tails`. In C#: `int k = tails.BinarySearch(x); if (k < 0) k = ~k;`. The second half of the trace shows `tails` after each x. Only its length is meaningful; in general its contents are not a valid subsequence.",
+      "code": "int LengthOfLIS(int[] a) {\n    int n = a.Length, best = 0;\n    // dp[i] = longest increasing subsequence\n    //         that ends exactly at a[i]\n    var dp = new int[n];\n    for (int i = 0; i < n; i++) {\n        dp[i] = 1;\n        for (int j = 0; j < i; j++) {\n            if (a[j] >= a[i]) continue;\n            dp[i] = Math.Max(dp[i], dp[j] + 1);\n        }\n        best = Math.Max(best, dp[i]);\n    }\n    return best;\n}",
+      "time": "O(n^2)",
+      "space": "O(n)",
+      "complexityWhy": "n is the array length. There are n states and state i scans the i earlier ones, about n^2 / 2 comparisons in total: O(n^2) time. Any earlier entry may be needed, so the O(n) table cannot be reduced to rolling variables. The tails array with binary search does one O(log n) search per element, which is O(n log n).",
+      "trace": "a  =  10   9   2   5   3   7 101  18\ndp =   1   1   1   2   2   3   4   4\n\nbest = 4  (for example 2, 3, 7, 18)\n\nO(n log n) follow-up:\nx    tails after x\n10   [10]\n9    [9]\n2    [2]\n5    [2, 5]\n3    [2, 3]\n7    [2, 3, 7]\n101  [2, 3, 7, 101]\n18   [2, 3, 7, 18]\n\nlength of tails = 4"
+    }
+  ],
+  "questions": [
+    {
+      "id": "dp-1d-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Count the ordered ways to write `n` as a sum of 1s, 3s and 4s (so 1 + 3 and 3 + 1 are different), for `n` up to 10^5, modulo 1,000,000,007. Which approach?",
+      "options": [
+        "Backtracking that builds every sum",
+        "Greedy: always subtract the largest part",
+        "1D DP over the totals 0..n",
+        "Binary search on the number of parts"
+      ],
+      "answer": 2,
+      "explanation": "The last part is 1, 3 or 4, so `dp[i] = dp[i - 1] + dp[i - 3] + dp[i - 4]` with `dp[0] = 1`: n states with three terms each, O(n). Backtracking ({{backtracking-basic}}) would visit every sum individually, and their number grows exponentially with n. Greedy ({{greedy-sort}}) produces one decomposition, not a count. Binary search ({{binary-search}}) needs a yes/no test that flips only once as the guess grows, and nothing here has that shape.",
+      "after": 10
+    },
+    {
+      "id": "dp-1d-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "`a[i]` is the maximum jump length from index `i`. Starting at index 0, decide whether the last index can be reached. `n` is up to 10^5 and the interviewer wants O(n) time and O(1) extra space. Which approach?",
+      "options": [
+        "Greedy: track the farthest index reachable so far",
+        "1D DP: dp[i] is true if some reachable j < i covers i",
+        "BFS over indices with an edge for every possible jump",
+        "Top-down recursion over indices with a memo table"
+      ],
+      "answer": 0,
+      "explanation": "If index i is reachable then so is every index before it, so the only fact worth keeping is the farthest reachable index: scan left to right, fail if `i` passes it, otherwise extend it with `i + a[i]`. That is O(n) time and O(1) space, and it is one of the one-pass greedy patterns in {{greedy-sort}}. The boolean DP is correct, but each state scans earlier states, O(n^2), and it stores a table. BFS (the level-by-level graph search of {{bfs-graph}}) and memoised recursion also consider every jump, up to O(n^2) work, and need O(n) memory.",
+      "after": 11,
+      "uses": "greedy-sort"
+    },
+    {
+      "id": "dp-1d-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given a string and a dictionary, return **every** sentence that can be formed by cutting the string into dictionary words (for example `catsanddog` gives `cats and dog` and `cat sand dog`). Which approach?",
+      "options": [
+        "1D boolean DP over prefixes",
+        "Backtracking over cut positions, with memoisation",
+        "Greedy: always cut off the longest matching word",
+        "Sliding window with a set of words"
+      ],
+      "answer": 1,
+      "explanation": "The output is the list of all segmentations, so the algorithm has to walk each one: backtracking over cut positions ({{backtracking-basic}} shows cutting a string into pieces), usually memoised per start index or pruned with a can-break table. The boolean prefix DP only says whether at least one segmentation exists. Greedy longest-match commits to a single cut, misses the alternatives and can fail outright. A sliding window ({{sliding-window-longest}}) follows one contiguous stretch and has no way of choosing between alternative cuts.",
+      "after": 11,
+      "uses": "backtracking-basic"
+    },
+    {
+      "id": "dp-1d-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Daily spend amounts are all positive. Find the longest run of consecutive days whose total spend is at most a budget `B`. Which approach is the best fit?",
+      "options": [
+        "House-robber style take-or-skip DP",
+        "Kadane's algorithm on the spend array",
+        "1D DP over the budgets 0..B",
+        "Sliding window with a running sum"
+      ],
+      "answer": 3,
+      "explanation": "The run is contiguous and, because every amount is positive, extending it can only raise the sum and shrinking it can only lower it. That one-directional behaviour is the sliding-window signal ({{sliding-window-longest}}): grow the right edge, shrink from the left while the sum exceeds B, O(n) time and O(1) space. Kadane maximises a sum; it does not maximise a length under a cap. Take-or-skip DP selects non-contiguous days. A table over budgets is the shape of {{dp-knapsack}}, which picks any subset of the items, adjacent or not, to fit a total.",
+      "after": 11,
+      "uses": "sliding-window-longest"
+    },
+    {
+      "id": "dp-1d-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A freelancer is offered one job per day, each with a payout. Taking a job means resting the next day, so no two taken jobs are on adjacent days. Maximise the total payout. Which approach?",
+      "options": [
+        "Greedy: take the largest payout, drop its neighbours, repeat",
+        "1D DP with a take-or-skip choice for each day",
+        "Sort payouts descending and take every other one",
+        "Sliding window of size 2 moved across the days"
+      ],
+      "answer": 1,
+      "explanation": "This is house robber in disguise: for day i either skip it (`dp[i - 1]`) or take it and add the best total up to two days earlier (`dp[i - 2]` plus the payout). Greedy by largest payout fails on [5, 6, 5]: it takes 6 and blocks both 5s, but 5 + 5 = 10 is better. Sorting destroys the adjacency information the constraint depends on. A window of size 2 sees one local pair and cannot account for choices made further back.",
+      "after": 10
+    },
+    {
+      "id": "dp-1d-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Square tiles come with side 1, 2, 3, ... (areas 1, 4, 9, ...). Find the fewest tiles whose areas add up to exactly `n`, for `n` up to 10^4. Which approach is correct?",
+      "options": [
+        "1D DP: dp[i] = 1 + min of dp[i - j*j] over squares j*j <= i",
+        "Greedy: repeatedly take the largest square that still fits",
+        "Binary search on the number of tiles, testing feasibility",
+        "Sliding window over the list of squares up to n"
+      ],
+      "answer": 0,
+      "explanation": "Greedy fails: for 12 it takes 9 and then 1 + 1 + 1, four tiles, while 4 + 4 + 4 uses three. Choosing the last tile leaves a smaller instance of the same question, so `dp[i]` = fewest tiles for area i with `dp[0] = 0` works: n states with about sqrt(n) candidates each. Binary search ({{binary-search}}) needs a test that, once it passes for some t, passes for every larger t, which 'exactly t tiles' does not do (4 is one tile but cannot be made from two). A sliding window ({{sliding-window-longest}}) finds contiguous runs of squares, and the tiles used need not be consecutive or distinct.",
+      "after": 11
+    },
+    {
+      "id": "dp-1d-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "House robber over `n` houses is implemented with two rolling variables instead of a table. What are the time and the extra space?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n) time, O(1) space",
+        "O(n^2) time, O(1) space",
+        "O(2^n) time, O(n) space"
+      ],
+      "answer": 1,
+      "explanation": "There is one state per house and each needs only the previous two results, so a single pass with two variables is O(n) time and O(1) space. O(n) space is the table version before that optimisation. O(n^2) would need each state to scan all earlier ones, which this recurrence does not do. O(2^n) is the cost of the plain recursion without a memo.",
+      "after": 10
+    },
+    {
+      "id": "dp-1d-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Climbing stairs is written top-down: `Ways(i)` returns `Ways(i - 1) + Ways(i - 2)`, cached in an `int[]` memo, and is called as `Ways(n)`. How much extra space does it use?",
+      "options": [
+        "O(1): each call returns before the next one starts",
+        "O(log n): the recursion halves the problem each time",
+        "O(n): the memo plus a call stack n frames deep",
+        "O(2^n): one stack frame per call in the recursion tree"
+      ],
+      "answer": 2,
+      "explanation": "The memo has n + 1 entries, and the first chain of calls `Ways(n)`, `Ways(n - 1)`, ... goes n frames deep before anything returns, so the space is O(n) for both the table and the stack. The recursion steps down by one, not by half, so the depth is not logarithmic. O(2^n) counts the calls of the unmemoised version, and even there the stack is never more than n deep. This stack depth is why bottom-up is safer for large n.",
+      "after": 13
+    },
+    {
+      "id": "dp-1d-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Word break on a string of length `n`: `dp[i]` scans every cut `j < i` and tests `dict.Contains(s.Substring(j, i - j))` on a `HashSet<string>`. What is the worst-case time?",
+      "options": [
+        "O(n^3): each test builds and hashes a substring",
+        "O(n^2): n states with at most n cuts each",
+        "O(n * m), where m is the number of words",
+        "O(2^n): every subset of the cut positions"
+      ],
+      "answer": 0,
+      "explanation": "States times transitions gives O(n^2) pairs (j, i), but each test is not O(1): `Substring` copies up to n characters and the set must hash them, so a test costs O(n) and the total is O(n^3). O(n^2) is the tempting answer that ignores this hidden factor. O(n * m) describes a different formulation that tries every word at every position. O(2^n) is the unmemoised recursion; the table removes that blow-up.",
+      "after": 16
+    },
+    {
+      "id": "dp-1d-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Fewest perfect squares summing to `n`, computed with `dp[i] = 1 + min(dp[i - j*j])` over all `j*j <= i`. What are the time and space?",
+      "options": [
+        "O(n) time, O(n) space",
+        "O(n^2) time, O(n) space",
+        "O(n log n) time, O(1) space",
+        "O(n * sqrt(n)) time, O(n) space"
+      ],
+      "answer": 3,
+      "explanation": "There are n states and state i tries every square not exceeding i, at most sqrt(n) candidates, so the time is O(n * sqrt(n)). The table has n + 1 entries, and because a state reads entries arbitrarily far back it cannot be shrunk to rolling variables. O(n^2) would be right if every smaller total were a candidate, as in a scan over all j < i. O(n) ignores the inner loop.",
+      "after": 11
+    },
+    {
+      "id": "dp-1d-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Which of these 1D DPs can **not** be reduced from an O(n) table to O(1) extra space with rolling variables?",
+      "options": [
+        "Climbing stairs: dp[i] = dp[i - 1] + dp[i - 2]",
+        "Maximum subarray: best sum ending at index i",
+        "Longest increasing subsequence: best length ending at i",
+        "Decode ways: dp[i] from dp[i - 1] and dp[i - 2]"
+      ],
+      "answer": 2,
+      "explanation": "Rolling variables work when a state reads a fixed number of the most recent entries. Climbing stairs and decode ways read the last two, and Kadane reads only the previous one. The O(n^2) longest increasing subsequence compares `a[i]` with every earlier element and may extend any earlier `dp[j]`, so all n entries must be kept: O(n) space is inherent to that formulation. The same holds for word break, which may cut at any earlier position.",
+      "after": 10
+    },
+    {
+      "id": "dp-1d-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Word break is written as plain recursion with **no memo**: `Can(i)` tries every dictionary word that matches at position `i` and recurses on the rest. With s = `aaa...ab` (n characters) and the words `a`, `aa`, `aaa`, and so on, how does the running time grow?",
+      "options": [
+        "O(n^2): each start index is tried with each word once",
+        "O(n^3): n^2 calls, each with an O(n) string match",
+        "O(n log n): each word halves the remaining string",
+        "O(2^n): every way of cutting the run of a's is explored"
+      ],
+      "answer": 3,
+      "explanation": "No segmentation can succeed because of the final `b`, but the recursion only finds that out after trying every way of splitting the run of a's, and the number of those doubles with each extra character: exponential, O(2^n). The polynomial bounds describe the memoised version, where each start index is solved once. This input is the standard argument that the memo (or the bottom-up table) is necessary, not merely nice to have.",
+      "after": 16
+    },
+    {
+      "id": "dp-1d-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the O(1)-space count of the ways to climb `n` stairs taking 1 or 2 steps at a time. `a` and `b` hold the counts for the two stairs below the current one.",
+      "code": "int Climb(int n) {\n    int a = 1, b = 1;\n    for (int i = 2; i <= n; i++) {\n        int c = [[1]];\n        a = b;\n        b = c;\n    }\n    return [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "a + b",
+            "b + 1",
+            "a + 1"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "a",
+            "b",
+            "a + b"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Before each iteration `a` is the count for stair i - 2 and `b` the count for stair i - 1; the last move is a single or a double step, so the new count is `a + b`. After the shift `b` holds the count for the stair just computed, so the answer is `b` (for n = 0 or 1 the loop does not run and `b = 1` is already right). Returning `a` gives the count for n - 1, and `a + b` gives the count for n + 1.",
+      "after": 7
+    },
+    {
+      "id": "dp-1d-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete Kadane's algorithm so that it returns the largest sum of a non-empty contiguous subarray. `cur` is the best sum of a subarray ending at index `i`.",
+      "code": "int MaxSubArray(int[] a) {\n    int cur = a[0], best = a[0];\n    for (int i = 1; i < a.Length; i++) {\n        cur = Math.Max([[1]], cur + a[i]);\n        best = [[2]];\n    }\n    return best;\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "cur",
+            "a[i]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "Math.Max(best, cur)",
+            "Math.Max(best, a[i])",
+            "cur"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "A subarray ending at i either starts fresh at `a[i]` or extends the best one ending at i - 1, so `cur` is the larger of `a[i]` and `cur + a[i]`. The overall answer is the best `cur` seen at any index, hence `Math.Max(best, cur)`. Using 0 in place of `a[i]` permits an empty subarray and returns 0 for an all-negative array such as [-3, -1], where the answer is -1. Setting `best = cur` returns only the best subarray that ends at the last index.",
+      "after": 9
+    },
+    {
+      "id": "dp-1d-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the count of decodings of a digit string (codes 1 to 26 map to letters; a code cannot start with a zero). `dp[i]` is the number of ways to decode the first `i` characters.",
+      "code": "int NumDecodings(string s) {\n    int n = s.Length;\n    var dp = new int[n + 1];\n    dp[0] = [[1]];\n    for (int i = 1; i <= n; i++) {\n        if ([[2]]) dp[i] += dp[i - 1];\n        if (i < 2) continue;\n        int two = (s[i - 2] - '0') * 10\n                + (s[i - 1] - '0');\n        if ([[3]]) dp[i] += dp[i - 2];\n    }\n    return dp[n];\n}",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "1",
+            "n"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "s[i] != '0'",
+            "s[i - 1] != '0'",
+            "s[i - 1] != 0"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "two <= 26",
+            "two >= 1 && two <= 26",
+            "two >= 10 && two <= 26"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`dp[0] = 1`: the empty prefix has one decoding, otherwise a leading two-digit code such as `12` would contribute nothing. Character i of the prefix is `s[i - 1]`, and it can stand alone unless it is the character `'0'`; `s[i]` is off by one and overruns at i = n, and comparing with the number `0` is always true for a digit character. A two-digit code must lie between 10 and 26: accepting 1 to 9 as well would allow a leading zero such as `06`, so `106` would count 2 instead of 1.",
+      "after": 15
+    },
+    {
+      "id": "dp-1d-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Complete the O(n log n) longest **strictly** increasing subsequence. `tails[k]` is the smallest tail of any increasing subsequence of length `k + 1` found so far.",
+      "code": "int LengthOfLIS(int[] a) {\n    var tails = new List<int>();\n    foreach (int x in a) {\n        int l = 0, r = tails.Count;\n        while (l < r) {\n            int m = l + (r - l) / 2;\n            if ([[1]]) l = m + 1;\n            else r = m;\n        }\n        if (l == tails.Count) tails.Add(x);\n        else [[2]];\n    }\n    return tails.Count;\n}",
+      "blanks": [
+        {
+          "options": [
+            "tails[m] <= x",
+            "tails[m] < x",
+            "tails[m] > x"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "tails[l - 1] = x",
+            "tails.Insert(l, x)",
+            "tails[l] = x"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "For each x you need the first position whose tail is `>= x` (a lower bound, found with the boundary search from {{binary-search}}): everything before it is strictly smaller, so x extends that length, and overwriting the tail there with x keeps it as small as possible. Moving right on `tails[m] <= x` finds the first tail greater than x instead, which lets equal values extend a sequence and counts [2, 2] as length 2. The slot found is overwritten with `tails[l] = x`; `Insert` would grow the list on every element, and `l - 1` overwrites a tail that is smaller than x (and is -1 when l is 0).",
+      "after": 17
+    },
+    {
+      "id": "dp-1d-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete word break. `dp[i]` is true when the first `i` characters of `s` can be cut into dictionary words.",
+      "code": "bool WordBreak(string s, HashSet<string> dict) {\n    int n = s.Length;\n    var dp = new bool[n + 1];\n    dp[0] = [[1]];\n    for (int i = 1; i <= n; i++) {\n        for (int j = 0; j < i && !dp[i]; j++) {\n            if (!dp[j]) continue;\n            string w = s.Substring(j, [[2]]);\n            dp[i] = dict.Contains(w);\n        }\n    }\n    return [[3]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "true",
+            "false",
+            "n == 0"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "i",
+            "i - j",
+            "i - j + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[n - 1]",
+            "dp[n]",
+            "dp[0]"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The empty prefix is trivially segmentable, so `dp[0] = true`; without it no first word could ever be accepted. The candidate last word lies between cuts j and i, and C#'s `Substring(start, length)` needs the **length** `i - j`; passing `i` treats the argument as an end index (the Java habit) and runs past the end of the string. The table has n + 1 entries and the whole string is the prefix of length n, so the answer is `dp[n]`; `dp[n - 1]` answers the question for the string without its last character.",
+      "after": 16
+    },
+    {
+      "id": "dp-1d-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the lines of the O(1)-space house robber: the maximum total of elements of `a` with no two adjacent elements taken.",
+      "lines": [
+        "int prev2 = 0, prev1 = 0;",
+        "foreach (int x in a) {",
+        "    int cur = Math.Max(prev1, prev2 + x);",
+        "    prev2 = prev1;",
+        "    prev1 = cur;",
+        "}",
+        "return prev1;"
+      ],
+      "explanation": "`prev1` and `prev2` are the best totals for the prefixes ending one and two houses back, both 0 before any house. For each house compute `cur` from the old values first, then shift: `prev2` takes the old `prev1` **before** `prev1` is overwritten with `cur`. Shifting in the other order makes both variables equal to `cur`, and the next step would then add two adjacent houses.",
+      "after": 12
+    },
+    {
+      "id": "dp-1d-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Arrange the lines so that the code returns the fewest perfect squares that sum to `n` (n >= 1). `f[i]` is that count for the total `i`. The inner loop has a single-statement body without braces.",
+      "lines": [
+        "var f = new int[n + 1];",
+        "for (int i = 1; i <= n; i++) {",
+        "    f[i] = i;",
+        "    for (int j = 1; j * j <= i; j++)",
+        "        f[i] = Math.Min(f[i], f[i - j * j] + 1);",
+        "}",
+        "return f[n];"
+      ],
+      "explanation": "`f[0] = 0` comes free with the zero-filled array. Each total starts from its worst case, i ones (`f[i] = i`), and the inner loop then tries every square `j * j` as the last term, keeping the minimum. The `Math.Min` line uses `j`, so it has to be the body of the inner loop. The initialisation must sit inside the outer loop but before the inner one: placed after it, it would overwrite the minimum just found. The answer is read only after the whole table is filled.",
+      "after": 17
+    },
+    {
+      "id": "dp-1d-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Jump Game II: `a[i]` is the maximum jump from `i` and the last index is guaranteed reachable. Arrange the lines so that the code returns the minimum number of jumps from index 0 to the last index. `end` is the last index reachable with `jumps` jumps.",
+      "lines": [
+        "int jumps = 0, end = 0, far = 0;",
+        "for (int i = 0; i < a.Length - 1; i++) {",
+        "    far = Math.Max(far, i + a[i]);",
+        "    if (i == end) { jumps++; end = far; }",
+        "}",
+        "return jumps;"
+      ],
+      "explanation": "Indices up to `end` are reachable with `jumps` jumps; while scanning them, `far` records how far one more jump could get. When `i` reaches `end` the current layer is used up, so a jump is counted and `end` moves to `far`. `far` must be updated **before** the `i == end` test so that index `i` itself contributes; otherwise at i = 0 `end` is set to 0 again and no further jump is ever counted. This is the greedy that replaces the O(n^2) table `dp[i]` = fewest jumps to reach i.",
+      "after": 17
+    },
+    {
+      "id": "dp-1d-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`dp[i]` is the best total from the first `i` houses with no two adjacent houses taken. The method should return the best total over all houses. Tap the buggy line.",
+      "code": "int Rob(int[] a) {\n    int n = a.Length;\n    if (n == 0) return 0;\n    var dp = new int[n + 1];\n    dp[1] = a[0];\n    for (int i = 2; i <= n; i++) {\n        int take = dp[i - 2] + a[i];\n        dp[i] = Math.Max(dp[i - 1], take);\n    }\n    return dp[n];\n}",
+      "bugLine": 7,
+      "fix": "        int take = dp[i - 2] + a[i - 1];",
+      "explanation": "With a table of size n + 1, `dp[i]` talks about the first i houses, so the i-th house is `a[i - 1]`. Reading `a[i]` uses the next house's value and, at i = n, indexes past the end of the array. The base case `dp[1] = a[0]`, the inclusive bound `i <= n` and the answer `dp[n]` are all consistent with that definition, and `dp[0]` is 0 by default.",
+      "after": 6
+    },
+    {
+      "id": "dp-1d-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the length of the longest strictly increasing subsequence of `a`. `dp[i]` is the length of the longest one that ends exactly at `a[i]`. Tap the buggy line.",
+      "code": "int LengthOfLIS(int[] a) {\n    int n = a.Length;\n    if (n == 0) return 0;\n    var dp = new int[n];\n    for (int i = 0; i < n; i++) {\n        dp[i] = 1;\n        for (int j = 0; j < i; j++) {\n            if (a[j] >= a[i]) continue;\n            dp[i] = Math.Max(dp[i], dp[j] + 1);\n        }\n    }\n    return dp[n - 1];\n}",
+      "bugLine": 12,
+      "fix": "    return dp.Max();",
+      "explanation": "`dp[i]` describes subsequences that **end at** index i, and the longest one can end anywhere, so the answer is the maximum over the whole table (`dp.Max()` from LINQ, or a running `best`). `dp[n - 1]` is only the best subsequence that uses the last element: for [1, 2, 3, 0] it is 1 while the answer is 3. Starting each entry at 1, skipping `a[j] >= a[i]` for strictness and extending with `dp[j] + 1` are all correct.",
+      "after": 9
+    },
+    {
+      "id": "dp-1d-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should count the decodings of a digit string (codes 1 to 26 map to letters; no code starts with a zero). `dp[i]` is the number of ways to decode the first `i` characters. Tap the buggy line.",
+      "code": "int NumDecodings(string s) {\n    int n = s.Length;\n    var dp = new int[n + 1];\n    dp[0] = 1;\n    for (int i = 1; i <= n; i++) {\n        if (s[i - 1] != '0') dp[i] = dp[i - 1];\n        if (i < 2) continue;\n        int t = (s[i - 2] - '0') * 10 + s[i - 1];\n        if (t < 10 || t > 26) continue;\n        dp[i] += dp[i - 2];\n    }\n    return dp[n];\n}",
+      "bugLine": 8,
+      "fix": "        int t = (s[i - 2] - '0') * 10 + s[i - 1] - '0';",
+      "explanation": "`s[i - 1]` is a `char`, and in arithmetic it contributes its character code (48 to 57), not its digit value. The tens digit was converted with `- '0'` but the units digit was not, so `t` is 48 too large and never falls between 10 and 26: for `12` the method returns 1 instead of 2. The single-digit test, the `i < 2` guard, the range check and the base case `dp[0] = 1` are all correct.",
+      "after": 15
+    },
+    {
+      "id": "dp-1d-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "House Robber II: the houses form a circle, so the first and last are adjacent. `Line(a, lo, hi)` returns the best non-adjacent total for `a[lo..hi]` inclusive, and 0 when `lo > hi`. With `n = a.Length >= 1`, which body is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "return Math.Max(Line(a, 0, n - 2),\n                Line(a, 1, n - 1));",
+        "if (n == 1) return a[0];\nreturn Math.Max(Line(a, 0, n - 1),\n                Line(a, 1, n - 2));",
+        "if (n == 1) return a[0];\nreturn Math.Max(Line(a, 0, n - 2),\n                Line(a, 1, n - 1));",
+        "if (n == 1) return a[0];\nreturn Line(a, 0, n - 2)\n     + Line(a, 1, n - 1);"
+      ],
+      "answer": 2,
+      "explanation": "The first and last house cannot both be taken, so the answer is the better of two linear problems: one that excludes the last house (`0..n - 2`) and one that excludes the first (`1..n - 1`). A single house needs its own case, because both ranges are then empty and the maximum would be 0. `Line(a, 0, n - 1)` is the plain linear problem and may take both ends. Adding the two results counts the middle houses twice.",
+      "after": 17
+    },
+    {
+      "id": "dp-1d-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`memo` is an `int[]` of zeros. Which function returns the number of ways to climb `i` stairs (1 or 2 steps at a time) so that a call `F(n)` takes O(n) time in total?",
+      "optionsAreCode": true,
+      "options": [
+        "int F(int i) {\n    if (i <= 1) return 1;\n    if (memo[i] != 0) return memo[i];\n    return F(i - 1) + F(i - 2);\n}",
+        "int F(int i) {\n    if (i <= 1) return i;\n    if (memo[i] != 0) return memo[i];\n    return memo[i] = F(i - 1) + F(i - 2);\n}",
+        "int F(int i) {\n    if (memo[i] != 0) return memo[i];\n    return memo[i] = F(i - 1) + F(i - 2);\n}",
+        "int F(int i) {\n    if (i <= 1) return 1;\n    if (memo[i] != 0) return memo[i];\n    return memo[i] = F(i - 1) + F(i - 2);\n}"
+      ],
+      "answer": 3,
+      "explanation": "A memoised function needs three things in order: the base cases, a lookup that returns a stored result, and a store before returning. The correct version has all three, and 0 is a safe 'not computed' marker because every real count is at least 1. The version that never writes to `memo` gives right answers but in exponential time. Returning `i` in the base case makes `F(0)` equal 0, so `F(2)` comes out as 1 instead of 2. Without a base case the recursion runs down to a negative index and throws.",
+      "after": 3
+    },
+    {
+      "id": "dp-1d-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Min cost climbing stairs: `c[i]` is paid when you step **off** stair `i`, you then climb 1 or 2 stairs, and you may start on stair 0 or stair 1. With `n = c.Length >= 2`, which snippet returns the cheapest cost to get past the last stair?",
+      "optionsAreCode": true,
+      "options": [
+        "var dp = new int[n + 1];\nfor (int i = 2; i <= n; i++) {\n    dp[i] = Math.Min(dp[i - 1] + c[i - 1],\n                     dp[i - 2] + c[i - 2]);\n}\nreturn dp[n - 1];",
+        "var dp = new int[n + 1];\nfor (int i = 2; i <= n; i++) {\n    dp[i] = Math.Min(dp[i - 1] + c[i - 1],\n                     dp[i - 2] + c[i - 2]);\n}\nreturn dp[n];",
+        "var dp = new int[n];\ndp[0] = c[0]; dp[1] = c[1];\nfor (int i = 2; i < n; i++) {\n    dp[i] = c[i] + Math.Min(dp[i - 1],\n                            dp[i - 2]);\n}\nreturn dp[n - 1];",
+        "var dp = new int[n + 1];\nfor (int i = 2; i <= n; i++) {\n    dp[i] = Math.Min(dp[i - 1] + c[i - 1],\n                     dp[i - 2] + c[i - 1]);\n}\nreturn dp[n];"
+      ],
+      "answer": 1,
+      "explanation": "Define `dp[i]` as the cheapest cost to stand on stair i, with i = n meaning past the top. You arrive from i - 1 paying `c[i - 1]` or from i - 2 paying `c[i - 2]`, and the answer is `dp[n]`; returning `dp[n - 1]` stops on the last stair without paying to leave it. Charging `c[i - 1]` on both branches bills the wrong stair for a double step. The version with `dp[i] = c[i] + min(...)` uses a different but valid state (cost including the fee for leaving stair i); the finish can then be reached from either of the last two stairs, so it would have to return the smaller of `dp[n - 1]` and `dp[n - 2]`.",
+      "after": 14
+    },
+    {
+      "id": "dp-1d-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `Rob(new[] { 3, 10, 3, 1, 2 })` return?",
+      "code": "int Rob(int[] a) {\n    int prev2 = 0, prev1 = 0;\n    foreach (int x in a) {\n        int cur = Math.Max(prev1, prev2 + x);\n        prev2 = prev1;\n        prev1 = cur;\n    }\n    return prev1;\n}",
+      "options": [
+        "8",
+        "11",
+        "12",
+        "13"
+      ],
+      "answer": 2,
+      "explanation": "Track (prev2, prev1): start at (0, 0); after 3: (0, 3); after 10: (3, 10); after 3: (10, 10), because 3 + 3 loses to 10; after 1: (10, 11); after 2: (11, 12). The result 12 is the houses worth 10 and 2. 8 is every other house starting from the first (3 + 3 + 2), 13 would need the adjacent pair 3 and 10, and 11 is the value one step before the end.",
+      "after": 7
+    },
+    {
+      "id": "dp-1d-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does `tails` contain when this code finishes on `a = [5, 8, 2, 9, 3]`?",
+      "code": "var tails = new List<int>();\nforeach (int x in a) {\n    int l = 0, r = tails.Count;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (tails[m] < x) l = m + 1;\n        else r = m;\n    }\n    if (l == tails.Count) tails.Add(x);\n    else tails[l] = x;\n}",
+      "options": [
+        "[5, 8, 9]",
+        "[2, 8, 9]",
+        "[2, 3, 9]",
+        "[2, 3]"
+      ],
+      "answer": 2,
+      "explanation": "5 starts the list: [5]. 8 is larger than every tail, so it is appended: [5, 8]. 2 replaces the first tail that is >= 2: [2, 8]. 9 is appended: [2, 8, 9]. 3 replaces the first tail >= 3, which is 8: [2, 3, 9]. The length 3 is the right answer, yet [2, 3, 9] is **not** a subsequence of the input (3 comes after 9); `tails` only records the smallest possible tail for each length. [5, 8, 9] is a real longest subsequence but not what the list holds.",
+      "after": 17
+    },
+    {
+      "id": "dp-1d-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A table is declared as `new int[n + 1]` and `dp[i]` is defined as the answer for the first `i` elements of `a`. Which statements are true? Select all that apply.",
+      "options": [
+        "`dp[0]` is the answer for the empty prefix and acts as a base case",
+        "When computing `dp[i]`, the newest element is `a[i - 1]`",
+        "The answer for the whole input is `dp[n - 1]`",
+        "`dp[0]` must be 0, whatever the problem is",
+        "The fill loop has to continue while `i <= n`"
+      ],
+      "answers": [
+        0,
+        1,
+        4
+      ],
+      "explanation": "With prefix-length indexing `dp[0]` is the empty prefix, `dp[i]` adds element `a[i - 1]`, the loop must reach i = n and the full answer is `dp[n]`. `dp[n - 1]` is the answer with the last element left out. The base value depends on what is being computed: 0 for a best total, but 1 for counting problems such as decode ways (one way to decode nothing) and `true` for feasibility problems such as word break.",
+      "after": 6
+    },
+    {
+      "id": "dp-1d-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "For maximum subarray the state is 'best sum of a subarray **ending at** index i', not 'best sum of any subarray within the first i elements'. Why?",
+      "options": [
+        "It halves the number of states, which is what brings the scan down to O(n)",
+        "Only a subarray ending at i - 1 can absorb a[i]; the prefix best may not touch i - 1",
+        "It guarantees the final table entry is the answer, with no separate maximum",
+        "The prefix version would only be valid if the input were sorted beforehand"
+      ],
+      "answer": 1,
+      "explanation": "A recurrence needs the previous state to hold enough information to build the next one. A subarray ending at i is either `a[i]` alone or the best subarray ending at i - 1 plus `a[i]`, so 'ending at' is self-sufficient. 'Best anywhere in the prefix' might be a subarray that stopped earlier, which cannot be extended contiguously, so no valid recurrence exists on that state alone. The price is that the answer is no longer the last entry: you take the maximum over all i. The number of states is n either way.",
+      "after": 9
+    },
+    {
+      "id": "dp-1d-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A recursive solution is slow because it works out the same smaller problems again and again. What does dynamic programming change?",
+      "options": [
+        "It skips the smaller problems that look unpromising",
+        "It computes each smaller answer once and stores it",
+        "It sorts the input so that a single pass is enough",
+        "It splits the input in half and solves each half"
+      ],
+      "answer": 1,
+      "explanation": "DP keeps the same smaller problems but solves each one only once, storing the answer in a table and reusing it. Nothing is skipped: every smaller answer is still needed, which is what separates DP from taking the best-looking option and moving on. Sorting and halving are other techniques and do nothing about repeated work."
+    },
+    {
+      "id": "dp-1d-c02",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`dp[i]` is defined as the best result that ends **exactly at** index `i`, for an array of `n` items. Where is the final answer?",
+      "options": [
+        "In `dp[n]`, the last cell of a table of n + 1",
+        "In `dp[n - 1]`, because the last item is there",
+        "In `dp[0]`, because that is the base case",
+        "It is the best value over all cells of the table"
+      ],
+      "answer": 3,
+      "explanation": "With an 'ends exactly at i' state the best result can end anywhere, so the answer is the best over all i. `dp[n - 1]` is only the best result that ends at the last item. `dp[n]` belongs to the other kind of state, 'best for the first i items', whose table has n + 1 cells and whose last cell is the answer."
+    },
+    {
+      "id": "dp-1d-c03",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A slow recursive solution makes about a million calls in total, yet only 40 **different** questions are ever asked. Which of the two conditions does that show, and what does DP do about it?",
+      "options": [
+        "Overlapping subproblems: solve each of the 40 once and remember it",
+        "Optimal substructure: solve only the largest of the 40 questions",
+        "Overlapping subproblems: sort the 40 questions before recursing",
+        "Optimal substructure: answer the 40 questions in any order at all"
+      ],
+      "answer": 0,
+      "explanation": "The same smaller question being asked many times is what **overlapping subproblems** means, and it is the waste DP removes: each of the 40 answers is worked out once and written in the notebook, so a repeat costs a lookup. Optimal substructure is the other condition, that the big answer can be built from the smaller ones. It says nothing about repeats, and sorting the questions does not stop them being recomputed."
+    },
+    {
+      "id": "dp-1d-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Change the staircase rule: each move takes 1, 2 or 3 stairs. Thinking about the last move, what is the recurrence for the number of ways to reach stair `n` (for `n` >= 3)?",
+      "options": [
+        "ways(n - 1) + ways(n - 2) + 1",
+        "3 * ways(n - 1)",
+        "ways(n - 1) + ways(n - 2) + ways(n - 3)",
+        "ways(n - 3) + 3"
+      ],
+      "answer": 2,
+      "explanation": "The last move was 1, 2 or 3 stairs, so you arrived from stair n - 1, n - 2 or n - 3. Every way of reaching stair n ends in exactly one of those, so the three counts are added. Adding 1 or 3 counts moves, not ways, and tripling `ways(n - 1)` pretends all three kinds of last move start from the same stair."
+    },
+    {
+      "id": "dp-1d-c05",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "With the plain recursion and no notebook, how many times is `Ways(2)` called during one call of `Ways(6)`?",
+      "code": "long Ways(int n) {\n    if (n <= 1) return 1;\n    return Ways(n - 1) + Ways(n - 2);\n}",
+      "options": [
+        "3",
+        "4",
+        "5",
+        "8"
+      ],
+      "answer": 2,
+      "explanation": "Build the count upwards. `Ways(3)` calls `Ways(2)` once. `Ways(4)` calls `Ways(3)` and `Ways(2)`: 1 + 1 = 2 times. `Ways(5)` calls `Ways(4)` and `Ways(3)`: 2 + 1 = 3 times. `Ways(6)` calls `Ways(5)` and `Ways(4)`: 3 + 2 = 5 times. The repeats grow with every extra stair, which is the waste a memo removes: with it, `Ways(2)` is computed once."
+    },
+    {
+      "id": "dp-1d-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "A memoised function can return 0 as a real answer for some inputs. Its memo is a zero-filled `int[]` and the lookup is `if (memo[i] != 0) return memo[i];`. What goes wrong?",
+      "options": [
+        "Inputs whose answer is 0 are returned before they are computed",
+        "Inputs whose answer is 0 look uncomputed and are redone every time",
+        "The first lookup throws, because nothing has been stored yet",
+        "Nothing: a zero-filled array works as a memo for any function"
+      ],
+      "answer": 1,
+      "explanation": "A stored 0 cannot be told apart from an empty slot, so every state whose answer is 0 is computed again on each visit and the repeated work comes back. The results stay correct, which makes this easy to miss. The fix is to fill the memo with -1 first. Using 0 as the marker is safe only when every real answer is at least 1, as with the stair counts."
+    },
+    {
+      "id": "dp-1d-c07",
+      "after": 4,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the bottom-up count of the ways to climb `n` stairs taking 1 or 2 at a time. `dp[i]` is the number of ways to reach stair `i`.",
+      "code": "long Ways(int n) {\n    if (n <= 1) return 1;\n    int size = [[1]];\n    var dp = new long[size];\n    dp[0] = 1;\n    dp[1] = 1;\n    for (int i = 2; [[2]]; i++) {\n        dp[i] = dp[i - 1] + dp[i - 2];\n    }\n    return dp[n];\n}",
+      "blanks": [
+        {
+          "options": [
+            "n",
+            "n + 1",
+            "n - 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "i < n",
+            "i <= n + 1",
+            "i <= n"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The table needs a cell for every stair from 0 to n, which is n + 1 cells; with only n cells `dp[n]` does not exist. The loop must fill `dp[n]` itself, so it runs while `i <= n`. Stopping at `i < n` leaves the answer cell at its default 0, and going on to n + 1 writes past the end of the array."
+    },
+    {
+      "id": "dp-1d-c08",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "This loop fills the stair table starting at the highest index and working downward. The correct value of `dp[5]` is 8. What does `dp[5]` hold after the loop?",
+      "code": "var dp = new long[6];\ndp[0] = 1;\ndp[1] = 1;\nfor (int i = 5; i >= 2; i--) {\n    dp[i] = dp[i - 1] + dp[i - 2];\n}",
+      "options": [
+        "8",
+        "2",
+        "1",
+        "0"
+      ],
+      "answer": 3,
+      "explanation": "The first pass computes `dp[5] = dp[4] + dp[3]` while both of those cells still hold their default 0, so `dp[5]` is 0 and is never touched again. A table must be filled in an order where everything a cell reads is already there: for this recurrence, upward from the base cases. The values 2 and 1 are what `dp[2]` and `dp[3]` end up holding, and `dp[3]` is wrong for the same reason."
+    },
+    {
+      "id": "dp-1d-c09",
+      "after": 5,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "For climbing stairs you change the state to: `dp[i]` is the number of ways to climb from stair `i` to the top, stair `n`. Which of the other four answers change?",
+      "options": [
+        "Only the answer cell, which becomes `dp[0]`",
+        "Only the fill order, which now runs downward",
+        "The recurrence, base cases, order and answer cell",
+        "None: the number of ways is the same either way"
+      ],
+      "answer": 2,
+      "explanation": "Everything hangs on the state. With this meaning, `dp[i] = dp[i + 1] + dp[i + 2]` (the first move, not the last), the base cases sit at the top (`dp[n] = 1` and `dp[n - 1] = 1`), the table is filled from n down to 0, and the answer is `dp[0]`. The final number is the same, but all four of the other answers moved, which is why the state sentence comes first."
+    },
+    {
+      "id": "dp-1d-c10",
+      "after": 8,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "House robber on `a = [1, 4, 4, 1]` gives the table `dp = [0, 1, 4, 5, 5]`. Which houses does the walk-back from `dp[4]` report as taken (houses are numbered from 1)?",
+      "options": [
+        "Houses 2 and 4",
+        "Houses 1 and 3",
+        "Houses 2 and 3",
+        "Houses 1 and 4"
+      ],
+      "answer": 1,
+      "explanation": "At i = 4, `dp[4] == dp[3]`, so house 4 is skipped and the walk moves to i = 3. There 5 != `dp[2]` = 4, so house 3 is taken and the walk jumps to i = 1, where 1 != `dp[0]` = 0 takes house 1. Houses 2 and 4 also total 5, but the walk skips on a tie, so it reports 1 and 3. Houses 2 and 3 are neighbours, and 1 and 4 total only 2."
+    },
+    {
+      "id": "dp-1d-c11",
+      "after": 8,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "You solved house robber with two rolling variables. The interviewer now asks which houses were taken. What is the problem?",
+      "options": [
+        "Rolling variables can give a different total than the table",
+        "The walk-back only works on a top-down, memoised solution",
+        "The walk-back reads cells all along the table; only two were kept",
+        "Nothing: the last two values are enough to walk back from"
+      ],
+      "answer": 2,
+      "explanation": "The walk-back starts at the answer cell and compares `dp[i]` with `dp[i - 1]` again and again on its way down to 0, so it needs the whole table. Rolling variables give the same total but have thrown the earlier cells away. That is the reason to get the table version right first and shrink it only when the choices are not needed."
+    },
+    {
+      "id": "dp-1d-c12",
+      "after": 12,
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the loop of the house robber table. `dp[i]` is the best total from the first `i` houses, so house `i` is `a[i - 1]`.",
+      "code": "for (int i = 2; i <= n; i++) {\n    int skip = [[1]];\n    int take = [[2]] + a[i - 1];\n    dp[i] = Math.Max(skip, take);\n}\nreturn dp[n];",
+      "blanks": [
+        {
+          "options": [
+            "dp[i - 2]",
+            "dp[i - 1]",
+            "dp[i]"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[i - 1]",
+            "dp[i]",
+            "dp[i - 2]"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "Skipping house i leaves the best of the first i - 1 houses: `dp[i - 1]`. Taking it adds its money to the best of the first i - 2 houses, `dp[i - 2]`, because house i - 1 must then be left alone. Using `dp[i - 1]` for the take would add two neighbouring houses, and `dp[i]` is the cell being computed, which still holds 0."
+    },
+    {
+      "id": "dp-1d-c13",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "Min cost climbing stairs: `cost[i]` is paid when you step off stair `i`, you then climb 1 or 2 stairs, and you may start on stair 0 or stair 1 for free. What is the cheapest total to get past the last stair for `cost = [5, 2, 8, 3]`?",
+      "options": [
+        "2",
+        "5",
+        "10",
+        "13"
+      ],
+      "answer": 1,
+      "explanation": "`dp[2]` = min(0 + 2, 0 + 5) = 2, `dp[3]` = min(2 + 8, 0 + 2) = 2 and `dp[4]` = min(2 + 3, 2 + 8) = 5: start on stair 1, pay 2, land on stair 3, pay 3. Answering 2 stops on the last stair without paying to leave it, which is `dp[3]`, not `dp[4]`. 10 and 13 are the totals of real routes, such as stairs 1 then 2, or stairs 0 then 2, but they are not the cheapest."
+    },
+    {
+      "id": "dp-1d-c14",
+      "after": 15,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Decode ways: codes 1 to 26 stand for letters and no code may start with 0. How many ways are there to decode `1120`?",
+      "options": [
+        "0",
+        "2",
+        "3",
+        "5"
+      ],
+      "answer": 1,
+      "explanation": "`dp` runs 1, 1, 2, 3 for the empty prefix, `1`, `11` and `112`. The last character is 0: it cannot stand alone, so nothing comes from `dp[3]`, but `20` is a valid code and adds `dp[2]` = 2. The decodings are 1-1-20 and 11-20. 3 forgets that the 0 forces the 2 to pair with it, 5 treats the 0 as a code of its own, and 0 gives up on any string that contains a zero."
+    },
+    {
+      "id": "dp-1d-c15",
+      "after": 17,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "The O(n log n) method for the longest increasing subsequence has `tails = [2, 5, 9]` and the next value is 6. What is `tails` afterwards?",
+      "options": [
+        "[2, 5, 9, 6]",
+        "[2, 5, 6, 9]",
+        "[2, 6, 9]",
+        "[2, 5, 6]"
+      ],
+      "answer": 3,
+      "explanation": "Find the first entry that is >= 6, which is 9, and overwrite it: `[2, 5, 6]`. The length stays 3, because 6 cannot extend a run of length 3 that ends in 9, but a run of length 3 can now end in the smaller value 6. Appending happens only when no entry is >= the new value, and inserting would make the list longer than any real subsequence."
+    }
+  ]
+}

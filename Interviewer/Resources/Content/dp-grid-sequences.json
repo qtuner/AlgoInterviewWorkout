@@ -1,0 +1,1017 @@
+{
+  "id": "dp-grid-sequences",
+  "title": "Dynamic Programming (Grids and Two Sequences)",
+  "tagline": "Fill a table indexed by two positions, each cell from its up, left and diagonal neighbours, to solve grid-path and two-string problems in O(m * n).",
+  "lesson": {
+    "idea": "This is dynamic programming (solve each smaller problem once and store its answer in a table; {{dp-1d}} introduces it) with a two-dimensional table. Some problems need two numbers to describe a subproblem: a cell `(r, c)` of a grid, or how far you have read into each of two strings (a **prefix** of each: its first few characters). `dp[i, j]` stores the answer for that pair, and every cell is computed in O(1) from a few neighbours that are already final: the cell above, the cell to the left and the diagonal one. Filling row by row, left to right, guarantees those neighbours are ready.\n\nFor two strings, make the table `(m + 1)` by `(n + 1)`. `dp[i, j]` means the answer for the first `i` characters of `s` and the first `j` characters of `t`, so row 0 and column 0 stand for an **empty prefix**. That puts the base cases inside the table and removes every bounds check. The price is an offset: the character that row `i` talks about is `s[i - 1]`.\n\nEvery two-sequence problem is then two decisions: what a cell is when the two current characters **match**, and what it is when they **differ**. Longest common subsequence (LCS, the longest string you can get from both by deleting characters): match takes diagonal + 1, mismatch takes the larger of up and left. Edit distance (the fewest single-character edits that turn `s` into `t`): match copies the diagonal, mismatch pays 1 plus the smallest of the three neighbours.\n\nBecause a row only reads the row above it, the table can be shrunk to a single row that is overwritten in place. The one value that gets overwritten too early is the diagonal, so it is carried in a `prev` variable.",
+    "deepDive": [
+      {
+        "title": "When one index is not enough",
+        "blocks": [
+          {
+            "text": "In 1D dynamic programming one number described a subproblem: \"the first i houses\". Some problems need two numbers: your row and column in a grid, or how far you have read into each of two strings. Then the table has two dimensions, and a cell is `dp[i, j]`.\n\nNothing else changes. You still say what a cell means (the **state**), how it is built from smaller cells (the **recurrence**), which cells are known from the start (the **base cases**), the fill order, and where the answer sits. If those words are new, read the step-by-step part of the {{dp-1d}} lesson first; this one builds on it.\n\nThe cost formula is also the same: number of states times work per state. A table of m rows and n columns filled with O(1) work per cell costs O(m * n)."
+          }
+        ]
+      },
+      {
+        "title": "Grid paths: the easiest 2D table",
+        "blocks": [
+          {
+            "text": "A robot starts in the top-left cell of a grid and may only move **right** or **down**. How many different routes reach the bottom-right cell?\n\nAsk about the **last move**. The robot enters a cell either from the cell above or from the cell to its left. Every route into the cell ends one of those two ways, so the count is the sum of the two.\n\n**State**: `dp[r, c]` is the number of routes from the start to cell (r, c). **Recurrence**: up plus left. **Base cases**: every cell in the top row and the left column is 1, because there is only one way to get there, a straight line. **Order**: row by row, left to right, so up and left are always filled. **Answer**: the bottom-right cell."
+          },
+          {
+            "figure": "       c0  c1  c2  c3\n  r0    1   1   1   1\n  r1    1   2   3   4\n  r2    1   3   6  10\n\ndp[2, 2] = up 3 + left 3 = 6\nanswer   = dp[2, 3] = 10"
+          },
+          {
+            "code": "int Paths(int rows, int cols) {\n    var dp = new int[rows, cols];\n    for (int r = 0; r < rows; r++) {\n        for (int c = 0; c < cols; c++) {\n            if (r == 0 || c == 0) {\n                dp[r, c] = 1;\n            } else {\n                dp[r, c] = dp[r - 1, c]\n                         + dp[r, c - 1];\n            }\n        }\n    }\n    return dp[rows - 1, cols - 1];\n}"
+          },
+          {
+            "text": "Other grid problems keep this exact fill pattern and change only the recurrence. Cheapest path: the cell's own cost plus the **smaller** of up and left. Blocked cells: a blocked cell is 0 routes, and the top row and left column are no longer all 1, because nothing beyond a block on that edge can be reached. Set only the start cell to 1 and let every other open cell add up and left, counting a neighbour outside the grid as 0.\n\nThis works because moves only go right and down, so a cell never depends on something filled later. If the robot could move in all four directions there is no valid fill order, and the problem is a graph search (breadth-first search, BFS, which the {{bfs-matrix}} lesson teaches), not a DP."
+          }
+        ]
+      },
+      {
+        "title": "Two strings: what the table means",
+        "blocks": [
+          {
+            "text": "The second family compares two strings. The standard example is the **longest common subsequence** (LCS). A subsequence is what remains after deleting any characters without reordering the rest: `cat` is a subsequence of `chart`. The LCS of two strings is the longest string that is a subsequence of both. For `cart` and `chat` it is `cat`, length 3.\n\n**State**: `dp[i, j]` is the LCS length of the **first i characters** of `s` and the **first j characters** of `t`. Read that twice: i and j are lengths of prefixes, not positions.\n\nThat choice has two consequences you will see in every two-string solution. The table is (m + 1) by (n + 1), because a prefix can have length 0 up to the whole string. And row 0 and column 0 mean \"an empty prefix\", which makes the base cases trivial: the LCS of anything with an empty string is 0.\n\nThe price is an offset. The last character of the first i characters of `s` is `s[i - 1]`, not `s[i]`. Loops run from 1, and the code compares `s[i - 1]` with `t[j - 1]`."
+          }
+        ]
+      },
+      {
+        "title": "The recurrence: compare the last characters",
+        "blocks": [
+          {
+            "text": "To fill `dp[i, j]`, look at the last character of each prefix: `s[i - 1]` and `t[j - 1]`.\n\n**They are equal.** Then that character can be the last character of the common subsequence. Use it, and what remains is the same problem on both prefixes with that character removed: `dp[i - 1, j - 1] + 1`. That is the cell on the **diagonal**. Pairing two equal characters is never worse than skipping one of them, so up and left need no check here.\n\n**They differ.** Then they cannot both be the last character of the common subsequence, so at least one of them is not needed. Either drop the last character of `s`, which is `dp[i - 1, j]`, the cell **above**. Or drop the last character of `t`, which is `dp[i, j - 1]`, the cell to the **left**. Keep the larger."
+          },
+          {
+            "figure": "          \"\"   c   h   a   t\n   \"\"      0   0   0   0   0\n   c       0   1   1   1   1\n   a       0   1   1   2   2\n   r       0   1   1   2   2\n   t       0   1   1   2   3\n\nrow a, col a: match\n   diagonal 1 + 1 = 2\nrow a, col t: differ\n   max(up 1, left 2) = 2\nanswer: bottom right = 3  (cat)"
+          },
+          {
+            "text": "Every cell is filled from cells above it or to its left, so row by row, left to right is a valid order. The answer is the bottom-right cell: all of `s` against all of `t`. The lesson's template is exactly these two branches."
+          }
+        ]
+      },
+      {
+        "title": "Edit distance: same table, three moves",
+        "blocks": [
+          {
+            "text": "**Edit distance** is the smallest number of single-character edits (insert, delete or replace) that turn `s` into `t`. Turning `sea` into `eat` takes 2: delete the `s`, add a `t`.\n\n**State**: `dp[i, j]` is the fewest edits that turn the first i characters of `s` into the first j characters of `t`. **Base cases** are no longer zero: `dp[i, 0] = i`, because turning i characters into nothing takes i deletes, and `dp[0, j] = j`, because building j characters from nothing takes j inserts.\n\nLook at the last characters again. If they are **equal**, nothing needs paying for them: `dp[i - 1, j - 1]`. If they **differ**, pay 1 for one of three edits and take the cheapest:"
+          },
+          {
+            "bullets": [
+              "**Replace** the last character of `s` with the last of `t`. Both are now settled: `dp[i - 1, j - 1]`, the diagonal.",
+              "**Delete** the last character of `s`. The first i - 1 characters must still become all j: `dp[i - 1, j]`, up.",
+              "**Insert** the last character of `t` at the end. All i characters must still become the first j - 1: `dp[i, j - 1]`, left."
+            ]
+          },
+          {
+            "figure": "          \"\"   e   a   t\n   \"\"      0   1   2   3\n   s       1   1   2   3\n   e       2   1   2   3\n   a       3   2   1   2\n\nrow e, col e: match, diagonal = 1\nrow a, col t: differ\n   1 + min(diag 2, up 3, left 1) = 2\nanswer: bottom right = 2"
+          },
+          {
+            "code": "int EditDistance(string s, string t) {\n    int m = s.Length, n = t.Length;\n    var dp = new int[m + 1, n + 1];\n    for (int i = 0; i <= m; i++) dp[i, 0] = i;\n    for (int j = 0; j <= n; j++) dp[0, j] = j;\n    for (int i = 1; i <= m; i++) {\n        for (int j = 1; j <= n; j++) {\n            if (s[i - 1] == t[j - 1]) {\n                dp[i, j] = dp[i - 1, j - 1];\n            } else {\n                int best = Math.Min(\n                    dp[i - 1, j - 1],\n                    Math.Min(dp[i - 1, j],\n                             dp[i, j - 1]));\n                dp[i, j] = 1 + best;\n            }\n        }\n    }\n    return dp[m, n];\n}"
+          }
+        ]
+      },
+      {
+        "title": "The three neighbours, in words",
+        "blocks": [
+          {
+            "text": "Two-string problems are all built from the same three neighbours. Knowing what each one **means** lets you write a recurrence you have never seen before."
+          },
+          {
+            "figure": " diagonal          up\n dp[i-1, j-1]      dp[i-1, j]\n\n left              this cell\n dp[i, j-1]        dp[i, j]"
+          },
+          {
+            "bullets": [
+              "**Diagonal**: the last character of both strings is handled together (a match, or a replace).",
+              "**Up**: the last character of `s` is handled alone (skipped or deleted).",
+              "**Left**: the last character of `t` is handled alone (skipped or inserted)."
+            ]
+          },
+          {
+            "text": "So the method for a new problem is: decide what happens when the last characters match, decide what happens when they differ, and set row 0 and column 0 to the answer for an empty string.\n\nOne variation changes where the answer is. If the state means \"ending exactly here\" instead of \"best so far\", a mismatch resets the cell to 0 and the answer is the **largest cell in the table**. Longest common **substring** (the characters must be adjacent) works this way: match is diagonal + 1, mismatch is 0.\n\nAnother variation changes the fill order. With **one** string, i and j can mark the ends of a piece `s[i..j]`. Longest palindromic subsequence: if `s[i] == s[j]` the ends wrap a shorter piece, `dp[i + 1, j - 1] + 2`; otherwise drop one end: the larger of `dp[i + 1, j]` and `dp[i, j - 1]`. A single character is 1. These cells read row i + 1, the row **below**, so i must count down from the last index to 0 while j counts up from i. The answer is `dp[0, m - 1]`, the whole string."
+          }
+        ]
+      },
+      {
+        "title": "Follow-up: print the subsequence itself",
+        "blocks": [
+          {
+            "text": "The table stores lengths, but a common follow-up asks for the string. Walk backwards from the bottom-right cell and redo each decision. If the two last characters match, that character is part of the answer: keep it and step to the diagonal. If they differ, step to whichever of up and left is larger (either one on a tie). Stop at row 0 or column 0."
+          },
+          {
+            "figure": "cart and chat, using the LCS table\n\n(4, 4) t = t   keep t, go diagonal\n(3, 3) r, a    up 2 >= left 1, go up\n(2, 3) a = a   keep a, go diagonal\n(1, 2) c, h    up 0 < left 1, go left\n(1, 1) c = c   keep c, go diagonal\n\nkept t, a, c   reversed: cat"
+          },
+          {
+            "code": "var chars = new List<char>();\nint i = m, j = n;\nwhile (i > 0 && j > 0) {\n    if (s[i - 1] == t[j - 1]) {\n        chars.Add(s[i - 1]);\n        i--;\n        j--;\n    } else if (dp[i - 1, j] >= dp[i, j - 1]) {\n        i--;\n    } else {\n        j--;\n    }\n}\nchars.Reverse();\nreturn new string(chars.ToArray());"
+          },
+          {
+            "text": "The characters are found last to first, hence the reverse. The walk takes at most m + n steps. The same idea recovers the route in a grid or the list of edits: start at the answer cell and follow the neighbour that produced each value."
+          }
+        ]
+      },
+      {
+        "title": "C# for 2D tables",
+        "blocks": [
+          {
+            "text": "C# has two kinds of 2D array and interview code uses both."
+          },
+          {
+            "code": "// Rectangular: one block, [row, col]\nvar dp = new int[3, 4];      // all zeros\ndp[2, 3] = 7;\nint rows = dp.GetLength(0);  // 3\nint cols = dp.GetLength(1);  // 4\n\n// Jagged: an array of row arrays\nvar grid = new int[3][];\nfor (int r = 0; r < 3; r++) {\n    grid[r] = new int[4];\n}\ngrid[2][3] = 7;\nint rows2 = grid.Length;     // 3\nint cols2 = grid[0].Length;  // 4"
+          },
+          {
+            "text": "Problem inputs usually arrive jagged (`int[][] grid`, indexed `grid[r][c]`). For your own table the rectangular form is less typing: one `new`, already zero-filled, indexed `dp[r, c]`. Mixing the two index styles is a compile error, so decide which one each variable is.\n\nA new `int[,]` is all zeros and a new `bool[,]` is all `false`. When the table needs another starting value, such as a large number for a minimum, fill it in a loop; `Array.Fill` works only on one-dimensional arrays."
+          }
+        ]
+      },
+      {
+        "title": "Saving space with one row",
+        "blocks": [
+          {
+            "text": "Each row reads only the row directly above it. So the whole table is not needed for the final number: one row, updated in place, is enough. Here is the path count again with a single array."
+          },
+          {
+            "code": "int Paths(int rows, int cols) {\n    var dp = new int[cols];\n    Array.Fill(dp, 1);\n    for (int r = 1; r < rows; r++) {\n        for (int c = 1; c < cols; c++) {\n            dp[c] += dp[c - 1];\n        }\n    }\n    return dp[cols - 1];\n}"
+          },
+          {
+            "text": "Just before `dp[c]` is updated it still holds the value from the row above (that is **up**), and `dp[c - 1]` was already updated in this row (that is **left**). Adding them is the same recurrence in O(cols) space.\n\nTwo-string problems also need the diagonal, which is the old value of `dp[j - 1]` and has just been overwritten. Carry it in a variable `prev`: before overwriting `dp[j]`, save its old value, and pass that on as the diagonal for the next column. Longest common subsequence with one row:"
+          },
+          {
+            "code": "var dp = new int[n + 1];\nfor (int i = 1; i <= m; i++) {\n    int prev = 0;          // dp[i - 1, 0]\n    for (int j = 1; j <= n; j++) {\n        int old = dp[j];   // dp[i - 1, j]\n        if (s[i - 1] == t[j - 1]) {\n            dp[j] = prev + 1;\n        } else {\n            dp[j] = Math.Max(dp[j],\n                             dp[j - 1]);\n        }\n        prev = old;\n    }\n}\nreturn dp[n];"
+          },
+          {
+            "text": "Write the full table first. Shrink it only if asked or if you have time, and mention the cost: with one row you can no longer walk back through the table to recover the actual path or subsequence, as the follow-up above does."
+          }
+        ]
+      },
+      {
+        "title": "Recognising it, and the cost",
+        "blocks": [
+          {
+            "bullets": [
+              "A grid where moves only go right and down (or otherwise only \"forward\"), asking for a count, a minimum or a maximum.",
+              "Two strings or arrays that are compared, aligned or transformed: common subsequence, edit distance, whether one interleaves or matches the other.",
+              "Your brute-force recursion has two changing arguments, such as (i, j). Two changing arguments means a 2D table."
+            ]
+          },
+          {
+            "text": "Time is (m + 1) * (n + 1) cells times O(1) each: O(m * n). Two strings of 1,000 characters make a million cells, which is fine. Space is O(m * n) for the full table and O(min(m, n)) with one row laid along the shorter string.\n\nDo not confuse subsequence with substring. **Subsequence** may skip characters and usually needs this 2D table. **Substring** means adjacent characters, and many substring problems are a sliding window instead (see {{sliding-window-longest}})."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "A grid where movement is restricted to right and down (or similar one-way moves) and you must count paths or optimise a path sum.",
+      "Two strings or arrays compared position by position: longest common subsequence, edit distance, interleaving (is one string a merge of two others that keeps the order of each), or counting how often one occurs as a subsequence of the other.",
+      "The answer for the prefixes `s[0..i)` and `t[0..j)` can be built from answers for prefixes that are one character shorter.",
+      "The largest shape ending at a cell (such as an all-ones square) depends only on the shapes ending at its upper, left and diagonal neighbours.",
+      "One string where the natural subproblem is a substring `s[i..j]` (longest palindromic subsequence): the two indices are the ends of an interval.",
+      "Sizes around 1000 by 1000 or less, where an O(m * n) table is affordable and brute force is exponential."
+    ],
+    "notWhen": [
+      "If the grid allows moves in all four directions and you need the fewest steps, use BFS ({{bfs-matrix}}) because cells depend on each other in cycles and no fill order exists; when each cell has its own cost use {{bfs-graph|Dijkstra's algorithm}}, a shortest-path search that always expands the cheapest cell reached so far.",
+      "If you only need to know whether `s` is a subsequence of `t`, use two pointers, one index per string ({{two-pointers-same}}), because greedily matching each character at its earliest position is optimal in O(m + n).",
+      "If the state is one prefix of one sequence (house robber, climbing stairs, word break), use 1D DP ({{dp-1d}}) because a second index would carry no information.",
+      "If a locally best choice is provably safe (fitting the most meetings into one room, deciding whether a row of jumps can reach the last index), use greedy ({{greedy-sort}}) because there are no competing alternatives to tabulate."
+    ],
+    "template": "int Lcs(string s, string t) {\n    int m = s.Length, n = t.Length;\n    var dp = new int[m + 1, n + 1];\n    for (int i = 1; i <= m; i++) {\n        for (int j = 1; j <= n; j++) {\n            if (s[i - 1] == t[j - 1]) {\n                dp[i, j] = dp[i - 1, j - 1] + 1;\n            } else {\n                dp[i, j] = Math.Max(\n                    dp[i - 1, j], dp[i, j - 1]);\n            }\n        }\n    }\n    return dp[m, n];\n}",
+    "templateNotes": [
+      "`dp[i, j]` is the LCS length of the first `i` characters of `s` and the first `j` of `t`. Row 0 and column 0 mean an empty prefix and stay 0, which is why the table has `m + 1` by `n + 1` cells.",
+      "Loops start at 1 and compare `s[i - 1]` with `t[j - 1]`: the table index is a prefix **length**, the string index is one less.",
+      "Match extends the diagonal; mismatch keeps the better of dropping the last character of `s` (up) or of `t` (left). Other two-sequence problems change only these two branches and the base row and column.",
+      "For edit distance the base is not zero: `dp[i, 0] = i` and `dp[0, j] = j`, because turning a prefix into the empty string costs its length.",
+      "Read the answer from `dp[m, n]` when the state means best so far. When the state means ending exactly here (longest common substring, maximal square), the answer is the maximum over the whole table.",
+      "To save space keep one row `dp[j]` plus a `prev` variable: save the old `dp[j]` before overwriting it, because it is the diagonal for column `j + 1`."
+    ],
+    "walkthrough": "Take `s` = `abc` and `t` = `ac`. The table has one row for each prefix of `s` and one column for each prefix of `t`: 4 rows and 3 columns. The first row and column stand for the empty prefix and stay 0.\n\nEach row of the table is one pass of the outer loop.\nRow `a`: it matches column `a`, so the cell is the diagonal + 1. In column `c` it differs, so the cell copies the larger of up and left.\nRow `b` matches nothing, so both cells copy their larger neighbour.\nRow `c`: it differs from `a`, then matches `c`, so `dp[3, 2]` is the diagonal `dp[2, 1]` + 1.\n\nReturn `dp[3, 2] = 2`, the length of `ac`.",
+    "time": "O(m * n)",
+    "space": "O(m * n), or O(min(m, n)) with a rolled row",
+    "complexityWhy": "There are (m + 1) * (n + 1) cells and each is filled in O(1) from three neighbours. The table is the space cost. Since a row reads only the row above, one row laid over the shorter string is enough for the final number, giving O(min(m, n)) space; but then the table can no longer be walked backwards to recover the actual subsequence or the list of edits.",
+    "pitfalls": [
+      "Indexing the string with the table index: `s[i]` instead of `s[i - 1]` in a loop that runs to `m` compares the wrong characters and throws at `i == m`.",
+      "Forgetting the base row and column for edit distance, or setting the whole first row of an obstacle grid to 1 even past a blocked cell.",
+      "Using the LCS mismatch rule for longest common **substring**: a contiguous run must reset to 0 on a mismatch, and the answer is the table maximum, not the last cell.",
+      "In a rolled row, overwriting `dp[j]` without saving its old value, so the next column reads the current row as its diagonal.",
+      "Filling in the wrong direction. An interval DP over `s[i..j]` builds each cell from shorter pieces such as `s[i + 1..j - 1]`, which sit in row `i + 1`. So `i` must count **down** from the last index to 0; counting up reads cells that are not filled yet.",
+      "Returning `dp[m - 1, n - 1]` from a padded table, or `dp[rows, cols]` from an unpadded grid table."
+    ],
+    "csharpTips": [
+      "`new int[m + 1, n + 1]` is one rectangular block, already zeroed, indexed as `dp[i, j]`. `dp.GetLength(0)` and `dp.GetLength(1)` give its dimensions; `dp.Length` is the total number of cells.",
+      "A jagged table needs every row allocated: `var dp = new int[m + 1][];` and then `dp[i] = new int[n + 1];` in a loop. `new int[m + 1][n + 1]` does not compile.",
+      "`Math.Min` and `Math.Max` take exactly two arguments, so nest them for three values: `Math.Min(a, Math.Min(b, c))`.",
+      "New `int` arrays are all 0 and new `bool` arrays all `false`, so only non-default base cases need code. Use `long` when a count of paths or subsequences can exceed `int.MaxValue`."
+    ],
+    "walkthroughTrace": "s = abc (rows), t = ac (columns)\n\n      \"\"   a   c\n\"\"     0   0   0\na      0   1   1\nb      0   1   1\nc      0   1   2\n\ndp[1, 1]: a = a, diagonal 0 + 1 = 1\ndp[2, 2]: b, c differ,\n          max(up 1, left 1) = 1\ndp[3, 2]: c = c, diagonal 1 + 1 = 2"
+  },
+  "problems": [
+    {
+      "id": "dp-grid-sequences-p1",
+      "title": "Minimum path sum",
+      "difficulty": "Easy",
+      "prompt": "Given a grid of non-negative costs, start at the top-left cell and move only right or down until you reach the bottom-right cell. Return the smallest possible sum of the cells on the path, both ends included. Example: `[[1,3,1],[1,5,1],[4,2,1]]` returns 7 (the path 1, 3, 1, 1, 1).",
+      "insight": "**Key insight:** A path can only enter a cell from above or from the left, so the cheapest way to reach `(r, c)` is `grid[r][c]` plus the smaller of `dp[r - 1][c]` and `dp[r][c - 1]`. Filling row by row means both neighbours are already final, and the edge cells simply have one neighbour fewer.\n\nEvery path into a cell arrives from above or from the left, so the cheapest way to reach `(r, c)` is the cell's own cost plus the cheaper of those two neighbours. Filling row by row, left to right, guarantees both neighbours are final. Cells in row 0 or column 0 have only one way in, which the `r == 0` and `c == 0` branches handle without a padded border. The start cell has no way in, so its `best` is 0 and it holds only its own cost.\n\nThe trace shows the example grid beside the filled `dp` table, with two cells worked out.",
+      "code": "int MinPathSum(int[][] grid) {\n    int rows = grid.Length, cols = grid[0].Length;\n    var dp = new int[rows][];\n    for (int r = 0; r < rows; r++) {\n        dp[r] = new int[cols];\n        for (int c = 0; c < cols; c++) {\n            int best;\n            if (r == 0 && c == 0) best = 0;\n            else if (r == 0) best = dp[r][c - 1];\n            else if (c == 0) best = dp[r - 1][c];\n            else best = Math.Min(\n                dp[r - 1][c], dp[r][c - 1]);\n            dp[r][c] = best + grid[r][c];\n        }\n    }\n    return dp[rows - 1][cols - 1];\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "Each of the rows * cols cells is computed once in O(1). The separate jagged table costs O(rows * cols); overwriting `grid` in place brings the extra space down to O(1), and a single rolled row to O(cols).",
+      "trace": "grid          dp\n1 3 1         1 4 5\n1 5 1         2 7 6\n4 2 1         6 8 7\n\ndp[1][1] = min(up 4, left 2) + 5 = 7\ndp[2][2] = min(up 6, left 8) + 1 = 7"
+    },
+    {
+      "id": "dp-grid-sequences-p2",
+      "title": "Maximal square",
+      "difficulty": "Medium",
+      "prompt": "Given a grid of characters `'0'` and `'1'`, return the area of the largest square that contains only `'1'` cells. Example: the rows `10100`, `10111`, `11111`, `10010` return 4 (a 2 by 2 square).",
+      "insight": "**Key insight:** Define `dp[r, c]` as the side of the largest all-ones square whose **bottom-right corner** is that cell. A square of side k there needs squares of side k - 1 ending above, to the left and on the diagonal, so the side is 1 plus the **minimum** of those three: the smallest neighbour is the one that runs out of ones first.\n\nLet `dp[r, c]` be the side of the largest all-ones square whose **bottom-right corner** is the cell `grid[r - 1][c - 1]`. A square of side k ending there needs squares of side k - 1 ending at the cell above, the cell to the left and the diagonal cell, so the side is 1 plus the minimum of those three. The minimum is the limit because the smallest of the three neighbouring squares is the first to run out of ones. In the example, the last cell of the third row has 1 above, 2 to its left and 1 on the diagonal: the minimum is 1, so its side is 2, even though the left neighbour already ends a 2 by 2 square. A `'0'` cell keeps the default 0, because no square ends there.\n\nThe padded row and column of zeros make the first row and column follow the same formula. The answer is the largest side seen anywhere, squared. The trace shows the example grid beside `dp`.",
+      "code": "int MaximalSquare(char[][] grid) {\n    int rows = grid.Length, cols = grid[0].Length;\n    var dp = new int[rows + 1, cols + 1];\n    int best = 0;\n    for (int r = 1; r <= rows; r++) {\n        for (int c = 1; c <= cols; c++) {\n            if (grid[r - 1][c - 1] == '1') {\n                int side = Math.Min(\n                    dp[r - 1, c], dp[r, c - 1]);\n                side = Math.Min(\n                    side, dp[r - 1, c - 1]);\n                dp[r, c] = side + 1;\n                best = Math.Max(best, dp[r, c]);\n            }\n        }\n    }\n    return best * best;\n}",
+      "time": "O(rows * cols)",
+      "space": "O(rows * cols)",
+      "complexityWhy": "One O(1) update per cell of the rows by cols grid. The table has (rows + 1) * (cols + 1) entries; because a cell reads only the previous row and its left neighbour, one row plus a saved diagonal would reduce space to O(cols).",
+      "trace": "grid         dp (zero border not shown)\n1 0 1 0 0    1 0 1 0 0\n1 0 1 1 1    1 0 1 1 1\n1 1 1 1 1    1 1 1 2 2\n1 0 0 1 0    1 0 0 1 0\n\nthird row, last cell: up 1, left 2,\n   diagonal 1: min 1, side 2\nbest side = 2, area = 4"
+    },
+    {
+      "id": "dp-grid-sequences-p3",
+      "title": "Edit distance",
+      "difficulty": "Medium",
+      "prompt": "Return the minimum number of single-character insertions, deletions and replacements needed to turn string `s` into string `t`. Example: `horse` to `ros` takes 3 (replace h with r, delete r, delete e).",
+      "insight": "**Key insight:** Think in prefixes: `dp[i, j]` is the cost to turn the first `i` characters of `s` into the first `j` of `t`. Matching last characters cost nothing, so copy the diagonal; otherwise the three operations are exactly the three neighbours, delete (up), insert (left) and replace (diagonal), each at cost 1. Turning a prefix into nothing costs its length, which fixes the base row and column.\n\n`dp[i, j]` is the cost of turning the first `i` characters of `s` into the first `j` of `t`. If the last characters match they cost nothing, so the cell copies the diagonal. Otherwise pay 1 for the cheapest of three moves: delete from `s` (up), insert into `s` (left) or replace (diagonal). Turning a prefix into the empty string costs its length, so the base row and column count up from 0 instead of staying 0.\n\nThe trace is the full table for the example, rows for `horse` and columns for `ros`, with one match and one mismatch worked out.",
+      "code": "int EditDistance(string s, string t) {\n    int m = s.Length, n = t.Length;\n    var dp = new int[m + 1, n + 1];\n    for (int i = 0; i <= m; i++) dp[i, 0] = i;\n    for (int j = 0; j <= n; j++) dp[0, j] = j;\n    for (int i = 1; i <= m; i++) {\n        for (int j = 1; j <= n; j++) {\n            if (s[i - 1] == t[j - 1]) {\n                dp[i, j] = dp[i - 1, j - 1];\n            } else {\n                int best = Math.Min(\n                    dp[i - 1, j], dp[i, j - 1]);\n                dp[i, j] = 1 + Math.Min(\n                    best, dp[i - 1, j - 1]);\n            }\n        }\n    }\n    return dp[m, n];\n}",
+      "time": "O(m * n)",
+      "space": "O(m * n)",
+      "complexityWhy": "With m and n the lengths of `s` and `t`, the table has (m + 1) * (n + 1) cells and each takes O(1). A single rolled row over the shorter string plus a `prev` variable for the diagonal gives O(min(m, n)) space when only the number is needed.",
+      "trace": "s = horse (rows), t = ros (columns)\n\n      \"\"   r   o   s\n\"\"     0   1   2   3\nh      1   1   2   3\no      2   2   1   2\nr      3   2   2   2\ns      4   3   3   2\ne      5   4   4   3\n\nrow o, col o: match, diagonal = 1\nrow h, col r: differ,\n   1 + min(diag 0, up 1, left 1) = 1\nanswer: bottom right = 3"
+    },
+    {
+      "id": "dp-grid-sequences-p4",
+      "title": "Interleaving string",
+      "difficulty": "Hard",
+      "prompt": "Given strings `a`, `b` and `c`, decide whether `c` can be formed by merging `a` and `b` so that the characters of each keep their original order. Example: `a` = `aab`, `b` = `axy`, `c` = `aaxaby` is true.",
+      "insight": "**Key insight:** After using `i` characters of `a` and `j` of `b`, the position in `c` is forced: it is `i + j`. So the state is just the pair `(i, j)`, and `c[i + j - 1]` must have come from `a[i - 1]` (look up in `dp`) or from `b[j - 1]` (look left). A greedy merge fails because when both strings offer the same character the choice matters later, and the table tries both.\n\nA greedy two-pointer merge fails when both strings offer the same next character, because which one you take matters later. On the example, a merge that always prefers `a` takes `a`, `a` and is then stuck at `x`. Instead let `dp[i, j]` say whether the first `i` characters of `a` and the first `j` of `b` can form the first `i + j` characters of `c`. The last character of that prefix, `c[i + j - 1]`, came either from `a` (look up) or from `b` (look left).\n\nUnlike the LCS template, the loops start at 0. Row 0 and column 0 are real states here (a prefix of `c` built from `b` alone, or from `a` alone), so they go through the same two checks, with `i > 0` and `j > 0` guarding the lookups. Only `dp[0, 0]` is set by hand: two empty prefixes form the empty prefix.\n\nThe length check at the start is needed for correctness: without it `c[i + j - 1]` can run past the end of a shorter `c`, and a longer `c` would be accepted on its first m + n characters.\n\nThe trace shows the table for the example, then one chain of true cells from `dp[0, 0]` to `dp[3, 3]`: each step names the string that supplied the next character of `c`.",
+      "code": "bool IsInterleave(string a, string b, string c) {\n    int m = a.Length, n = b.Length;\n    if (m + n != c.Length) return false;\n    var dp = new bool[m + 1, n + 1];\n    dp[0, 0] = true;\n    for (int i = 0; i <= m; i++) {\n        for (int j = 0; j <= n; j++) {\n            if (i > 0 && dp[i - 1, j]\n                && a[i - 1] == c[i + j - 1]) {\n                dp[i, j] = true;\n            }\n            if (j > 0 && dp[i, j - 1]\n                && b[j - 1] == c[i + j - 1]) {\n                dp[i, j] = true;\n            }\n        }\n    }\n    return dp[m, n];\n}",
+      "time": "O(m * n)",
+      "space": "O(m * n)",
+      "complexityWhy": "The table has (m + 1) * (n + 1) boolean cells, where m and n are the lengths of `a` and `b`, and each cell does two O(1) checks. A cell reads only up and left, so one row of n + 1 entries is enough if space matters.",
+      "trace": "a = aab (rows), b = axy (columns)\nc = aaxaby    T = true, . = false\n\n      \"\"   a   x   y\n\"\"     T   T   .   .\na      T   T   T   .\na      T   .   T   .\nb      .   .   T   T\n\none path of T cells, start to end:\nb:a a:a b:x\na:a a:b b:y\nspells aaxaby"
+    }
+  ],
+  "questions": [
+    {
+      "id": "dp-grid-sequences-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "A robot starts in the top-left cell of a grid up to 100 by 100 and may move only **right** or **down**. Some cells are blocked. Return how many different routes reach the bottom-right cell. Which approach fits?",
+      "options": [
+        "BFS from the start, returning the level at which the target is dequeued",
+        "2D DP: routes into a cell = routes from above + routes from the left",
+        "Backtracking that walks every route and increments a counter",
+        "Greedy: always step toward the side with fewer blocked cells"
+      ],
+      "answer": 1,
+      "explanation": "Moves only go right or down, so every route into a cell passes through the cell above or the cell to the left, and both counts are final before they are needed: `dp[r][c] = dp[r - 1][c] + dp[r][c - 1]`, with 0 for blocked cells. BFS (breadth-first search, {{bfs-matrix}}) returns the **length** of a shortest route, not the number of routes. Backtracking ({{backtracking-basic}}) visits each route separately, and a 100 by 100 grid has astronomically many; the table is O(rows * cols).",
+      "after": 2
+    },
+    {
+      "id": "dp-grid-sequences-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "A maze grid has walls and open cells. From the start you may step **up, down, left or right**. Return the fewest steps needed to reach the exit, or -1. Which approach fits?",
+      "options": [
+        "2D DP filled row by row: dp[r][c] = 1 + min(up, left)",
+        "DFS with a visited set, returning the length of the first path found",
+        "BFS from the start, expanding one step per level",
+        "2D DP swept twice: once from the top-left, once from the bottom-right"
+      ],
+      "answer": 2,
+      "explanation": "With four directions a shortest route may go up or left, so a cell can depend on cells that come later in any fill order: the dependencies form cycles and a row-by-row table is wrong. BFS (breadth-first search, {{bfs-matrix}}) visits cells in order of distance, so the first time it reaches the exit is the shortest. DFS (depth-first search, {{dfs-graph}}) follows one route as far as it goes before trying another, so it finds **a** path, not the shortest one. Two sweeps still miss routes that wind back and forth around walls more than once.",
+      "after": 2,
+      "uses": "bfs-matrix"
+    },
+    {
+      "id": "dp-grid-sequences-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given `s` (length m) and `t` (length n), return whether `s` can be obtained from `t` by deleting zero or more characters. There is a single query. Which approach is the best fit?",
+      "options": [
+        "Two pointers: walk through `t`, advancing in `s` on each match",
+        "Fill the LCS table, then test whether the LCS length equals m",
+        "Sort both strings and compare them character by character",
+        "Slide a window of size m over `t`, comparing character counts"
+      ],
+      "answer": 0,
+      "explanation": "Matching each character of `s` at its **earliest** possible position in `t` never hurts, because it leaves the most of `t` for what remains, so one scan with an index in each string ({{two-pointers-same}}) decides the question in O(m + n) time and O(1) space. The LCS table would reach the same verdict but spends O(m * n) on a question that has no competing alternatives to weigh. Sorting destroys the order a subsequence depends on, and a window of counts ({{sliding-window-fixed}}) tests whether some block of `t` is a rearrangement of `s`, which is a different question.",
+      "after": 11,
+      "uses": "two-pointers-same"
+    },
+    {
+      "id": "dp-grid-sequences-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "You may only **insert** or **delete** single characters (no replace). Return the minimum number of operations that turns `a` into `b`; for example `sea` to `eat` takes 2. Which approach fits?",
+      "options": [
+        "Count character frequencies in both strings and sum the differences",
+        "Sort both strings, then use two pointers to count mismatches",
+        "2D DP for the longest common subsequence: m + n - 2 * LCS",
+        "Slide a window over `a` to find its longest block that occurs in `b`"
+      ],
+      "answer": 2,
+      "explanation": "The characters you keep must appear in both strings in the same order, so the most you can keep is the LCS; the rest of `a` is deleted and the rest of `b` inserted, giving m + n - 2 * LCS. Frequency counts ignore order: `ab` and `ba` have identical counts yet need 2 operations. The longest common contiguous block is too strict, because the kept characters do not have to be adjacent.",
+      "after": 10
+    },
+    {
+      "id": "dp-grid-sequences-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Return the minimum number of characters that must be **inserted** (anywhere) to make a string `s` of length n a palindrome. For `abcda` the answer is 2. Which approach is correct?",
+      "options": [
+        "Two pointers from both ends, counting the pairs that differ",
+        "Expand around every centre for the longest palindromic substring L; return n - L",
+        "1D DP over prefixes: dp[i] = insertions needed for the first i characters",
+        "2D DP: n minus the longest palindromic subsequence (LCS of `s` and its reverse)"
+      ],
+      "answer": 3,
+      "explanation": "Characters that need no inserted partner form a palindromic **subsequence**, so the answer is n minus the longest one, which is the LCS of `s` and its reverse (or an interval DP over `s[i..j]`). For `abcda` that subsequence has length 3 (`aca`), giving 2. Counting differing pairs with two pointers gives 1 here: that is the number of replacements, not insertions. The longest palindromic substring is too strict because the kept characters need not be contiguous, and a prefix alone cannot say which characters at the far end are still unpaired.",
+      "after": 11
+    },
+    {
+      "id": "dp-grid-sequences-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Each cell of a grid holds a positive cost. Starting at the top-left you may move in **all four directions**. Return the minimum total cost of a path to the bottom-right cell. Which approach is correct?",
+      "options": [
+        "Dijkstra with a priority queue keyed by the cost so far",
+        "2D DP: dp[r][c] = cost + min(dp[r - 1][c], dp[r][c - 1])",
+        "Plain BFS with a queue, stopping when the target is dequeued",
+        "Greedy: always step to the cheapest unvisited neighbour"
+      ],
+      "answer": 0,
+      "explanation": "This looks like Minimum Path Sum, but that recurrence is only valid when moves are limited to right and down. With four directions the cheapest route may detour up or left around expensive cells, so no fill order exists; the grid is a weighted graph and {{bfs-graph|Dijkstra's algorithm}} is the tool: it always expands the cheapest cell reached so far, so each cell is finished at its lowest total cost. Plain BFS ({{bfs-matrix}}) minimises the number of steps, not the summed cost. Stepping to the cheapest neighbour is a local choice that can walk straight into an expensive region.",
+      "after": 11,
+      "uses": "bfs-graph"
+    },
+    {
+      "id": "dp-grid-sequences-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "The standard LCS table for strings of length m and n is filled and every cell is kept. What are the time and space costs?",
+      "options": [
+        "O(m + n) time, O(m + n) space",
+        "O(m * n) time, O(1) extra space",
+        "O(m * n) time, O(m * n) space",
+        "O(m * n * min(m, n)) time, O(m * n) space"
+      ],
+      "answer": 2,
+      "explanation": "There are (m + 1) * (n + 1) cells and each is filled with one comparison and a constant number of lookups, so time and space are both O(m * n). O(m + n) is the cost of a two-pointer scan, which cannot solve LCS because a mismatch has two possible continuations that must both be explored. The extra min(m, n) factor would only appear if each cell scanned backwards, which it does not.",
+      "after": 10
+    },
+    {
+      "id": "dp-grid-sequences-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Edit distance keeps one rolled row, laid out over the **shorter** string, plus a single `prev` variable. What are the costs for lengths m and n?",
+      "options": [
+        "O(min(m, n)) time and O(min(m, n)) space",
+        "O(m * n) time, O(min(m, n)) space",
+        "O(m * n) time, O(m + n) space",
+        "O(max(m, n)) time, O(1) space"
+      ],
+      "answer": 1,
+      "explanation": "Rolling the row changes how much you **remember**, not how much you compute: all m * n cells are still evaluated, so time stays O(m * n). Only one row is alive at a time, and putting the shorter string on the columns makes it min(m, n) + 1 long. O(m + n) space would mean keeping a row per string, which is never needed, and O(1) is impossible because the next row needs the whole current row.",
+      "after": 10
+    },
+    {
+      "id": "dp-grid-sequences-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "You rolled the LCS table down to one row. Now the interviewer wants the LCS **string**, recovered the usual way: start at the final cell and walk back through the stored values. How much space does that approach need?",
+      "options": [
+        "O(min(m, n)): the final row holds enough to walk back",
+        "O(m + n): only the cells on the walk-back route are stored",
+        "O(1) extra: each cell on the route can be read from the rolled row",
+        "O(m * n): the walk back reads cells from every row"
+      ],
+      "answer": 3,
+      "explanation": "The walk back decides each step by comparing the cells above and to the left, and it climbs back through the rows one at a time, so rows far above the last one must still exist: O(m * n). The rolled row knows only the last row, which gives the length but not the route. The route is only about m + n cells long, but you cannot know which cells it uses until the full table has been built. Saving space and reconstructing the answer pull in opposite directions.",
+      "after": 10
+    },
+    {
+      "id": "dp-grid-sequences-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Minimum Path Sum on a rows by cols grid, where you are allowed to overwrite the input grid with the running sums. What are the time and the **extra** space?",
+      "options": [
+        "O(rows * cols) time, O(cols) extra space",
+        "O(rows + cols) time, O(1) extra space",
+        "O(rows * cols) time, O(rows * cols) extra space",
+        "O(rows * cols) time, O(1) extra space"
+      ],
+      "answer": 3,
+      "explanation": "Each cell is visited once and updated from the cells above and to the left, which already hold their final sums, so the grid itself serves as the DP table and nothing extra is allocated. O(cols) is what a separate rolled row would cost and O(rows * cols) a separate table; both work but neither is required here. O(rows + cols) is only the length of one path: every cell must still be evaluated to know which path is cheapest.",
+      "after": 14
+    },
+    {
+      "id": "dp-grid-sequences-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "A diff tool runs the LCS table over the **lines** of two files with m and n lines, each line up to L characters, comparing two lines with `==` on strings. What is the worst-case time?",
+      "options": [
+        "O(m * n)",
+        "O((m + n) * L)",
+        "O(m * n * L)",
+        "O(m * n + L)"
+      ],
+      "answer": 2,
+      "explanation": "Each of the m * n cells performs one string comparison, and comparing two equal-length strings that share a long prefix inspects up to L characters, so many near-identical lines give O(m * n * L). O(m * n) quietly assumes the comparison is O(1), which holds for `char` but not for `string`. The usual fix is to map every distinct line to an integer id first, an O((m + n) * L) step done once, after which the table really is O(m * n).",
+      "after": 10
+    },
+    {
+      "id": "dp-grid-sequences-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Top-down LCS: `Go(i, j)` is memoised. On a match it calls `Go(i - 1, j - 1)`; otherwise it calls `Go(i - 1, j)` and `Go(i, j - 1)`. It returns 0 when `i` or `j` is 0. For lengths m and n, what is the worst-case recursion **depth**?",
+      "options": [
+        "O(m * n)",
+        "O(log(m * n))",
+        "O(min(m, n))",
+        "O(m + n)"
+      ],
+      "answer": 3,
+      "explanation": "Every call lowers `i` or `j` by at least one, and a chain of mismatches can lower them one unit at a time: first `i` from m down to 1, then `j` from n down to 0, about m + n frames. O(m * n) is the number of distinct states, which bounds the memo size and total time, not how many frames are on the stack at once. The shorter string does not cap the depth, because the chain can spend nearly all of the longer index before the shorter one reaches 0. Deep recursion on long strings is one reason to prefer the bottom-up table.",
+      "after": 17
+    },
+    {
+      "id": "dp-grid-sequences-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the longest common subsequence table for `s` (length `m`) and `t` (length `n`).",
+      "code": "var dp = new int[m + 1, n + 1];\nfor (int i = 1; i <= m; i++) {\n    for (int j = 1; j <= n; j++) {\n        if (s[[[1]]] == t[j - 1]) {\n            dp[i, j] = [[2]] + 1;\n        } else {\n            dp[i, j] = Math.Max(\n                dp[i - 1, j], dp[i, j - 1]);\n        }\n    }\n}\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "i",
+            "i - 1",
+            "i + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[i - 1, j]",
+            "dp[i, j - 1]",
+            "dp[i - 1, j - 1]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dp[m - 1, n - 1]",
+            "dp[m, n]",
+            "dp[m, n] - 1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "The table is indexed by prefix **length**, so row `i` is about `s[i - 1]`; `s[i]` compares the wrong character and throws when `i == m`. A match extends the best answer for both prefixes without their last characters, the diagonal `dp[i - 1, j - 1]`. Adding 1 to the cell above or to the left lets one character be matched twice: `aa` against `a` would score 2. The whole-string answer is `dp[m, n]`, not `dp[m - 1, n - 1]`, because of the extra empty-prefix row and column.",
+      "after": 5
+    },
+    {
+      "id": "dp-grid-sequences-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete this edit distance (insert, delete and replace each cost 1) between `s` (length `m`) and `t` (length `n`). `dp` is a zeroed `int[m + 1, n + 1]`.",
+      "code": "for (int i = 0; i <= m; i++) dp[i, 0] = [[1]];\nfor (int j = 0; j <= n; j++) dp[0, j] = j;\nfor (int i = 1; i <= m; i++) {\n    for (int j = 1; j <= n; j++) {\n        int best = Math.Min(\n            dp[i - 1, j], dp[i, j - 1]) + 1;\n        int diag = dp[i - 1, j - 1];\n        if (s[i - 1] != t[j - 1]) [[2]];\n        dp[i, j] = Math.Min(best, diag);\n    }\n}\nreturn [[3]];",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "1",
+            "i"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "diag++",
+            "best++",
+            "diag = best"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "dp[m, n]",
+            "dp[m - 1, n - 1]",
+            "dp[m, n] + 1"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "Turning the first `i` characters of `s` into the empty string takes `i` deletions, so column 0 counts up; leaving it at 0 would make deletion free. `best` already holds the cheaper of delete and insert, plus 1. The diagonal means keep or replace the last character: free when the characters match, 1 when they differ, hence `diag++` on a mismatch. `best++` leaves a replacement costing nothing, and `diag = best` removes replacement altogether, so `a` to `b` would cost 2. The full answer is `dp[m, n]`.",
+      "after": 5
+    },
+    {
+      "id": "dp-grid-sequences-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "LCS with a single rolled row. When column `j` is processed, `prev` must hold the diagonal value `dp[i - 1][j - 1]` of the full table. Complete the code.",
+      "code": "var dp = new int[n + 1];\nfor (int i = 1; i <= m; i++) {\n    int prev = 0;\n    for (int j = 1; j <= n; j++) {\n        int tmp = dp[j];\n        if (s[i - 1] == t[j - 1]) {\n            dp[j] = [[1]];\n        } else {\n            dp[j] = Math.Max(dp[j], [[2]]);\n        }\n        prev = [[3]];\n    }\n}\nreturn dp[n];",
+      "blanks": [
+        {
+          "options": [
+            "dp[j - 1] + 1",
+            "prev + 1",
+            "dp[j] + 1"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[j - 1]",
+            "prev",
+            "dp[j + 1]"
+          ],
+          "answer": 0
+        },
+        {
+          "options": [
+            "dp[j]",
+            "dp[j - 1]",
+            "tmp"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "On a match the cell is diagonal + 1, and the diagonal is what `prev` carries, so `prev + 1`. On a mismatch you need max(up, left): `dp[j]` has not been written yet, so it is still the cell above, and `dp[j - 1]` was just written, so it is the cell to the left. Afterwards `prev` must become the **old** `dp[j]`, saved in `tmp`, because that is the diagonal for column `j + 1`. Assigning the new `dp[j]` would hand the next column a value from the current row, and `a` against `aa` would score 2.",
+      "after": 9
+    },
+    {
+      "id": "dp-grid-sequences-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Count right/down routes through a grid where `grid[r][c] == 1` marks a blocked cell, using one rolled row. Complete the code.",
+      "code": "int cols = grid[0].Length;\nvar dp = new int[cols];\ndp[0] = 1;\nforeach (int[] row in grid) {\n    for (int c = 0; c < cols; c++) {\n        if (row[c] == 1) {\n            dp[c] = [[1]];\n        } else if (c > 0) {\n            dp[c] += [[2]];\n        }\n    }\n}\nreturn dp[cols - 1];",
+      "blanks": [
+        {
+          "options": [
+            "dp[c]",
+            "1",
+            "0"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dp[c]",
+            "dp[c - 1]",
+            "1"
+          ],
+          "answer": 1
+        }
+      ],
+      "explanation": "Before its update, `dp[c]` still holds the count for the cell **above**; adding `dp[c - 1]`, already updated for this row, adds the cell to the **left**. A blocked cell has no routes through it, so it must be reset to 0, otherwise the stale count from the row above leaks through the obstacle into later cells. Adding `dp[c]` to itself doubles the count, and adding 1 counts cells rather than routes.",
+      "after": 9
+    },
+    {
+      "id": "dp-grid-sequences-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Count the distinct ways to choose characters of `s` (length `m`), in order, that spell exactly `t` (length `n`). `dp[i, j]` counts the ways to form the first `j` characters of `t` from the first `i` of `s`.",
+      "code": "var dp = new long[m + 1, n + 1];\nfor (int i = 0; i <= m; i++) dp[i, 0] = [[1]];\nfor (int i = 1; i <= m; i++) {\n    for (int j = 1; j <= n; j++) {\n        dp[i, j] = [[2]];\n        if (s[i - 1] == t[j - 1]) {\n            dp[i, j] += [[3]];\n        }\n    }\n}\nreturn dp[m, n];",
+      "blanks": [
+        {
+          "options": [
+            "0",
+            "1",
+            "i"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "dp[i, j - 1]",
+            "dp[i - 1, j - 1]",
+            "dp[i - 1, j]"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "dp[i - 1, j - 1]",
+            "dp[i, j - 1]",
+            "1"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "There is exactly one way to spell the empty string (choose nothing), so column 0 is 1; row 0 stays 0 for `j >= 1` because nothing can be spelled from an empty `s`. Every cell may ignore `s[i - 1]`, inheriting `dp[i - 1, j]`. When the characters match, `s[i - 1]` can also serve as the last character of the target prefix, adding `dp[i - 1, j - 1]`. `dp[i, j - 1]` never appears: it would drop a character of `t`, and all of `t` must be spelled.",
+      "after": 12
+    },
+    {
+      "id": "dp-grid-sequences-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Arrange the method body that counts right/down routes through a `rows` by `cols` grid with no obstacles, using one rolled row.",
+      "lines": [
+        "var dp = new int[cols];",
+        "Array.Fill(dp, 1);",
+        "for (int r = 1; r < rows; r++) {",
+        "    for (int c = 1; c < cols; c++)",
+        "        dp[c] += dp[c - 1];",
+        "}",
+        "return dp[cols - 1];"
+      ],
+      "explanation": "With no obstacles every cell of the first row has exactly one route, so the row starts as all 1s, and slot 0 stays 1 for the first column. For each further row, `dp[c]` (still the value from the row above) gains `dp[c - 1]` (already updated, the cell to the left), so `c` increases inside each `r`. Rows must be the outer loop: nested the other way, the same left neighbour is added repeatedly and a 3 by 3 grid gives 7 instead of 6. The count for the bottom-right cell ends in the last slot.",
+      "after": 9
+    },
+    {
+      "id": "dp-grid-sequences-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Maximal Square: `dp[r, c]` is the side of the largest all-ones square whose bottom-right corner is `grid[r - 1][c - 1]`, and `best` tracks the largest side seen. The current cell is known to be `'1'`. Arrange the update for this cell.",
+      "lines": [
+        "int side = Math.Min(",
+        "    dp[r - 1, c], dp[r, c - 1]);",
+        "side = Math.Min(side, dp[r - 1, c - 1]);",
+        "dp[r, c] = side + 1;",
+        "best = Math.Max(best, dp[r, c]);"
+      ],
+      "explanation": "A square of side k ending at this cell needs squares of side k - 1 ending above, to the left and diagonally, so the side is one more than the **minimum** of the three; a 0 in any of them caps the square at side 1. The diagonal must be folded into `side` before `dp[r, c]` is stored: with 1 above, 1 to the left and 0 on the diagonal the side is 1, not 2. And `dp[r, c]` must be stored before `best` reads it, or this cell's square is never counted.",
+      "after": 15
+    },
+    {
+      "id": "dp-grid-sequences-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "The LCS table `dp` for `s` (length `m`) and `t` (length `n`) is filled. Arrange the code that walks back from `dp[m, n]`, appending the characters of one LCS, last character first, to the `StringBuilder` `sb`.",
+      "lines": [
+        "int i = m, j = n;",
+        "while (i > 0 && j > 0) {",
+        "    if (s[i - 1] == t[j - 1]) {",
+        "        sb.Append(s[i - 1]); i--; j--;",
+        "    } else if (dp[i - 1, j] >= dp[i, j - 1]) i--;",
+        "    else j--;",
+        "}"
+      ],
+      "explanation": "Start at the bottom-right corner and stop when either prefix is empty. If the two current characters match, that character belongs to an LCS: record it and move diagonally. Otherwise move toward the neighbour holding the larger value, because that is where the optimal length came from. Characters are found last to first, so the builder ends up holding the LCS reversed. The walk reads cells from many rows, which is why recovering the string needs the full table and not a rolled row.",
+      "after": 7
+    },
+    {
+      "id": "dp-grid-sequences-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should overwrite `grid` (non-negative costs) with running sums and return the minimum cost of a right/down path from the top-left to the bottom-right cell. Tap the buggy line.",
+      "code": "const int Inf = int.MaxValue;\nint rows = grid.Length, cols = grid[0].Length;\nfor (int r = 0; r < rows; r++) {\n    for (int c = 0; c < cols; c++) {\n        if (r == 0 && c == 0) continue;\n        int up = r > 0 ? grid[r - 1][c] : Inf;\n        int left = c > 0 ? grid[r][c - 1] : 0;\n        grid[r][c] += Math.Min(up, left);\n    }\n}\nreturn grid[rows - 1][cols - 1];",
+      "bugLine": 7,
+      "fix": "int left = c > 0 ? grid[r][c - 1] : Inf;",
+      "explanation": "A neighbour that does not exist must never win the `Math.Min`, so its stand-in has to be larger than any real sum. With 0 for a missing left neighbour, every cell in column 0 adds `min(up, 0) = 0` and keeps only its own cost, throwing away the path above it. The `up` line does this correctly with `Inf`. Nothing is ever added to `Inf`, because every cell except the skipped start has at least one real neighbour.",
+      "after": 14
+    },
+    {
+      "id": "dp-grid-sequences-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "This should return the length of the longest **contiguous** run of characters that appears in both `s` and `t` (longest common substring). Tap the buggy line.",
+      "code": "int m = s.Length, n = t.Length, best = 0;\nvar dp = new int[m + 1, n + 1];\nfor (int i = 1; i <= m; i++) {\n    for (int j = 1; j <= n; j++) {\n        if (s[i - 1] == t[j - 1]) {\n            dp[i, j] = dp[i - 1, j - 1] + 1;\n            best = Math.Max(best, dp[i, j]);\n        }\n    }\n}\nreturn dp[m, n];",
+      "bugLine": 11,
+      "fix": "return best;",
+      "explanation": "For a contiguous run, `dp[i, j]` is the length of the common run that **ends** at `s[i - 1]` and `t[j - 1]`, so leaving a mismatched cell at 0 is correct. The longest run can end anywhere, which is why `best` is tracked; the last cell only describes runs that end at the final characters. For `abx` and `aby` it is 0 while the answer is 2. Returning `dp[m, n]` is a habit carried over from LCS, where the state means best so far rather than ending here.",
+      "after": 6
+    },
+    {
+      "id": "dp-grid-sequences-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the length of the longest palindromic **subsequence** of a non-empty string `s`, where `dp[i, j]` is the answer for the substring `s[i..j]`. Tap the buggy line.",
+      "code": "int n = s.Length;\nvar dp = new int[n, n];\nfor (int i = 0; i < n; i++) {\n    dp[i, i] = 1;\n    for (int j = i + 1; j < n; j++) {\n        if (s[i] == s[j]) {\n            dp[i, j] = dp[i + 1, j - 1] + 2;\n        } else {\n            dp[i, j] = Math.Max(\n                dp[i + 1, j], dp[i, j - 1]);\n        }\n    }\n}\nreturn dp[0, n - 1];",
+      "bugLine": 3,
+      "fix": "for (int i = n - 1; i >= 0; i--) {",
+      "explanation": "`dp[i, j]` reads `dp[i + 1, j - 1]` and `dp[i + 1, j]`, cells in the row **below**. With `i` increasing, that row has not been filled yet and is still all zeros, so for `aba` the code returns 2 instead of 3. Running `i` from `n - 1` down to 0, with `j` increasing from `i + 1`, finishes every shorter interval before the longer ones that contain it. The other lines are the standard recurrence: equal ends add 2 to the inside, otherwise drop one end.",
+      "after": 6
+    },
+    {
+      "id": "dp-grid-sequences-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "The code that follows indexes a table as `dp[i][j]` for every `0 <= i <= m` and `0 <= j <= n`. Which snippet allocates it correctly, with all cells 0 and every row independent?",
+      "optionsAreCode": true,
+      "options": [
+        "var dp = new int[m + 1][n + 1];",
+        "var dp = new int[m + 1][];\nfor (int i = 0; i < m; i++) {\n    dp[i] = new int[n + 1];\n}",
+        "var dp = new int[m + 1][];\nfor (int i = 0; i <= m; i++) {\n    dp[i] = new int[n + 1];\n}",
+        "var dp = new int[m + 1][];\nArray.Fill(dp, new int[n + 1]);"
+      ],
+      "answer": 2,
+      "explanation": "A jagged array is an array of row references that start as `null`, so each of the m + 1 rows needs its own `new int[n + 1]`, and the loop must include `i == m`. `new int[m + 1][n + 1]` is not valid C#: only the first dimension of a jagged array can be sized in the `new` expression. Stopping at `i < m` leaves the last row `null`, and `dp[m][j]` throws `NullReferenceException`. `Array.Fill` with one `new int[n + 1]` stores the **same** array in every slot, so writing to one row changes them all.",
+      "after": 13
+    },
+    {
+      "id": "dp-grid-sequences-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Edit distance with one rolled row. When the outer loop reaches row `i`, `dp` still holds row `i - 1`, and the inner loop expects `prev` to hold the diagonal for its first column. Which statements belong at the marked position?",
+      "code": "for (int i = 1; i <= m; i++) {\n    // row start goes here\n    for (int j = 1; j <= n; j++) {\n        int tmp = dp[j];\n        // update dp[j] using prev\n        prev = tmp;\n    }\n}",
+      "optionsAreCode": true,
+      "options": [
+        "int prev = 0;\ndp[0] = i;",
+        "dp[0] = i;\nint prev = dp[0];",
+        "int prev = dp[0];\ndp[0] = 0;",
+        "int prev = dp[0];\ndp[0] = i;"
+      ],
+      "answer": 3,
+      "explanation": "Before the inner loop, `dp[0]` still holds column 0 of row `i - 1`, which is exactly the diagonal for `j = 1`, so save it first and only then overwrite `dp[0]` with the new base value `i` (turning `i` characters into nothing costs `i` deletions). Assigning `dp[0] = i` first makes `prev` equal `i` instead of `i - 1`. `prev = 0` is the LCS habit, where column 0 is always 0; here it is right only for the first row. Leaving `dp[0]` at 0 claims a non-empty prefix can be emptied for free.",
+      "after": 16
+    },
+    {
+      "id": "dp-grid-sequences-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Interleaving String: `dp[i, j]` is true when the first `i` characters of `a` and the first `j` of `b` can be merged into the first `i + j` characters of `c`. For `i >= 1` and `j >= 1`, which assignment is correct?",
+      "optionsAreCode": true,
+      "options": [
+        "dp[i, j] =\n    (dp[i - 1, j] && a[i - 1] == c[i + j - 1]) ||\n    (dp[i, j - 1] && b[j - 1] == c[i + j - 1]);",
+        "dp[i, j] =\n    (dp[i - 1, j] && a[i - 1] == c[i + j]) ||\n    (dp[i, j - 1] && b[j - 1] == c[i + j]);",
+        "dp[i, j] = dp[i - 1, j - 1] &&\n    (a[i - 1] == c[i + j - 1] ||\n     b[j - 1] == c[i + j - 1]);",
+        "dp[i, j] =\n    (dp[i - 1, j] && a[i] == c[i + j - 1]) ||\n    (dp[i, j - 1] && b[j] == c[i + j - 1]);"
+      ],
+      "answer": 0,
+      "explanation": "A merged prefix of length `i + j` ends at index `i + j - 1` of `c`, and that last character was supplied either by `a` (its `i`-th character, `a[i - 1]`, leaving state `[i - 1, j]`) or by `b` (`b[j - 1]`, leaving state `[i, j - 1]`). `c[i + j]` is one position too far and goes out of range at the final cell. `a[i]` and `b[j]` forget that the table is indexed by prefix length. The diagonal `dp[i - 1, j - 1]` would consume a character from both strings while only one position of `c` is being filled.",
+      "after": 17
+    },
+    {
+      "id": "dp-grid-sequences-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "`grid` has the rows `110`, `111`, `011` (so `rows` and `cols` are 3). What does this return?",
+      "code": "var dp = new int[rows + 1, cols + 1];\nint best = 0;\nfor (int r = 1; r <= rows; r++) {\n    for (int c = 1; c <= cols; c++) {\n        if (grid[r - 1][c - 1] != '1') continue;\n        int side = Math.Min(dp[r - 1, c - 1],\n            Math.Min(dp[r - 1, c], dp[r, c - 1]));\n        dp[r, c] = side + 1;\n        best = Math.Max(best, dp[r, c]);\n    }\n}\nreturn best * best;",
+      "options": [
+        "2",
+        "4",
+        "9",
+        "1"
+      ],
+      "answer": 1,
+      "explanation": "The table rows (ignoring the zero padding) come out as `1 1 0`, then `1 2 1`, then `0 1 2`. The centre cell sees 1 above, to the left and diagonally, so it becomes 2; the bottom-right cell sees 1, 1 and 2 and also becomes 2. The largest side is 2 and the method returns the **area**, 4. Answering 2 forgets the final squaring, and 9 would need all nine cells to be `'1'`.",
+      "after": 15
+    },
+    {
+      "id": "dp-grid-sequences-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "Rolled-row edit distance with `s` = `abc` and `t` = `ac` (m = 3, n = 2). What does `dp` contain when the outer iteration `i = 2` has just finished?",
+      "code": "var dp = new int[n + 1];\nfor (int j = 0; j <= n; j++) dp[j] = j;\nfor (int i = 1; i <= m; i++) {\n    int prev = dp[0];\n    dp[0] = i;\n    for (int j = 1; j <= n; j++) {\n        int tmp = dp[j];\n        if (s[i - 1] == t[j - 1]) {\n            dp[j] = prev;\n        } else {\n            dp[j] = 1 + Math.Min(prev,\n                Math.Min(dp[j], dp[j - 1]));\n        }\n        prev = tmp;\n    }\n}",
+      "options": [
+        "[2, 1, 2]",
+        "[1, 0, 1]",
+        "[2, 1, 1]",
+        "[2, 2, 1]"
+      ],
+      "answer": 2,
+      "explanation": "Start: `[0, 1, 2]`. Row 1 (`a`): `dp[0] = 1`; `a` matches `a` so `dp[1] = prev = 0`; `a` against `c` gives 1 + min(1, 2, 0) = 1, so the row is `[1, 0, 1]`. Row 2 (`b`): `prev = 1`, `dp[0] = 2`; `b` against `a` gives 1 + min(1, 0, 2) = 1, then `prev` becomes the old `dp[1]`, 0; `b` against `c` gives 1 + min(0, 1, 1) = 1. Result `[2, 1, 1]`: `ab` to nothing costs 2, to `a` costs 1, to `ac` costs 1. `[1, 0, 1]` is the row after `i = 1`.",
+      "after": 16
+    },
+    {
+      "id": "dp-grid-sequences-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "A two-string DP uses `var dp = new int[m + 1, n + 1];` with loops `i = 1..m` and `j = 1..n`. Which statements are true? Select all that apply.",
+      "options": [
+        "Row 0 and column 0 stand for an empty prefix, so base cases are stored in the table",
+        "Reading `dp[i - 1, j - 1]` inside the loops can never go out of range",
+        "The character that row `i` refers to is `s[i - 1]`",
+        "The answer for the two full strings is in `dp[m - 1, n - 1]`",
+        "The extra row and column make the running time asymptotically worse than O(m * n)",
+        "For LCS, the freshly allocated table already holds the correct base row and column"
+      ],
+      "answers": [
+        0,
+        1,
+        2,
+        5
+      ],
+      "explanation": "Index 0 on each axis stands for the empty prefix, so base cases are ordinary cells and `dp[i - 1, j - 1]` is always in range for loops that start at 1. The price is the offset: row `i` talks about `s[i - 1]`. C# zero-fills new arrays, which happens to be the right base for LCS (an empty string shares nothing with anything), though not for edit distance. The full answer is in `dp[m, n]`, and one extra row and column does not change the O(m * n) growth rate.",
+      "after": 8
+    },
+    {
+      "id": "dp-grid-sequences-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "Unique Paths counts the routes from the top-left to the bottom-right cell of a grid, moving only right or down. Rolled into a single row it needs only `dp[c] += dp[c - 1]`, but rolled-row LCS needs an extra `prev` variable. Why?",
+      "options": [
+        "Unique Paths walks its columns right to left, so nothing is overwritten early",
+        "`prev` holds the left neighbour `dp[i][j - 1]`, which a rolled row cannot store",
+        "LCS reads the diagonal cell, and slot `j - 1` already holds the current row by then",
+        "LCS compares characters, and `prev` remembers the last character that matched"
+      ],
+      "answer": 2,
+      "explanation": "In a left-to-right sweep of one row, slot `j` still holds the cell **above** until you write it, and slot `j - 1` holds the cell to the **left** because you just wrote it. Those two are all Unique Paths (counting the right/down routes through a grid) needs. LCS and edit distance also need the **diagonal** `dp[i - 1][j - 1]`, the old content of slot `j - 1`, which has just been overwritten, so it has to be saved in a variable beforehand. The left neighbour is not the problem: it is sitting in `dp[j - 1]`.",
+      "after": 9
+    },
+    {
+      "id": "dp-grid-sequences-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`s` is `dog` and `t` is `dig`. A two-string DP uses the usual 4 by 4 table (one more row and column than there are characters). Which subproblem does the cell `dp[2, 1]` hold the answer for?",
+      "options": [
+        "`dog` against `di`",
+        "`do` against `d`",
+        "`g` against `i`",
+        "`og` against `ig`"
+      ],
+      "answer": 1,
+      "explanation": "`dp[i, j]` is about the first `i` characters of `s` and the first `j` characters of `t`: the indexes are prefix lengths. Two characters of `dog` is `do`, and one character of `dig` is `d`. `dog` against `di` reads 2 and 1 as the last positions instead of as lengths, the off-by-one that the extra row and column invite. `g` against `i` looks at two single characters, but a cell always covers whole prefixes."
+    },
+    {
+      "id": "dp-grid-sequences-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Two strings have 200 and 300 characters. A 2D table over them fills every cell once, and each fill reads three finished neighbours. About how much work is that?",
+      "options": [
+        "About 500 cell fills, one per character",
+        "About 300 cell fills: the longer string decides",
+        "About 60,000 cell fills, O(1) work each",
+        "About 60,000 fills, each rescanning a whole row"
+      ],
+      "answer": 2,
+      "explanation": "The cost of a table is the number of states times the work per state. There are about 200 * 300 = 60,000 cells, and reading three neighbours is a constant amount of work: O(m * n). 500 is m + n, the cost of walking each string once, which is not what a table does. Nothing is rescanned, because the three neighbours are already final when a cell is filled."
+    },
+    {
+      "id": "dp-grid-sequences-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "A 3 by 3 grid whose centre cell is blocked. The robot moves only right or down. How many routes lead from the top-left cell to the bottom-right cell?",
+      "options": [
+        "6",
+        "4",
+        "2",
+        "5"
+      ],
+      "answer": 2,
+      "explanation": "Give the start cell 1, the blocked cell 0, and every other cell up plus left, counting a neighbour outside the grid as 0. The rows come out as `1 1 1`, then `1 0 1`, then `1 1 2`: one route hugs the top and right edges, the other the left and bottom edges. 6 is the count with no blocked cell. 4 is the number of routes that pass through the centre, which are exactly the ones the block removes."
+    },
+    {
+      "id": "dp-grid-sequences-c04",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "`s` has 4 characters and `t` has 6. How big is the LCS table, and why?",
+      "options": [
+        "4 by 6: one row or column for each character of the strings",
+        "6 by 8: one spare row and column at each edge of the table",
+        "4 by 7: only the string on the columns needs an empty prefix",
+        "5 by 7: a prefix can have any length from 0 up to the full string"
+      ],
+      "answer": 3,
+      "explanation": "`dp[i, j]` is indexed by prefix **length**, and a length runs from 0 (the empty prefix) to the full length, so there are 4 + 1 rows and 6 + 1 columns. A 4 by 6 table has no row or column for the empty prefix, so the base cases would have nowhere to live. Both strings need the extra line, not only one of them, and one extra line per string is enough."
+    },
+    {
+      "id": "dp-grid-sequences-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "LCS of `s` = `cart` and `t` = `chat`, where `dp[i, j]` is the answer for the first `i` characters of `s` and the first `j` characters of `t`. Which two characters does the code compare to fill `dp[3, 1]`?",
+      "options": [
+        "`r` and `c`",
+        "`t` and `h`",
+        "`r` and `h`",
+        "`t` and `c`"
+      ],
+      "answer": 0,
+      "explanation": "Row `i` stands for the first `i` characters, and the last of those is `s[i - 1]`. So `i = 3` looks at `s[2]`, which is `r`, and `j = 1` looks at `t[0]`, which is `c`. `t` and `h` come from reading `s[3]` and `t[1]`: using the table index directly on the string, which is one position too far and runs off the end of the string in the last row."
+    },
+    {
+      "id": "dp-grid-sequences-c06",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "You are filling one cell of an LCS table. The cell above holds 2, the cell to the left holds 3 and the diagonal cell holds 2. The two last characters **differ**. What goes in the cell?",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "answer": 1,
+      "explanation": "On a mismatch at least one of the two last characters is not used, so the cell is the larger of up (drop the last character of `s`) and left (drop the last character of `t`): max(2, 3) = 3. Nothing is added, because no new pair was matched; 4 adds 1 as if the characters were equal. The diagonal is used only on a match, and 5 is up plus left, the rule for counting grid routes."
+    },
+    {
+      "id": "dp-grid-sequences-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "Fill the LCS table for `s` = `ab` (rows) and `t` = `ba` (columns). What is the last row, the row for `b`, including its column 0?",
+      "options": [
+        "`0 1 2`",
+        "`0 0 1`",
+        "`0 1 1`",
+        "`0 1 0`"
+      ],
+      "answer": 2,
+      "explanation": "Row `a` is `0 0 1`: `a` differs from `b`, then matches `a` (diagonal 0 + 1). In row `b`, `b` matches `b`, so the cell is the diagonal 0 + 1 = 1; then `b` differs from `a`, so the cell is max(up 1, left 1) = 1. The answer is 1: the strings share `a` or `b`, but not both in the same order. `0 1 2` adds 1 on a mismatch, and `0 1 0` resets a mismatch to 0, which throws away the best found so far."
+    },
+    {
+      "id": "dp-grid-sequences-c08",
+      "after": 7,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Walking back through a filled LCS table to recover the subsequence, you are at a cell where the two last characters **differ**. The cell above holds 2 and the cell to the left holds 1. What is the next step?",
+      "options": [
+        "Step left, keeping no character",
+        "Step diagonally, keeping no character",
+        "Step up, keeping the last character of `s`",
+        "Step up, keeping no character"
+      ],
+      "answer": 3,
+      "explanation": "A character is kept only when the two last characters match, and that is also the only time the step is diagonal. On a mismatch the walk follows the larger neighbour, because that is where the cell's value came from: up holds 2 and left holds 1, so step up. Nothing is kept on the way: stepping up means the last character of `s` is not part of the answer."
+    },
+    {
+      "id": "dp-grid-sequences-c09",
+      "after": 8,
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`grid` is an `int[][]` (jagged) and `dp` is an `int[,]` (rectangular). Which line copies one cell of `grid` into `dp` and compiles?",
+      "options": [
+        "dp[r][c] = grid[r][c];",
+        "dp[r, c] = grid[r, c];",
+        "dp[r][c] = grid[r, c];",
+        "dp[r, c] = grid[r][c];"
+      ],
+      "optionsAreCode": true,
+      "answer": 3,
+      "explanation": "A rectangular array is one block indexed with a comma, `dp[r, c]`. A jagged array is an array of row arrays, so it takes two pairs of brackets, `grid[r][c]`. Using the wrong style on either variable is a compile error, which rules out the other three lines. Problem inputs usually arrive jagged while your own table is easiest as rectangular, so both styles often meet in one line like this."
+    },
+    {
+      "id": "dp-grid-sequences-c10",
+      "after": 12,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This is the LCS template. It is called with `s` = `abc` and an empty `t`, so `m` is 3 and `n` is 0. What happens?",
+      "code": "int Lcs(string s, string t) {\n    int m = s.Length, n = t.Length;\n    var dp = new int[m + 1, n + 1];\n    for (int i = 1; i <= m; i++) {\n        for (int j = 1; j <= n; j++) {\n            if (s[i - 1] == t[j - 1]) {\n                dp[i, j] = dp[i - 1, j - 1] + 1;\n            } else {\n                dp[i, j] = Math.Max(\n                    dp[i - 1, j], dp[i, j - 1]);\n            }\n        }\n    }\n    return dp[m, n];\n}",
+      "options": [
+        "It throws: `t[j - 1]` reads before the start of an empty string",
+        "It returns 3: each character of `s` has nothing to pair with",
+        "It returns 0: the inner loop never runs and `dp[3, 0]` is still 0",
+        "It throws: the table would need a dimension of size 0"
+      ],
+      "answer": 2,
+      "explanation": "With `n` = 0 the table is 4 by 1, and the inner loop starts at `j = 1` with the condition `j <= 0`, so it never runs: nothing is compared and no string is indexed. `dp[3, 0]` keeps the 0 it was allocated with, which is right, since nothing is common with an empty string. That is what the extra row and column buy: the empty case needs no special check. 3 would be the edit distance, a different question."
+    },
+    {
+      "id": "dp-grid-sequences-c11",
+      "after": 16,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "You are filling the cell `dp[i, j]` of an edit distance table: the cost of turning the first `i` characters of `s` into the first `j` of `t`. The two last characters **differ**. The diagonal cell `dp[i - 1, j - 1]` holds 2, the cell above, `dp[i - 1, j]`, holds 1 and the cell to the left, `dp[i, j - 1]`, holds 3. What goes in the cell, and which edit does it stand for?",
+      "options": [
+        "3: replace the last character of `s` (1 + diagonal)",
+        "2: delete the last character of `s` (1 + up)",
+        "1: copy the smallest neighbour, with nothing to pay",
+        "4: insert the last character of `t` (1 + left)"
+      ],
+      "answer": 1,
+      "explanation": "On a mismatch one edit must be paid for, on top of the cheapest of the three neighbours: 1 + min(2, 1, 3) = 2. The cheapest neighbour is the cell above, which stands for deleting the last character of `s`. Copying a neighbour without the 1 is right only on a match, and then it is the diagonal that is copied. Replace (3) and insert (4) are legal here, but they cost more."
+    }
+  ]
+}

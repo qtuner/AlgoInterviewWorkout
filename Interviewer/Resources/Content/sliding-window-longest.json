@@ -1,0 +1,963 @@
+{
+  "id": "sliding-window-longest",
+  "title": "Sliding Window (Flexible, Longest)",
+  "tagline": "Grow right every step, shrink left only while the window is invalid, and record the longest valid window in O(n).",
+  "lesson": {
+    "idea": "The goal is the **longest** contiguous run (a **window**) that obeys an upper limit: at most k distinct characters, no repeats, a sum within a budget. The window is `[l..r]`, both ends included. The right edge `r` advances exactly one position per step and its element is added to a small piece of state (a count, a sum, a map of frequencies).\n\nIf that breaks the rule, the left edge `l` advances, removing elements from the state, **while the window is invalid**. The moment the loop stops, `[l..r]` is the longest valid window that ends at `r`, so that is where you record `r - l + 1`.\n\nThis works because validity is **monotone**: if a window is valid, every window inside it is valid too (fewer characters cannot add a duplicate, fewer non-negative numbers cannot raise the sum). So once a start position is too far left for this `r`, it is too far left for every later `r`, and `l` never has to move back.\n\nBoth edges only move forward, so each index enters the window once and leaves at most once. The nested `while` is not a second factor of n; the total work is O(n).\n\nThe same loop counts windows: after shrinking, every start from `l` to `r` gives a valid subarray ending at `r`, so adding `r - l + 1` per step counts all subarrays with **at most** k of something. Exactly k is `AtMost(k) - AtMost(k - 1)`.",
+    "deepDive": [
+      {
+        "title": "The problem: the longest stretch",
+        "blocks": [
+          {
+            "text": "You have a list of non-negative numbers and a limit, and you want the longest run of consecutive elements whose sum stays within the limit. A run of consecutive elements is a **window** (a contiguous subarray, or a substring when the data is text).\n\nThe obvious approach tries every start with every end. That is n * (n + 1) / 2 windows: 36 for 8 elements, about 5 billion for 100,000. Even if each sum is extended from the previous one in O(1), the total is O(n^2).\n\nMost of those windows are wasted effort. If the window from index 0 to 3 is already over the limit, 0 to 4 will be too. And if 0 to 2 fits, there is no point measuring 1 to 2, which is shorter. The technique below skips both kinds."
+          }
+        ]
+      },
+      {
+        "title": "A window with two moving edges",
+        "blocks": [
+          {
+            "text": "Keep two indices, `l` and `r`, both starting at 0 and both only ever moving right. The window is `a[l..r]`, both ends included. Alongside it keep the window's **state**, here its sum."
+          },
+          {
+            "figure": "index:   0  1  2  3  4  5  6  7\nvalue:   2  1  4  3  1  1  2  5\n                 [----------]\n                  l        r\nsum = 3 + 1 + 1 + 2 = 7"
+          },
+          {
+            "text": "A window is **valid** when it obeys the rule (sum at most the limit) and **invalid** when it breaks it. Each step does three things:"
+          },
+          {
+            "bullets": [
+              "Grow: move `r` one place right and add the new element to the sum.",
+              "Shrink: **while** the window is invalid, subtract `a[l]` and move `l` right.",
+              "Measure: the window is valid again, so record its length, `r - l + 1`."
+            ]
+          },
+          {
+            "figure": "a = [2, 1, 4, 3, 1, 1, 2, 5], limit 7\n\nr  in  sum  shrink         l  len best\n0  2   2                   0  1   1\n1  1   3                   0  2   2\n2  4   7                   0  3   3\n3  3   10   drop 2, 1 -> 7 2  2   3\n4  1   8    drop 4 -> 4    3  2   3\n5  1   5                   3  3   3\n6  2   7                   3  4   4\n7  5   12   drop 3,1,1 ->7 6  2   4"
+          },
+          {
+            "text": "The answer is 4, the window `[3, 1, 1, 2]`. What the window means at every moment: after the shrink, `a[l..r]` is the **longest valid window that ends at r**."
+          }
+        ]
+      },
+      {
+        "title": "Why no window is skipped",
+        "blocks": [
+          {
+            "text": "Only 8 of the 36 windows were measured. Two facts cover the other 28.\n\nFirst, the shrink loop stops at the first `l` that works. Every start further left has been rejected, at this step or an earlier one, and every start further right gives a valid but shorter window. So one measurement per `r` is enough, and every window ends at some `r`.\n\nSecond, an earlier rejection still holds, so `l` never has to move back. At `r = 3` the starts 0 and 1 were rejected with sums 10 and 8. At `r = 4` the same starts would give 11 and 9: adding a non-negative number cannot bring a sum down. A start that is too far left for this `r` is too far left for every later `r`.\n\nThis property has a name: validity is **monotone**. Making a valid window smaller keeps it valid, and making an invalid window bigger keeps it invalid. The technique is only correct for rules like that."
+          }
+        ]
+      },
+      {
+        "title": "Why the nested loop is still O(n)",
+        "blocks": [
+          {
+            "text": "A `while` inside a `for` looks like O(n^2), and interviewers ask about it. Count how many times `l` moved in the trace:"
+          },
+          {
+            "figure": "r        0  1  2  3  4  5  6  7\nl moves  0  0  0  2  1  0  0  3\n\ntotal l moves = 6"
+          },
+          {
+            "text": "`l` only moves right and never passes `r + 1`, so across the **whole run** it moves at most n times. Some steps shrink three times and most shrink zero times, but the total is capped.\n\nPut differently: every element is added once, when `r` reaches it, and removed at most once, when `l` passes it. That is at most 2n updates. In the trace it was 8 additions and 6 removals. Counting total work over the whole run like this, not the worst single step times n, is called **amortised** analysis."
+          }
+        ]
+      },
+      {
+        "title": "The loop in C#",
+        "blocks": [
+          {
+            "code": "int LongestWithin(int[] a, int limit) {\n    int sum = 0, best = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum > limit) {\n            sum -= a[l];\n            l++;\n        }\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}"
+          },
+          {
+            "bullets": [
+              "`r` moves only in the `for` header, exactly once per pass.",
+              "The `while` condition is the **invalid** test. Read it as \"while broken, repair\".",
+              "Take `a[l]` out of the state first, then `l++`. The other order removes the wrong element.",
+              "Measure **after** the loop. Before it, the window may still be invalid.",
+              "An element larger than the limit empties the window: `l` becomes `r + 1`, the sum is 0 and the length is 0. That is correct."
+            ]
+          },
+          {
+            "text": "The code assumes non-negative values and a limit of at least 0."
+          }
+        ]
+      },
+      {
+        "title": "Other rules, other state",
+        "blocks": [
+          {
+            "text": "The skeleton never changes. Only the state and the invalid test do."
+          },
+          {
+            "figure": "statement              invalid when\nsum within a limit     sum > limit\nflip at most k zeros   zeros > k\nat most k distinct     cnt.Count > k\nno repeated letter     letter already in"
+          },
+          {
+            "text": "The state is whatever makes the test O(1): an `int` counter, a `Dictionary<char, int>` of counts (remove a key when its count reaches 0, so `Count` is the number of distinct values), or a `HashSet<char>` of the letters inside. The lesson's template is the dictionary version.\n\nLook at the second row. Nobody says \"window\". The statement says \"you may flip at most k zeros, find the longest run of 1s\". Translated: the longest window containing at most k zeros. Turning the story into an **at most** rule is the recognition skill for this topic."
+          }
+        ]
+      },
+      {
+        "title": "Counting windows",
+        "blocks": [
+          {
+            "text": "The same loop can count instead of measure. After the shrink, `a[l..r]` is valid, and so is every shorter window ending at `r`. Those are the starts `l, l + 1, ..., r`: exactly `r - l + 1` windows. Add that number at each step."
+          },
+          {
+            "figure": "a = [2, 1, 4, 3], limit 7\n\nr  l  adds  windows ending at r\n0  0  1     [2]\n1  0  2     [2,1] [1]\n2  0  3     [2,1,4] [1,4] [4]\n3  2  2     [4,3] [3]\n\ntotal = 8 subarrays with sum <= 7"
+          },
+          {
+            "text": "\"Exactly k\" is not monotone, so it cannot be a window rule directly. It is computed as (count with at most k) minus (count with at most k - 1), two runs of this loop."
+          }
+        ]
+      },
+      {
+        "title": "When the window breaks",
+        "blocks": [
+          {
+            "text": "Negative numbers break the sum version. Take `[3, 4, -5, 2]` with limit 4. At `r = 1` the sum is 7, so the loop drops the 3 for good and ends up returning 3. But the whole array sums to 4, so the right answer is 4.\n\nThe -5 made a rejected start valid again, which the \"too far left stays too far left\" argument rules out. With negative values the window is the wrong tool. The form interviews usually ask, the longest subarray with sum **exactly** k, is solved with prefix sums (the running total up to each index) and a dictionary of the first index where each total appears; the {{prefix-sum}} lesson teaches it. (An \"at most\" limit with negatives is rare in interviews and is not covered here.)\n\nTwo other signs that this is the wrong tool: the elements need not be adjacent (a **subsequence**, which belongs to dynamic programming; see {{dp-1d}}), or the rule is an exact value and cannot be rewritten as a difference of two \"at most\" counts."
+          }
+        ]
+      },
+      {
+        "title": "Telling it apart from its siblings",
+        "blocks": [
+          {
+            "text": "The cue for this variant: the word **longest** (or maximum length, most) applied to a contiguous run, together with an upper limit: at most, no more than, without repeating.\n\nThe shortest-window variant ({{sliding-window-shortest}}) is the mirror image, and mixing the two up is the classic mistake:"
+          },
+          {
+            "figure": "              longest      shortest\nrule          at most      at least\nshrink while  invalid      valid\nrecord        after loop   inside loop\nbest starts   0            int.MaxValue"
+          },
+          {
+            "text": "A way to remember it: for the longest you **repair, then measure**. For the shortest you **measure, then squeeze**.\n\nOnly these two pairings need a window. Growing a window can only help a lower bound, so the longest run that meets one is the whole input (if any run does). Shrinking can only help an upper limit, so the shortest run within one is a single element."
+          },
+          {
+            "bullets": [
+              "**Fixed window**: the length k is given. One index, no `while`. See {{sliding-window-fixed}}.",
+              "**Two pointers, opposite ends**: a pair of values from sorted data. What lies between the pointers is ignored. See {{two-pointers-opposite}}.",
+              "**Two pointers, same direction**: an in-place rewrite. What lies between the pointers is scrap, not a candidate answer. See {{two-pointers-same}}."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Costs to know by heart",
+        "blocks": [
+          {
+            "figure": "state              time    space\ncounter or sum     O(n)    O(1)\nint[26] counts     O(n)    O(1)\ndictionary counts  O(n)    O(k)\nset of letters     O(n)    O(alphabet)\nbrute force        O(n^2)  O(1)"
+          },
+          {
+            "text": "The time is O(n) in every row for the same reason: each index enters once and leaves at most once. The dictionary holds at most k + 1 keys, because the loop shrinks as soon as there are more than k. The bound is lost if the invalid test itself scans the window, for example by building a substring at each step."
+          }
+        ]
+      }
+    ],
+    "whenToUse": [
+      "The answer is a **contiguous** subarray or substring and the question says longest, maximum length, or most elements.",
+      "The rule is an upper limit: at most k distinct, no repeats, at most k zeros or flips, sum at most a budget.",
+      "Shrinking a valid window always keeps it valid (a monotone rule), and the state can be updated in O(1) when one element enters or leaves.",
+      "Sum constraints where every value is non-negative, so adding can only raise the sum and removing can only lower it.",
+      "Counting subarrays with at most k (or exactly k) of something: add `r - l + 1` per right edge.",
+      "Disguises: pick fruit along a row of trees into two baskets that each hold one kind (at most 2 distinct values), flip at most k zeros, replace at most k characters."
+    ],
+    "notWhen": [
+      "If the question asks for the **shortest** window that meets a lower bound (sum at least target, contains all of `t`), use the shortest-window variant ({{sliding-window-shortest}}): shrink while the window is valid and record inside the loop.",
+      "If the window length is given (exactly k elements), use a fixed-size window ({{sliding-window-fixed}}): add one, drop one, no inner loop.",
+      "If values can be negative, a rule about the sum is no longer monotone and the window gives wrong answers. The usual interview form, longest subarray with sum **exactly** k, is solved with prefix sums (the running total up to each index) and a dictionary holding the first index of each total; the {{prefix-sum}} lesson teaches it.",
+      "If the elements need not be adjacent (longest increasing or common **subsequence**), use dynamic programming, which builds the answer from answers to smaller inputs ({{dp-1d}} for one array, {{dp-grid-sequences}} for two strings), because a window can only describe contiguous ranges."
+    ],
+    "template": "int LongestKDistinct(string s, int k) {\n    var cnt = new Dictionary<char, int>();\n    int best = 0, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        char c = s[r];\n        cnt[c] = cnt.GetValueOrDefault(c) + 1;\n        while (cnt.Count > k) {\n            char d = s[l];\n            cnt[d]--;\n            if (cnt[d] == 0) cnt.Remove(d);\n            l++;\n        }\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+    "templateNotes": [
+      "`r` moves in the `for` header, exactly once per iteration; never advance it anywhere else.",
+      "The `while` condition is the **invalid** test (`cnt.Count > k`). Swap in your own rule: `zeros > k`, `sum > target`, `seen.Contains(s[r])`.",
+      "Remove `s[l]` from the state **before** `l++`, and delete a key when its count reaches 0, or `cnt.Count` stops meaning 'distinct characters in the window'.",
+      "`best` is updated **after** the loop, when `[l..r]` is valid again. The length of an inclusive window is `r - l + 1`. To return the window itself, also save `l` whenever `best` improves.",
+      "`best` starts at 0 and needs no special 'not found' value: 0 is the right answer for empty input, and a window shrunk to nothing (`l == r + 1`) has length 0.",
+      "For counting, replace the `best` line with `total += r - l + 1`."
+    ],
+    "walkthrough": "Take `s = \"aabcbb\"`, `k = 2`.\n\nr=0 `a`: counts {a:1}. Window `a`, best 1.\nr=1 `a`: {a:2}. Window `aa`, best 2.\nr=2 `b`: {a:2, b:1}. Window `aab`, best 3.\nr=3 `c`: {a:2, b:1, c:1} has 3 keys, so shrink.\nDrop `s[0]`: a:1, l=1. Still 3 keys.\nDrop `s[1]`: a reaches 0 and its key is removed, l=2. Window `bc`, length 2, best stays 3.\nr=4 `b`: {b:2, c:1}. Window `bcb`, length 3, best stays 3.\nr=5 `b`: {b:3, c:1}. Window `bcbb`, length 4, best 4.\n\nReturn 4. Across the whole run `l` moved only twice.",
+    "time": "O(n)",
+    "space": "O(k)",
+    "complexityWhy": "`r` advances n times and `l` advances at most n times in total, because it never moves left: each index is added once and removed at most once. Each add or remove is an O(1) expected dictionary update, so the whole run is O(n) even though a `while` sits inside the `for`. The map holds at most k + 1 keys at any moment, so space is O(k); a plain counter (zeros, sum) or a fixed `int[26]` makes it O(1). The bound breaks if the validity test itself scans the window (building a substring or calling `Distinct()` each step), which turns it into O(n^2).",
+    "pitfalls": [
+      "Recording `best` before the shrink loop (or inside it), which measures a window that is still invalid.",
+      "Writing `r - l` for the length; the inclusive window `[l..r]` has `r - l + 1` elements.",
+      "Decrementing a count but leaving the key in the dictionary at 0, so `cnt.Count` over-reports distinct values and the window keeps shrinking.",
+      "Doing `l++` before removing `s[l]` from the state, which removes the wrong element.",
+      "In the last-seen-index variant (store each character's latest index and jump `l` past the earlier copy, as in the second worked problem), jumping with `l = last[c] + 1` without `Math.Max(l, ...)`, which can move `l` backwards to a stale position.",
+      "Using the window on sums when values can be negative; the shrink loop's stopping rule is no longer safe."
+    ],
+    "csharpTips": [
+      "`cnt[c] = cnt.GetValueOrDefault(c) + 1;` increments a count without a `ContainsKey` check; reading `cnt[c]` for a missing key throws `KeyNotFoundException`.",
+      "`cnt.Count` on a `Dictionary` or `HashSet` is an O(1) property, so it is safe in the `while` condition. The LINQ `Count()` method on an arbitrary sequence is O(n).",
+      "For lowercase letters use `int[] cnt = new int[26]` indexed by `s[r] - 'a'`; subtracting two `char` values gives an `int`.",
+      "`HashSet<char>.Add` returns `false` if the value was already present and `Remove` returns `false` if it was absent; neither throws."
+    ]
+  },
+  "problems": [
+    {
+      "id": "sliding-window-longest-p1",
+      "title": "Longest run of ones with at most k flips",
+      "difficulty": "Easy",
+      "prompt": "Given a binary array `a` and an integer `k`, return the length of the longest contiguous run of 1s you can get if you may flip at most `k` zeros to 1.\n\nExample: `a = [1,0,1,1,0,1]`, `k = 1` gives 4 (flip the zero at index 1 to get four 1s in a row).",
+      "insight": "**Key insight:** Flipping zeros is the same as tolerating them: a run of 1s you can build is just a window that holds at most `k` zeros. So the only state is `zeros`, the count inside the window, and the window shrinks from `l` only while `zeros > k`. Every window the loop records is a run you could really produce by flipping its zeros.\n\nFlipping is a distraction: the question is really the longest window that contains **at most k zeros**. The state is one counter. A zero entering raises it, a zero leaving lowers it, and the window shrinks only while the counter exceeds `k`.",
+      "code": "int LongestOnes(int[] a, int k) {\n    int zeros = 0, best = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        if (a[r] == 0) zeros++;\n        while (zeros > k) {\n            if (a[l] == 0) zeros--;\n            l++;\n        }\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `a.Length`. `r` visits each index once and `l` passes each index at most once, with O(1) work per move, so time is O(n). The only state is the `zeros` counter and two indices, so space is O(1), independent of `k`."
+    },
+    {
+      "id": "sliding-window-longest-p2",
+      "title": "Longest substring without repeating characters",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s`, return the length of the longest substring in which no character occurs more than once.\n\nExample: `s = \"abba\"` gives 2 (`ab` or `ba`). `s = \"pqpxyq\"` gives 4 (`qpxy` or `pxyq`).",
+      "insight": "**Key insight:** A repeat is only ever caused by the character just added, so you never restart the window; you evict from `l` just until the earlier copy of `s[r]` is gone. Because `seen` is a set, that eviction happens **before** the add, and afterwards the window is valid again. Each character enters and leaves at most once, so the whole scan is linear.\n\n'No repeats' is a monotone rule, so use the longest window with a `HashSet<char>` of the characters currently inside. A set cannot hold two copies, so the repair runs **before** the add instead of after it: while the set already contains `s[r]`, evict from the left. That removes the earlier copy and everything before it. Then `s[r]` goes in and the window is valid, just as it is after the template's shrink loop.\n\nAn alternative stores each character's last index and jumps with `l = Math.Max(l, last + 1)`. The `Math.Max` matters because the stored index may already be left of `l`: on `abba` the second `a` has last index 0 while `l` is 2, and without it `l` would move back to 1 and the answer would be 3.\n\nThe table runs `abba` with the set version: `evicts` lists the characters removed before `s[r]` is added, and `set`, `l`, `len` show the state after the add. At `r = 2` the earlier `b` goes, and the `a` in front of it goes with it.",
+      "code": "int LongestUnique(string s) {\n    var seen = new HashSet<char>();\n    int best = 0, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        while (seen.Contains(s[r])) {\n            seen.Remove(s[l]);\n            l++;\n        }\n        seen.Add(s[r]);\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(min(n, A))",
+      "complexityWhy": "n is `s.Length` and A is the number of possible characters. Each character is added to the set once and removed at most once, and `Contains`, `Add` and `Remove` are O(1) expected, so time is O(n). The set never holds a duplicate, so it has at most min(n, A) entries.",
+      "trace": "s = \"abba\"\n\nr in evicts  set   l  len best\n0 a          a     0  1   1\n1 b          ab    0  2   2\n2 b  a,b     b     2  1   2\n3 a          ba    2  2   2"
+    },
+    {
+      "id": "sliding-window-longest-p3",
+      "title": "Longest repeating character replacement",
+      "difficulty": "Medium",
+      "prompt": "Given a string `s` of uppercase letters and an integer `k`, you may change at most `k` characters to any other letter. Return the length of the longest substring that can be turned into a single repeated letter.\n\nExample: `s = \"AABCBBA\"`, `k = 2` gives 5 (`BCBBA` becomes `BBBBB`).",
+      "insight": "**Key insight:** A window can become one letter with `k` changes exactly when `length - maxF <= k`, where `maxF` is its most common letter's count. The twist is that `maxF` is never lowered when the window shrinks: a stale, too-high `maxF` only lets the window stay at a length some earlier real window already earned, so `best` is never wrong and you avoid rescanning 26 counts.\n\nA window can be turned into one repeated letter with at most `k` changes when `length - (count of its most frequent letter) <= k`: keep the most frequent letter and change the rest.\n\nKeep 26 counts and `maxF`, the highest count any letter has reached in any window so far. `maxF` is deliberately **not** lowered when the window shrinks, so it can be stale (too high) for the current window.\n\nWhy that is safe: the loop keeps `length <= maxF + k`, and some real window did hold `maxF` copies of one letter. Widen that window to `maxF + k` characters and it still needs at most `k` changes, so every length the loop records is one a real window achieves. And a `maxF` that is too high only makes the test more lenient, so no valid window is ever shrunk.\n\nThe table uses `AABABBA` with k = 1, where the effect shows. `real` is the true top count in the window, which the code never computes. In the rows marked stale, `maxF` is too high and the window (`ABAB`, `ABBA`) really needs two changes, but its length 4 was already earned by `AABA`, so `best` is still right.",
+      "code": "int CharacterReplacement(string s, int k) {\n    int[] cnt = new int[26];\n    int best = 0, maxF = 0, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        cnt[s[r] - 'A']++;\n        maxF = Math.Max(maxF, cnt[s[r] - 'A']);\n        while (r - l + 1 - maxF > k) {\n            cnt[s[l] - 'A']--;\n            l++;\n        }\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+      "time": "O(n)",
+      "space": "O(1)",
+      "complexityWhy": "n is `s.Length`. Each character enters once; because `maxF` never drops, the `while` body runs at most once per step, so `l` moves at most n times in total and the work is O(n). The state is a 26-entry array plus a few ints, O(1). Recomputing the true maximum by scanning the 26 counts each step would also be O(26n) = O(n), just with a larger constant.",
+      "trace": "s = \"AABABBA\", k = 1\n\nr in window len maxF real best\n0 A  A      1   1    1    1\n1 A  AA     2   2    2    2\n2 B  AAB    3   2    2    3\n3 A  AABA   4   3    3    4\n4 B  ABAB   4   3    2    4  stale\n5 B  BABB   4   3    3    4\n6 A  ABBA   4   3    2    4  stale"
+    },
+    {
+      "id": "sliding-window-longest-p4",
+      "title": "Subarrays with exactly k distinct values",
+      "difficulty": "Hard",
+      "prompt": "Given an integer array `a` and `k >= 1`, count the contiguous subarrays that contain exactly `k` different values.\n\nExample: `a = [1,2,1,3]`, `k = 2` gives 4: `[1,2]`, `[2,1]`, `[1,2,1]` and `[1,3]`.",
+      "insight": "**Key insight:** 'Exactly `k` distinct' is not monotone, so no single window can track it, but 'at most `k` distinct' is: once the window is valid, every start from `l` to `r` gives a valid subarray ending at `r`, so `AtMost` adds `r - l + 1` per step. Then exactly `k` is just `AtMost(k) - AtMost(k - 1)`.\n\n'Exactly k' is not monotone (growing a window can make it valid and then invalid again), so one window cannot track it. 'At most k' is monotone: after shrinking, every start from `l` to `r` gives a valid subarray ending at `r`, which is `r - l + 1` subarrays. Then exactly k is `AtMost(k) - AtMost(k - 1)`.\n\nThe table runs both calls on the example side by side: `l` is the left edge after shrinking and `adds` is `r - l + 1`.",
+      "code": "int ExactlyK(int[] a, int k) {\n    return AtMost(a, k) - AtMost(a, k - 1);\n}\n\nint AtMost(int[] a, int k) {\n    var cnt = new Dictionary<int, int>();\n    int total = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        int x = a[r];\n        cnt[x] = cnt.GetValueOrDefault(x) + 1;\n        while (cnt.Count > k) {\n            int y = a[l++];\n            if (--cnt[y] == 0) cnt.Remove(y);\n        }\n        total += r - l + 1;\n    }\n    return total;\n}",
+      "time": "O(n)",
+      "space": "O(k)",
+      "complexityWhy": "n is `a.Length`. `AtMost` is one longest-window pass: each index is added once and removed at most once with O(1) expected dictionary work, and it runs twice, so time is O(n). The dictionary holds at most k + 1 keys (and never more than the number of distinct values in `a`), so space is O(k). The count itself can reach n(n+1)/2, so switch to `long` if n can exceed about 65,000.",
+      "trace": "a = [1, 2, 1, 3]\n\n       AtMost(a, 2)  AtMost(a, 1)\nr in   l  adds       l  adds\n0 1    0  1          0  1\n1 2    0  2          1  1\n2 1    0  3          2  1\n3 3    2  2          3  1\ntotal     8             4\n\nexactly 2: 8 - 4 = 4"
+    }
+  ],
+  "questions": [
+    {
+      "id": "sliding-window-longest-q01",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Given a string `s`, return the length of the longest substring in which no character appears twice. Which approach fits?",
+      "options": [
+        "Fixed-size window of length 26, checked at every position",
+        "Flexible window that shrinks from the left while a duplicate is inside",
+        "Sort the characters, then count the distinct ones",
+        "2D DP comparing every pair of positions in the string"
+      ],
+      "answer": 1,
+      "explanation": "The answer is a contiguous range, the rule (no repeats) stays true when a window shrinks, and one character entering or leaving updates a set in O(1): that is the longest flexible window, O(n). A fixed window ({{sliding-window-fixed}}) fails because the best length is not known in advance. Sorting destroys the order that 'substring' depends on (it would just count distinct characters), and a 2D dynamic-programming table (one cell per pair of positions, the kind {{dp-grid-sequences}} builds) does O(n^2) work for a problem with a linear solution.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-longest-q02",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "An integer array may contain **negative** numbers. Return the length of the longest contiguous subarray whose sum is exactly `k`. Which approach fits?",
+      "options": [
+        "Prefix sums with a hash map from each prefix sum to its first index",
+        "Flexible window: shrink from the left while the sum exceeds `k`",
+        "Fixed-size window of length `k`, slid across the whole array",
+        "Sort the array, then move two pointers in from both ends"
+      ],
+      "answer": 0,
+      "explanation": "With negatives, extending the window can lower the sum and shrinking can raise it, so 'sum too big, move `l`' is no longer a safe rule and the window skips valid answers. Prefix sums (running totals `pre`, taught in {{prefix-sum}}) work for any signs: the subarray after index `i` up to `j` sums to `k` exactly when `pre[j] - pre[i] == k`, and storing the **first** index of each prefix sum gives the longest match in O(n). A fixed window of length `k` mistakes the target sum for a window size, and sorting destroys contiguity.",
+      "after": 8,
+      "uses": "prefix-sum"
+    },
+    {
+      "id": "sliding-window-longest-q03",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Parcels pass on a belt, each with a colour code in `int[] c`. You have two bins and each bin may hold only one colour. Starting anywhere, you must take every parcel in order and stop at the first one that fits neither bin. What is the most parcels you can take? Which approach fits?",
+      "options": [
+        "Count each colour and add the two largest totals",
+        "Fixed-size window of length 2 slid across the belt",
+        "Longest window containing at most 2 distinct values",
+        "DP over (position, pair of colours chosen so far)"
+      ],
+      "answer": 2,
+      "explanation": "Taking consecutive parcels with only two colours allowed is exactly 'longest contiguous subarray with at most 2 distinct values': grow right, and while the count map holds 3 keys, drop from the left. Adding the two largest colour totals ignores the 'consecutive' rule. A fixed window of 2 confuses the number of bins with the window length, and dynamic programming ({{dp-1d}}) is unnecessary because the window's validity is monotone.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-longest-q04",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 2,
+      "prompt": "Given an integer array, return the length of the longest **subsequence** (elements need not be adjacent) in which each element is strictly greater than the one before it. Which approach fits?",
+      "options": [
+        "Flexible window: reset `l = r` whenever `a[r] <= a[r - 1]`",
+        "Longest window whose values are all distinct",
+        "Prefix sums with a hash map of first occurrences",
+        "DP on the best length ending at each index"
+      ],
+      "answer": 3,
+      "explanation": "A window can only describe a contiguous range, and a subsequence may skip elements, so no pair of indices `l, r` captures the state. The standard solution is dynamic programming over 'longest increasing subsequence ending at i' in O(n^2), with a refinement that uses binary search to reach O(n log n); the {{dp-1d}} lesson works this problem both ways. Resetting `l` when the run breaks solves a different problem: the longest increasing **contiguous** run. The word to react to is subsequence versus subarray.",
+      "after": 8,
+      "uses": "dp-1d"
+    },
+    {
+      "id": "sliding-window-longest-q05",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "`a` holds positive integers. Count the contiguous subarrays whose product is strictly less than `k`. Which approach fits?",
+      "options": [
+        "Prefix products in a hash map, looking up `prod / k`",
+        "Flexible window shrinking while the product is too big, adding `r - l + 1` per step",
+        "Fixed-size window of length `k`, counting small products as it slides",
+        "Sort ascending, then count prefixes whose product is below `k`"
+      ],
+      "answer": 1,
+      "explanation": "All values are at least 1, so the product never decreases when the window grows: 'product < k' is a monotone rule. After shrinking, every start from `l` to `r` gives a valid subarray ending at `r`, so adding `r - l + 1` counts them all in O(n). The prefix lookup in a hash map (the {{prefix-sum}} technique) works for an exact target, not an inequality. A fixed window of length `k` mistakes the product limit for a window size, and sorting breaks contiguity.",
+      "after": 9
+    },
+    {
+      "id": "sliding-window-longest-q06",
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 3,
+      "prompt": "Return the length of the longest contiguous subarray in which `max - min <= limit`. Which approach fits?",
+      "options": [
+        "Longest window tracking the max and min in two plain `int` variables",
+        "Sort the array, then run a longest window over the sorted values",
+        "Longest window with two monotonic deques for the window's max and min",
+        "Prefix sums with a hash map from each prefix sum to its first index"
+      ],
+      "answer": 2,
+      "explanation": "The rule is monotone (shrinking a window can only bring max and min closer), so it is a longest-window problem. The catch is the state: when the current max leaves on the left, a single variable cannot say what the next max is. Two monotonic deques (queues kept in sorted order by dropping values that can no longer win, taught in {{mono-stack}}), a decreasing one for the max and an increasing one for the min, give both in amortised O(1), keeping the whole thing O(n). Sorting first answers a different question, because the subarray must stay contiguous in the original order.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-longest-q07",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Longest run of 1s with at most `k` flips: the `for` loop over `r` contains a `while (zeros > k)` loop that advances `l`. For an array of length n, what is the worst-case time?",
+      "options": [
+        "O(n * k)",
+        "O(n^2)",
+        "O(n)",
+        "O(n log n)"
+      ],
+      "answer": 2,
+      "explanation": "`l` only ever moves right and never goes beyond `r + 1`, so across the **whole** run the inner loop body executes at most n times. Total work is at most n steps of `r` plus n steps of `l`: O(n). O(n^2) comes from multiplying the two loops as if the inner one restarted each time, and `k` only decides when shrinking begins, not how much work is done.",
+      "after": 4
+    },
+    {
+      "id": "sliding-window-longest-q08",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "Longest substring without repeating characters, using a `HashSet<char>` of the characters in the window. The string has length n and its characters come from an alphabet of A possible symbols. What is the tightest bound on the extra space?",
+      "options": [
+        "O(n * A)",
+        "O(n + A)",
+        "O(log A)",
+        "O(min(n, A))"
+      ],
+      "answer": 3,
+      "explanation": "The set only ever contains the characters of the current window, and that window has no duplicates. So it cannot hold more than n entries (the whole string) or more than A entries (every symbol once): O(min(n, A)). For a fixed alphabet such as lowercase letters this is O(1). O(n + A) is true as an upper bound but not tight; it describes a pre-sized count array plus something proportional to the input.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-longest-q09",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Longest Repeating Character Replacement keeps `maxF`, the highest letter count seen so far, and never lowers it when the window shrinks. In the loop body below, how many times can the `while` body run for a single value of `r`?",
+      "code": "cnt[s[r] - 'A']++;\nmaxF = Math.Max(maxF, cnt[s[r] - 'A']);\nwhile (r - l + 1 - maxF > k) {\n    cnt[s[l] - 'A']--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+      "options": [
+        "At most once",
+        "Up to k times",
+        "Up to 26 times",
+        "Up to r - l times"
+      ],
+      "answer": 0,
+      "explanation": "At the end of the previous step the loop had exited, so `length - maxF <= k`. This step adds one character (length + 1) and `maxF` never decreases, so `length - maxF` is at most `k + 1`. One removal brings it back to at most `k`, because shrinking does not touch `maxF`. So the window either grows by one or slides by one, and the total is O(n). 'Up to k times' or 'up to r - l times' would only be possible if `maxF` were recomputed and could drop.",
+      "after": 16
+    },
+    {
+      "id": "sliding-window-longest-q10",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "To count subarrays with exactly `k` distinct values you return `AtMost(a, k) - AtMost(a, k - 1)`, where `AtMost` is a longest-window pass with a `Dictionary<int,int>` of counts. For an array of length n, what is the total time?",
+      "options": [
+        "O(n * k)",
+        "O(n)",
+        "O(n^2)",
+        "O(n log n)"
+      ],
+      "answer": 1,
+      "explanation": "Each `AtMost` call is an independent window pass in which `r` and `l` each advance at most n times with O(1) expected dictionary work per move. Two passes are still O(n). O(n * k) assumes each step scans up to `k` keys, but `cnt.Count` is O(1) and only one key is touched per move. O(n^2) is what enumerating every subarray would cost, which the subtraction trick avoids.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-longest-q11",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 2,
+      "prompt": "For 'longest substring with at most `k` distinct characters', a candidate keeps `l` and `r` but tests validity with the loop below instead of maintaining counts. What is the worst-case time for a string of length n?",
+      "code": "while (s.Substring(l, r - l + 1)\n        .Distinct().Count() > k) {\n    l++;\n}",
+      "options": [
+        "O(n)",
+        "O(n * k)",
+        "O(n log n)",
+        "O(n^2)"
+      ],
+      "answer": 3,
+      "explanation": "The pointers still make only O(n) moves, but every evaluation of the condition copies the window with `Substring` and scans it with `Distinct()`, which costs O(window length). When `k` is large the window grows to the whole string, so the checks cost 1 + 2 + ... + n = O(n^2). The O(n) bound for sliding windows depends on updating the state in O(1) when one element enters or leaves, never rebuilding it from the window.",
+      "after": 10
+    },
+    {
+      "id": "sliding-window-longest-q12",
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 3,
+      "prompt": "Longest subarray with `max - min <= limit`, implemented as a longest window with two monotonic deques of indices (one for the max, one for the min). For an array of length n, what is the worst-case time?",
+      "options": [
+        "O(n log n)",
+        "O(n * limit)",
+        "O(n)",
+        "O(n^2)"
+      ],
+      "answer": 2,
+      "explanation": "The {{mono-stack}} lesson builds this kind of deque. Each index is appended to each deque once and removed at most once, either from the back when a newer value dominates it or from the front when `l` passes it. Together with `l` and `r` each advancing at most n times, that is O(n) amortised, even though a single step may pop many entries. O(n log n) is the cost if you track the window with a sorted set or two heaps instead (structures in which every add and remove costs O(log n); see {{heap}}), and `limit` only affects when the window shrinks.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-longest-q13",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "Complete the longest run of 1s when at most `k` zeros may be flipped.",
+      "code": "int zeros = 0, best = 0, l = 0;\nfor (int r = 0; r < a.Length; r++) {\n    if (a[r] == 0) zeros++;\n    while ([[1]]) {\n        if (a[l] == 0) zeros--;\n        l++;\n    }\n    best = Math.Max(best, [[2]]);\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "zeros >= k",
+            "zeros > k",
+            "zeros < k"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "r - l + 1",
+            "r - l",
+            "r - l - 1"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "The window is invalid when it holds more than `k` zeros, so the shrink loop runs while `zeros > k`; `zeros >= k` would allow only `k - 1` flips (and runs off the array when `k` is 0). After the loop the window `[l..r]` is valid and inclusive on both ends, so its length is `r - l + 1`. `r - l` under-counts by one, which shows up immediately on a one-element array.",
+      "after": 6
+    },
+    {
+      "id": "sliding-window-longest-q14",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Complete the longest substring with at most `k` distinct characters.",
+      "code": "var cnt = new Dictionary<char, int>();\nint best = 0, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    char c = s[r];\n    cnt[c] = [[1]] + 1;\n    while (cnt.Count > k) {\n        char d = s[l++];\n        cnt[d]--;\n        if ([[2]]) cnt.Remove(d);\n    }\n    best = Math.Max(best, r - l + 1);\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "cnt[c]",
+            "cnt.GetValueOrDefault(c)",
+            "cnt.Count"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cnt[d] == 1",
+            "cnt[d] < 0",
+            "cnt[d] == 0"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "`cnt[c]` on the right-hand side throws `KeyNotFoundException` the first time a character is seen; `GetValueOrDefault(c)` returns 0 for a missing key. On the way out, the key must be deleted when its count reaches **0** after the decrement, otherwise `cnt.Count` keeps counting a character that is no longer in the window and the loop never stops shrinking. Removing at 1 deletes a character that still has a copy inside, so an over-full window is treated as valid.",
+      "after": 12
+    },
+    {
+      "id": "sliding-window-longest-q15",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Longest substring without repeats, where `last[c]` is the most recent index of `c`. Complete the jump of the left edge.",
+      "code": "var last = new Dictionary<char, int>();\nint best = 0, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    if (last.TryGetValue(s[r], out int p)) {\n        l = [[1]];\n    }\n    last[s[r]] = r;\n    best = Math.Max(best, r - l + 1);\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "p + 1",
+            "Math.Max(l, p)",
+            "Math.Max(l, p + 1)",
+            "l + 1"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "The earlier copy at index `p` must be excluded, so the window has to start at `p + 1` or later. But `last` also remembers characters that have already fallen out of the window: on `abba`, when the final `a` arrives its old index is 0 while `l` is already 2, and a bare `p + 1` would drag `l` **back** to 1 and re-admit the duplicate `b`. `Math.Max(l, p + 1)` keeps `l` moving forward only. `Math.Max(l, p)` leaves the duplicate inside (`aa` would report 2).",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-longest-q16",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Longest Repeating Character Replacement: at most `k` characters of the window may be changed. `maxF` is the highest letter count seen so far. Complete the shrink loop.",
+      "code": "int[] cnt = new int[26];\nint best = 0, maxF = 0, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    int f = ++cnt[s[r] - 'A'];\n    maxF = Math.Max(maxF, f);\n    while ([[1]] > k) {\n        [[2]];\n        l++;\n    }\n    best = Math.Max(best, r - l + 1);\n}\nreturn best;",
+      "blanks": [
+        {
+          "options": [
+            "r - l - maxF",
+            "r - l + 1 - maxF",
+            "r - l + 1 - f"
+          ],
+          "answer": 1
+        },
+        {
+          "options": [
+            "cnt[s[r] - 'A']--",
+            "maxF--",
+            "cnt[s[l] - 'A']--"
+          ],
+          "answer": 2
+        }
+      ],
+      "explanation": "A window is fixable when the characters that are **not** the most frequent letter number at most `k`: `length - maxF <= k`, and the inclusive length is `r - l + 1`. Dropping the `+ 1` allows `k + 1` changes (`AB` with `k = 0` would return 2). Using `f`, the count of the character that just arrived, is wrong because the best letter to keep may be a different one. When shrinking, it is the character at `l` that leaves, so its count is decremented; `maxF` is deliberately left alone.",
+      "after": 16
+    },
+    {
+      "id": "sliding-window-longest-q17",
+      "kind": "cloze",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`a` holds positive integers and `k >= 1`. `AtMost` counts the subarrays with at most `k` odd numbers; `Exactly` counts those with exactly `k`. Complete both.",
+      "code": "int AtMost(int[] a, int k) {\n    int odd = 0, total = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        odd += a[r] & 1;\n        while (odd > k) {\n            odd -= a[l++] & 1;\n        }\n        total += [[1]];\n    }\n    return total;\n}\nint Exactly(int[] a, int k) {\n    return AtMost(a, k) - [[2]];\n}",
+      "blanks": [
+        {
+          "options": [
+            "r + 1",
+            "a.Length - r",
+            "r - l + 1"
+          ],
+          "answer": 2
+        },
+        {
+          "options": [
+            "AtMost(a, k - 1)",
+            "AtMost(a, k + 1)",
+            "Exactly(a, k - 1)"
+          ],
+          "answer": 0
+        }
+      ],
+      "explanation": "After the shrink loop, `[l..r]` is the longest valid window ending at `r`, and every shorter window ending at `r` is valid too. Those are the starts `l, l+1, ..., r`: exactly `r - l + 1` subarrays, including the single element. `r + 1` counts every subarray ending at `r` whether valid or not, and `a.Length - r` belongs to the 'at least' counting pattern of the {{sliding-window-shortest|shortest-window lesson}}. 'Exactly k' is everything with at most `k` minus everything with at most `k - 1`; subtracting `AtMost(a, k + 1)` gives a number that is zero or negative.",
+      "after": 7
+    },
+    {
+      "id": "sliding-window-longest-q18",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 1,
+      "prompt": "`a` holds non-negative integers and `target >= 0`. Arrange the body of the `for (int r ...)` loop that finds the longest subarray with sum at most `target`.",
+      "lines": [
+        "sum += a[r];",
+        "while (sum > target) {",
+        "    sum -= a[l];",
+        "    l++;",
+        "}",
+        "best = Math.Max(best, r - l + 1);"
+      ],
+      "explanation": "Add the new element first, then repair: while the sum is over budget, subtract `a[l]` and only then advance `l` (the other order subtracts the wrong element). The length is recorded last, once the window is valid again; recording before the `while` would measure a window that may still be over the target. Values must be non-negative for this to work, because only then does removing from the left never increase the sum.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-longest-q19",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "Longest substring without repeats, with `HashSet<char> seen` holding the window's characters. Arrange the body of the `for (int r ...)` loop.",
+      "lines": [
+        "while (seen.Contains(s[r])) {",
+        "    seen.Remove(s[l]);",
+        "    l++;",
+        "}",
+        "seen.Add(s[r]);",
+        "best = Math.Max(best, seen.Count);"
+      ],
+      "explanation": "Here the incoming character is checked **before** it is added: while the set already contains `s[r]`, evict from the left (remove `s[l]`, then advance `l`). Only then is `s[r]` added, and because the window has no duplicates its length equals `seen.Count`, so the answer is read after the add. Adding first would make the `Contains` test true for the new character itself, and reading `seen.Count` before the add misses the new character.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-longest-q20",
+      "kind": "order",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`a` holds positive integers. Arrange the body of the `for (int r ...)` loop that counts the subarrays whose product is strictly less than `k` (`prod` is a `long` that starts at 1).",
+      "lines": [
+        "prod *= a[r];",
+        "while (l <= r && prod >= k) {",
+        "    prod /= a[l];",
+        "    l++;",
+        "}",
+        "total += r - l + 1;"
+      ],
+      "explanation": "Multiply the new element in, then shrink while the product is too large: divide by `a[l]` first, then advance `l`. The `l <= r` guard stops the loop once the window is empty, which happens when a single element is already `>= k` (or when `k <= 1`). After the loop every start from `l` to `r` gives a valid subarray ending at `r`, so `r - l + 1` is added last; an empty window adds 0.",
+      "after": 7
+    },
+    {
+      "id": "sliding-window-longest-q21",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 1,
+      "prompt": "`a` holds non-negative integers and `target >= 0`. This should return the length of the longest contiguous subarray whose sum is at most `target`. Tap the buggy line.",
+      "code": "int LongestAtMost(int[] a, int target) {\n    int sum = 0, best = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        sum += a[r];\n        while (sum > target) {\n            sum -= a[l];\n            l++;\n        }\n        best = Math.Max(best, r - l);\n    }\n    return best;\n}",
+      "bugLine": 9,
+      "fix": "        best = Math.Max(best, r - l + 1);",
+      "explanation": "The window `[l..r]` includes both ends, so it holds `r - l + 1` elements; `r - l` reports 0 for a single valid element and is one short everywhere else. The rest is the standard template: add `a[r]`, shrink while the sum exceeds the target (subtracting `a[l]` before moving `l`), and record after the loop. The `>` in the `while` is correct because a sum equal to the target is allowed.",
+      "after": 5
+    },
+    {
+      "id": "sliding-window-longest-q22",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 2,
+      "prompt": "`fruit[i]` is the type of tree `i`. This should return the length of the longest contiguous run of trees that contains at most 2 different types. Tap the buggy line.",
+      "code": "int TotalFruit(int[] fruit) {\n    var cnt = new Dictionary<int, int>();\n    int best = 0, l = 0;\n    for (int r = 0; r < fruit.Length; r++) {\n        int f = fruit[r];\n        cnt[f] = cnt.GetValueOrDefault(f) + 1;\n        while (cnt.Count > 2) {\n            int g = fruit[++l];\n            if (--cnt[g] == 0) cnt.Remove(g);\n        }\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+      "bugLine": 8,
+      "fix": "            int g = fruit[l++];",
+      "explanation": "`fruit[++l]` advances `l` first and then reads, so the count is decremented for a tree that is still **inside** the window, while the tree that actually left keeps its count. The map no longer matches `[l..r]`: on `[1,2,3,2,2]` this returns 3 instead of 4. `fruit[l++]` reads the leaving tree and then advances. `cnt.Count > 2` is right for two types, and removing a key when its count hits 0 is what keeps `cnt.Count` meaningful.",
+      "after": 12
+    },
+    {
+      "id": "sliding-window-longest-q23",
+      "kind": "bugline",
+      "skill": "debug",
+      "difficulty": 3,
+      "prompt": "This should return the length of the longest substring of `s` with no repeated character, using `last` to remember each character's most recent index. Tap the buggy line.",
+      "code": "int LongestUnique(string s) {\n    var last = new Dictionary<char, int>();\n    int best = 0, l = 0;\n    for (int r = 0; r < s.Length; r++) {\n        char c = s[r];\n        bool hit = last.TryGetValue(c, out int p);\n        if (hit && p > l) l = p + 1;\n        last[c] = r;\n        best = Math.Max(best, r - l + 1);\n    }\n    return best;\n}",
+      "bugLine": 7,
+      "fix": "        if (hit && p >= l) l = p + 1;",
+      "explanation": "The earlier copy is inside the window whenever its index `p` is at or after `l`. With `p > l` the case `p == l` is skipped, so a duplicate sitting exactly on the left edge stays in: `aa` returns 2 and `abca` returns 4. The guard itself is needed (it stops a stale index from pulling `l` backwards, the same job as `Math.Max(l, p + 1)`); only its boundary is wrong. Updating `last[c]` after the check and recording `r - l + 1` at the end are both correct.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-longest-q24",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 2,
+      "prompt": "`v` holds sensor readings. You want the length of the longest contiguous stretch containing at most `k` readings above `cap`. `bad`, `best` and `l` start at 0. Select the correct body for the `for (int r ...)` loop.",
+      "optionsAreCode": true,
+      "options": [
+        "if (v[r] > cap) bad++;\nbest = Math.Max(best, r - l + 1);\nwhile (bad > k) {\n    if (v[l] > cap) bad--;\n    l++;\n}",
+        "if (v[r] > cap) bad++;\nwhile (bad > k) {\n    if (v[l] > cap) bad--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+        "if (v[r] > cap) bad++;\nwhile (bad > k) {\n    best = Math.Max(best, r - l + 1);\n    if (v[l] > cap) bad--;\n    l++;\n}",
+        "if (v[r] > cap) bad++;\nwhile (bad >= k) {\n    if (v[l] > cap) bad--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);"
+      ],
+      "answer": 1,
+      "explanation": "For a longest window the answer is recorded **after** the shrink loop, when `[l..r]` is known to be valid. Recording before the loop measures a window that may hold `k + 1` bad readings. Recording inside the loop is the habit of the shortest-window template ({{sliding-window-shortest}}): here it measures only invalid windows and never records at all when nothing needs shrinking. `bad >= k` shrinks one step too far, allowing only `k - 1` bad readings.",
+      "after": 6
+    },
+    {
+      "id": "sliding-window-longest-q25",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "Binary array `a`. You must delete **exactly one** element, then return the length of the longest run of 1s in what remains. `zeros`, `best` and `l` start at 0. Select the correct body for the `for (int r ...)` loop.",
+      "optionsAreCode": true,
+      "options": [
+        "if (a[r] == 0) zeros++;\nwhile (zeros > 1) {\n    if (a[l] == 0) zeros--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+        "if (a[r] == 0) zeros++;\nwhile (zeros > 0) {\n    if (a[l] == 0) zeros--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+        "if (a[r] == 0) zeros++;\nwhile (zeros > 1) {\n    if (a[l] == 0) zeros--;\n    l++;\n}\nbest = Math.Max(best, r - l);",
+        "if (a[r] == 0) zeros++;\nwhile (zeros > 1) {\n    if (a[l] == 0) zeros--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1 - zeros);"
+      ],
+      "answer": 2,
+      "explanation": "Keep the longest window with **at most one zero**; one element of that window is the one you delete (the zero if there is one, otherwise a 1, because a deletion is mandatory). So the run length is the window length minus one: `r - l`. Using `r - l + 1` counts the deleted element. Subtracting `zeros` looks clever but returns n for an all-ones array, where the answer is n - 1. Allowing no zeros finds plain runs and cannot join two runs across a single zero.",
+      "after": 14
+    },
+    {
+      "id": "sliding-window-longest-q26",
+      "kind": "choice",
+      "skill": "implement",
+      "difficulty": 3,
+      "prompt": "`s` is lowercase and `int[] cnt = new int[26]`. You want the longest substring in which **no letter occurs more than twice**. Select the correct body for the `for (int r ...)` loop.",
+      "optionsAreCode": true,
+      "options": [
+        "cnt[s[r] - 'a']++;\nwhile (cnt[s[l] - 'a'] > 2) {\n    cnt[s[l] - 'a']--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+        "cnt[s[r] - 'a']++;\nwhile (cnt[s[r] - 'a'] >= 2) {\n    cnt[s[l] - 'a']--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+        "cnt[s[r] - 'a']++;\nwhile (cnt[s[r] - 'a'] > 2) {\n    l++;\n    cnt[s[l] - 'a']--;\n}\nbest = Math.Max(best, r - l + 1);",
+        "cnt[s[r] - 'a']++;\nwhile (cnt[s[r] - 'a'] > 2) {\n    cnt[s[l] - 'a']--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);"
+      ],
+      "answer": 3,
+      "explanation": "Before `s[r]` arrives the window is valid, so the only letter that can now exceed two copies is `s[r]` itself: shrink while **its** count is above 2, removing `s[l]` and then advancing `l`. Testing `cnt[s[l]]` instead looks at the letter about to leave, which may be fine while the newcomer is the offender (`baaa` would be accepted whole). `>= 2` permits only one copy of each letter. Advancing `l` before the decrement removes the wrong letter and leaves the departed one still counted.",
+      "after": 12
+    },
+    {
+      "id": "sliding-window-longest-q27",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does this return for `s = \"abba\"`?",
+      "code": "var seen = new HashSet<char>();\nint best = 0, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    while (seen.Contains(s[r])) {\n        seen.Remove(s[l]);\n        l++;\n    }\n    seen.Add(s[r]);\n    best = Math.Max(best, r - l + 1);\n}\nreturn best;",
+      "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "answer": 1,
+      "explanation": "r=0 and r=1 build `ab`, best 2. At r=2 the set already holds `b`, so the loop removes `a` (l=1) and then `b` (l=2) before adding the new `b`: window `b`, length 1. At r=3, `a` is no longer in the set, so the window becomes `ba`, length 2. The result is 2. Getting 3 means `l` was not moved past the first `b`, the classic slip on this input; 4 ignores the repeats altogether.",
+      "after": 15
+    },
+    {
+      "id": "sliding-window-longest-q28",
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 3,
+      "prompt": "What does `Exactly(a, 2)` return for `a = [1,2,1,3]`?",
+      "code": "int AtMost(int[] a, int k) {\n    var cnt = new Dictionary<int, int>();\n    int total = 0, l = 0;\n    for (int r = 0; r < a.Length; r++) {\n        int x = a[r];\n        cnt[x] = cnt.GetValueOrDefault(x) + 1;\n        while (cnt.Count > k) {\n            int y = a[l++];\n            if (--cnt[y] == 0) cnt.Remove(y);\n        }\n        total += r - l + 1;\n    }\n    return total;\n}\nint Exactly(int[] a, int k) {\n    return AtMost(a, k) - AtMost(a, k - 1);\n}",
+      "options": [
+        "3",
+        "8",
+        "5",
+        "4"
+      ],
+      "answer": 3,
+      "explanation": "`AtMost(a, 2)`: the window lengths after each step are 1, 2, 3 and then 2 (when the 3 arrives, `l` moves to index 2), total 8. `AtMost(a, 1)`: every step ends with a single-element window, 1 + 1 + 1 + 1 = 4. The difference is 4: `[1,2]`, `[2,1]`, `[1,2,1]` and `[1,3]`. 8 is the at-most count on its own, which also includes the four single-element subarrays.",
+      "after": 17
+    },
+    {
+      "id": "sliding-window-longest-q29",
+      "kind": "multi",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Which statements about the longest-window template (grow `r`, shrink `l` while invalid, then record) are true? Select all that apply.",
+      "options": [
+        "`l` never moves left, so the inner loop runs at most n times over the whole run",
+        "When the shrink loop exits, `[l..r]` is the longest valid window ending at `r`",
+        "The answer should be recorded inside the shrink loop, before `l` moves",
+        "It needs a monotone rule: any window inside a valid window is also valid",
+        "It handles 'sum at most target' unchanged when values can be negative"
+      ],
+      "answers": [
+        0,
+        1,
+        3
+      ],
+      "explanation": "The template rests on monotone validity: if a window is valid, so is everything inside it. That is why `l` never needs to move back (giving the O(n) bound) and why the first valid `l` reached for this `r` is the leftmost possible one, making `[l..r]` the longest valid window ending at `r`. Recording inside the shrink loop is the shortest-window pattern ({{sliding-window-shortest}}); here it would measure invalid windows. Negative values break monotonicity for sums, because removing an element can make the sum larger.",
+      "after": 8
+    },
+    {
+      "id": "sliding-window-longest-q30",
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 3,
+      "prompt": "In 'longest run of 1s with at most `k` flips', a candidate writes `if (zeros > k)` where the template has `while (zeros > k)`, as below. What is the effect on the value finally returned in `best`?",
+      "code": "if (a[r] == 0) zeros++;\nif (zeros > k) {\n    if (a[l] == 0) zeros--;\n    l++;\n}\nbest = Math.Max(best, r - l + 1);",
+      "options": [
+        "Too large whenever several zeros arrive in a row",
+        "Too small, because `l` falls behind and the count drifts",
+        "Still correct: the window never gets smaller and only grows when valid",
+        "It throws when `l` overtakes `r` on an all-zero array"
+      ],
+      "answer": 2,
+      "explanation": "Each step adds one element and removes at most one, so the window's size never decreases. It increases only on a step where `zeros <= k` after the add, which means the window is genuinely valid at that moment; while it is invalid it just slides along at its current size. So every new maximum of `r - l + 1` is a real answer, and the true optimum is still reached. This trick is specific to **maximum length**: counting with `total += r - l + 1`, or anything that needs the actual valid window, still requires `while`.",
+      "after": 14
+    },
+    {
+      "id": "sliding-window-longest-c01",
+      "after": 0,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The rule is: at most 2 zeros in the window. After `a[r]` is added, the window `[l..r]` holds 3 zeros. What does the technique do next?",
+      "options": [
+        "Record `r - l + 1` first, then advance `l` until 2 zeros remain",
+        "Move `r` back one position so that the window is valid again",
+        "Advance `l` until 2 zeros remain, and only then record `r - l + 1`",
+        "Set `l = r`, so that the window restarts with a single element"
+      ],
+      "answer": 2,
+      "explanation": "The left edge advances while the window is invalid, and the length is recorded only once that loop stops, when `[l..r]` is the longest valid window ending at `r`. Recording first would measure a window that breaks the rule. `r` never moves back, and jumping `l` all the way to `r` throws away elements that could have stayed, so the window found is shorter than it needs to be."
+    },
+    {
+      "id": "sliding-window-longest-c02",
+      "after": 1,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "All values are non-negative and the limit is 10. The window `a[2..5]` has sum 12, over the limit. Which window can be ruled out without adding anything up?",
+      "options": [
+        "`a[3..5]`: the same end, one fewer element",
+        "`a[2..6]`: the same start, one more element",
+        "`a[4..5]`: a shorter window inside it",
+        "`a[6..7]`: the two elements that follow it"
+      ],
+      "answer": 1,
+      "explanation": "`a[2..6]` contains everything in `a[2..5]` plus one more non-negative value, so its sum is at least 12 and it is over the limit too. Windows inside `a[2..5]`, such as `a[3..5]` or `a[4..5]`, have smaller sums and may well fit, so they cannot be ruled out. `a[6..7]` shares nothing with the window, so its sum is unknown."
+    },
+    {
+      "id": "sliding-window-longest-c03",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [3, 1, 2, 1, 1]` and the sum may be at most 4. Each step grows, shrinks while invalid, then measures. Which lengths are recorded at `r = 0, 1, 2, 3, 4`?",
+      "options": [
+        "1, 2, 2, 3, 3",
+        "1, 2, 3, 3, 4",
+        "1, 2, 1, 2, 3",
+        "1, 2, 2, 3, 4"
+      ],
+      "answer": 0,
+      "explanation": "At r = 2 the sum is 6, so the 3 is dropped and the window `[1, 2]` has length 2. At r = 3 the sum is 4 and the window grows to 3; at r = 4 the sum is 5, the 1 at index 1 is dropped, and `[2, 1, 1]` has length 3. `1, 2, 3, 3, 4` measures before shrinking, so it reports windows that are over the limit."
+    },
+    {
+      "id": "sliding-window-longest-c04",
+      "after": 2,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "`a = [1, 3, 2, 1, 1, 4]` and the sum may be at most 5. Just before `r = 5` the window is `a[2..4]` = `[2, 1, 1]` with sum 4. When the step for `r = 5` (value 4) is finished, what are `l` and the sum?",
+      "options": [
+        "`l = 3`, sum 6",
+        "`l = 2`, sum 8",
+        "`l = 5`, sum 4",
+        "`l = 4`, sum 5"
+      ],
+      "answer": 3,
+      "explanation": "Adding 4 makes the sum 8. The shrink is a `while`, so it keeps going: drop 2 (sum 6, still over), drop 1 (sum 5, valid), leaving `a[4..5]` with `l = 4`. Stopping at `l = 3` with sum 6 is what a single `if` would do, and that window still breaks the limit. Dropping a third element goes too far: the loop stops at the first `l` that works."
+    },
+    {
+      "id": "sliding-window-longest-c05",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "The technique is only correct for a **monotone** rule: making a valid window smaller must keep it valid. Which rule is monotone in that sense?",
+      "options": [
+        "The window holds at least 2 zeros",
+        "The window's sum is exactly 10",
+        "The window's length is an even number",
+        "The window holds at most 2 zeros"
+      ],
+      "answer": 3,
+      "explanation": "Removing elements can only lower the number of zeros, so a window with at most 2 zeros stays valid however much it shrinks. 'At least 2 zeros' goes the wrong way: shrinking can drop a zero and break it. An exact sum and an even length both flip between valid and invalid as elements are removed, so an earlier rejection would tell you nothing about later windows."
+    },
+    {
+      "id": "sliding-window-longest-c06",
+      "after": 3,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 1,
+      "prompt": "Values are non-negative. At `r = 5` the shrink loop rejected the starts 0, 1 and 2 and stopped at `l = 3`. When `r` moves to 6, which starts have to be considered?",
+      "options": [
+        "0, 1 and 2 again, since the window has changed",
+        "Only 3 and later: the rejected starts stay rejected",
+        "Only 2, the start that was rejected last",
+        "Only 6, since each step begins a new window"
+      ],
+      "answer": 1,
+      "explanation": "The windows from starts 0, 1 and 2 were over the limit when they ended at 5, and adding the non-negative `a[6]` cannot bring their sums down. So an earlier rejection still holds and `l` never moves back; the loop carries on from 3. Going back to 0 finds the same answers at O(n^2) cost, and jumping to 6 skips valid windows that start at 3, 4 or 5."
+    },
+    {
+      "id": "sliding-window-longest-c07",
+      "after": 4,
+      "kind": "choice",
+      "skill": "complexity",
+      "difficulty": 1,
+      "prompt": "Longest run with sum at most a limit, on non-negative values. The shrink step (subtract `a[l]`, move `l` right) sits in a `while` inside the loop over `r`. For an array of 10 elements, what is the largest number of times the shrink step can run over the **whole** scan, for the worst possible values and limit?",
+      "options": [
+        "20",
+        "10",
+        "55",
+        "100"
+      ],
+      "answer": 1,
+      "explanation": "Each shrink moves `l` one place right, and `l` never passes `r + 1`, so over the whole scan it can move at most n = 10 times (reached when every element alone is over the limit). 100 multiplies the two loops as if the inner one restarted from 0 for every `r`, and 55 counts every possible window. 20 is the cap on additions and removals together, not on removals alone."
+    },
+    {
+      "id": "sliding-window-longest-c08",
+      "after": 11,
+      "kind": "choice",
+      "skill": "recognize",
+      "difficulty": 1,
+      "prompt": "Which of these is a job for this lesson's longest-window loop?",
+      "options": [
+        "Shortest run of consecutive days with at least 3 rainy days",
+        "Most rain that fell in any 7 consecutive days",
+        "Longest run of consecutive days with at most 3 rainy days",
+        "Longest rising series of rainfall values, gaps between days allowed"
+      ],
+      "answer": 2,
+      "explanation": "Longest plus an upper limit (at most 3 rainy days) on a contiguous run is this pattern: grow `r`, shrink while there are more than 3, measure after the loop. Shortest with a lower bound is the mirror-image loop of {{sliding-window-shortest}}, and a length given in advance (7 days) is the one-index window of {{sliding-window-fixed}}. A series that may skip days is a subsequence, which no window can describe; it needs dynamic programming ({{dp-1d}})."
+    },
+    {
+      "id": "sliding-window-longest-c09",
+      "after": 13,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 2,
+      "prompt": "This longest-window code decrements a count but never removes a key that reaches 0. What happens for `s = \"ab\"` and `k = 1`?",
+      "code": "var cnt = new Dictionary<char, int>();\nint best = 0, l = 0;\nfor (int r = 0; r < s.Length; r++) {\n    char c = s[r];\n    cnt[c] = cnt.GetValueOrDefault(c) + 1;\n    while (cnt.Count > k) {\n        cnt[s[l]]--;\n        l++;\n    }\n    best = Math.Max(best, r - l + 1);\n}\nreturn best;",
+      "options": [
+        "It returns 1, which happens to be the right answer",
+        "It returns 2, accepting a window of two different letters",
+        "It throws: `cnt.Count` stays 2, so `l` runs off the end",
+        "It returns 0, because the loop empties the whole window"
+      ],
+      "answer": 2,
+      "explanation": "At r = 1 the dictionary has 2 keys, so the loop shrinks: `a` drops to 0, but its key stays and `cnt.Count` is still 2. The loop keeps going, takes `b` down to 0 as well, and then reads `s[2]`, past the end of the string, which throws. Deleting a key when its count reaches 0 is what lets `cnt.Count` mean 'distinct characters in the window' and lets the loop stop."
+    },
+    {
+      "id": "sliding-window-longest-c10",
+      "after": 14,
+      "kind": "choice",
+      "skill": "trace",
+      "difficulty": 1,
+      "prompt": "What does `LongestOnes` return for `a = [1, 1, 0, 0, 1, 1, 1]` and `k = 1`?",
+      "options": [
+        "3",
+        "5",
+        "7",
+        "4"
+      ],
+      "answer": 3,
+      "explanation": "The question is the longest window with at most one zero. `[0, 1, 1, 1]` (indices 3 to 6) has length 4, and any window of 5 would have to contain both zeros. 3 is the longest run of 1s with no flip at all, and 7 would need both zeros flipped."
+    },
+    {
+      "id": "sliding-window-longest-c11",
+      "after": 16,
+      "kind": "choice",
+      "skill": "concept",
+      "difficulty": 2,
+      "prompt": "Longest repeating character replacement with `k = 2`. Which of these windows can be turned into a single repeated letter?",
+      "options": [
+        "`ABCAB`",
+        "`AABBCC`",
+        "`ABABA`",
+        "`ABCDA`"
+      ],
+      "answer": 2,
+      "explanation": "A window works when its length minus the count of its most frequent letter is at most `k`. `ABABA` has 5 letters and three `A`s, so 2 changes are enough. `ABCAB` and `ABCDA` have a top count of 2 in 5 letters and need 3 changes, and `AABBCC` needs 4."
+    }
+  ]
+}
