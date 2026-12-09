@@ -151,6 +151,13 @@ struct GrindProblemView: View {
                     if CSharpRunner.isAvailable { runCode() }
                 }
             }
+            // README screenshots: fill every step with the rehearsal as soon as it opens.
+            if ProcessInfo.processInfo.arguments.contains("-grindRehearse"), let entry {
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    rehearse(entry.problem, entry.topic)
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("-grindReviewDemo") {
                 code = "public int[] TwoSum(int[] a, int t) {\n    var seen = new Dictionary<int, int>();\n    return new int[0];\n}"
                 stage = .review

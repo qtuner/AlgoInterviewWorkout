@@ -47,8 +47,21 @@ struct CodeEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         if view.text != text {
+            // Text put in from outside (a rehearsal, "Put in editor"): show the first changed
+            // line rather than jumping to the end as the caret would.
+            let before = (view.text ?? "").components(separatedBy: "\n")
+            let after = text.components(separatedBy: "\n")
+            let firstChanged = Array(zip(before, after)).firstIndex { $0 != $1 } ?? min(before.count, after.count)
+            let offset = after.prefix(firstChanged).reduce(0) { $0 + $1.utf16.count + 1 }
             view.text = text
             context.coordinator.placeholder.isHidden = !text.isEmpty
+            let at = min(offset, (text as NSString).length)
+            view.selectedRange = NSRange(location: at, length: 0)
+            if firstChanged == 0 {
+                view.setContentOffset(.zero, animated: false)
+            } else {
+                view.scrollRangeToVisible(NSRange(location: at, length: 0))
+            }
         }
         if view.font?.pointSize != fontSize {
             view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)

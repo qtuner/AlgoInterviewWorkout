@@ -11,7 +11,7 @@ picks the problems for each day you have left.
 **It runs on your own Claude account:** sign in with your Claude subscription through
 Claude Code, or paste an Anthropic API key. See [Connect Claude](#connect-claude).
 
-![A Grind problem on the Mac: Claude's verdict on each step, the plain editor and the Run output](docs/screenshots/grind-problem.png)
+![A Grind problem on the Mac in Rehearsal mode: every step's script in the editor as a numbered note, and under each step what the interviewer is listening for](docs/screenshots/grind-problem.png)
 
 ## Try it on Windows in two minutes
 
