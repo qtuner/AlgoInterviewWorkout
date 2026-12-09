@@ -104,6 +104,27 @@ struct SettingsView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
+                            Text("Text size")
+                            Spacer()
+                            Text(AppSettings.textSizeNames[min(max(settings.textSize, 0), AppSettings.textSizeNames.count - 1)])
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 12) {
+                            Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary)
+                            Slider(value: Binding(
+                                get: { Double(settings.textSize) },
+                                set: { v in app.progress.mutate { $0.settings.textSize = Int(v.rounded()) } }),
+                                in: Double(AppSettings.textSizeRange.lowerBound)...Double(AppSettings.textSizeRange.upperBound),
+                                step: 1)
+                                .accessibilityLabel("Text size")
+                                .accessibilityIdentifier("settingsTextSize")
+                            Image(systemName: "textformat.size.larger").foregroundStyle(.secondary)
+                        }
+                        Text("Every word in the app, code included, grows with this. Code size below scales the code on top of it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
                             Text("Code size")
                             Spacer()
                             Text("\(Int((settings.codeScale * 100).rounded()))%")

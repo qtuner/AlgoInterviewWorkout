@@ -102,10 +102,17 @@ struct AppSettings: Codable, Equatable {
     var dailySpurts = 10
     /// Run Claude checks through the Claude Code CLI on this Mac instead of the API key.
     var useClaudeCode = false
+    /// How big all the app's text is: an index into `textSizes` (0 is the system size).
+    var textSize = 0
 
     static let dailySpurtsRange = 2...30
 
     static let codeScaleRange = 0.8...2.0
+
+    /// The Dynamic Type sizes the text-size slider steps through, smallest first. The first is
+    /// the default; the rest grow every font in the app, code included.
+    static let textSizeNames = ["Default", "Larger", "Large +", "Big", "Bigger", "Huge", "Largest"]
+    static var textSizeRange: ClosedRange<Int> { 0...(textSizeNames.count - 1) }
 
     init() {}
 
@@ -131,6 +138,8 @@ struct AppSettings: Codable, Equatable {
         let spurts = try c.decodeIfPresent(Int.self, forKey: .dailySpurts) ?? d.dailySpurts
         dailySpurts = min(max(spurts, Self.dailySpurtsRange.lowerBound), Self.dailySpurtsRange.upperBound)
         useClaudeCode = try c.decodeIfPresent(Bool.self, forKey: .useClaudeCode) ?? d.useClaudeCode
+        let size = try c.decodeIfPresent(Int.self, forKey: .textSize) ?? d.textSize
+        textSize = min(max(size, Self.textSizeRange.lowerBound), Self.textSizeRange.upperBound)
     }
 }
 

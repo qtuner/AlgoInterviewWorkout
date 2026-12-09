@@ -23,6 +23,8 @@ struct GrindProblemView: View {
     @State private var lastToggle = Date.distantPast
     @State private var finishedSeconds = 0
     @State private var hinted = false
+    /// The hint card is on screen. `hinted` records that it was ever seen; this one toggles.
+    @State private var showHint = false
     @State private var gaveUp = false
     @State private var showSolution = false
     /// What they wrote for each step of "What to say", and Claude's verdict on it.
@@ -58,6 +60,14 @@ struct GrindProblemView: View {
     @State private var checkAllError: String?
     @State private var waiting = false
     @State private var reviewError: String?
+    /// Rehearsal mode: this sitting's notes and code were written by Claude to read out loud.
+    @State private var rehearsal = false
+    @State private var rehearsing = false
+    @State private var rehearsalError: String?
+    /// Asking before a rehearsal replaces work already in the editor.
+    @State private var confirmRehearsal = false
+
+    var codeFont = CodeFont()
 
     private var entry: (problem: Problem, topic: Topic)? { app.content.problem(problemID) }
     private var wide: Bool { sizeClass == .regular }
@@ -157,6 +167,7 @@ struct GrindProblemView: View {
         .onChange(of: reviewThread) { scheduleSave() }
         .onChange(of: hinted) { scheduleSave() }
         .onChange(of: gaveUp) { scheduleSave() }
+        .onChange(of: rehearsal) { scheduleSave() }
         .onDisappear {
             saveTask?.cancel()
             saveDraft()
@@ -175,6 +186,7 @@ struct GrindProblemView: View {
         w.reviewModel = reviewModel
         w.reviewCompare = reviewCompare
         w.reviewThread = reviewThread
+        w.rehearsal = rehearsal
         return w
     }
 
@@ -198,6 +210,7 @@ struct GrindProblemView: View {
         reviewModel = d.reviewModel
         reviewCompare = d.reviewCompare
         reviewThread = d.reviewThread
+        rehearsal = d.rehearsal
     }
 
     /// Saves a second after the last change, so typing doesn't rewrite the file every key.
@@ -261,14 +274,34 @@ struct GrindProblemView: View {
                 modelMenu
                 chatbotMenu(p, topic)
                 Spacer()
-                if !hinted {
+                if app.hasClaudeKey {
                     Button {
-                        withAnimation { hinted = true }
+                        if code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && steps.isEmpty {
+                            rehearse(p, topic)
+                        } else {
+                            confirmRehearsal = true
+                        }
                     } label: {
-                        Label("Hint", systemImage: "lightbulb")
+                        if rehearsing {
+                            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Writing the rehearsal…") }
+                        } else {
+                            Label("Rehearsal mode", systemImage: "text.quote")
+                        }
                     }
-                    .accessibilityIdentifier("grindHint")
+                    .disabled(rehearsing)
+                    .help("Claude fills every step with what to say out loud and puts the reference solution in the editor. Read it aloud, then ask about any step.")
+                    .accessibilityIdentifier("grindRehearse")
                 }
+                Button {
+                    withAnimation {
+                        showHint.toggle()
+                        if showHint { hinted = true }
+                    }
+                } label: {
+                    Label(showHint ? "Hide the hint" : "Hint", systemImage: showHint ? "lightbulb.slash" : "lightbulb")
+                }
+                .help(showHint ? "Hide the key idea again" : "The key idea, without code")
+                .accessibilityIdentifier("grindHint")
                 Button {
                     gaveUp = true
                     withAnimation { showSolution.toggle() }
@@ -282,6 +315,20 @@ struct GrindProblemView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !gaveUp)
                     .accessibilityIdentifier("grindDone")
+            }
+        }
+        .confirmationDialog("Replace what's in the editor?", isPresented: $confirmRehearsal, titleVisibility: .visible) {
+            Button("Replace it with the rehearsal", role: .destructive) { rehearse(p, topic) }
+        } message: {
+            Text("Rehearsal mode rewrites the editor and every step with Claude's model answers. Your notes and verdicts here are replaced. Earlier completed sessions are kept.")
+        }
+        .overlay(alignment: .bottom) {
+            if let rehearsalError {
+                Label(rehearsalError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Theme.bad)
+                    .padding(8)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.bottom, 56)
             }
         }
         .sheet(isPresented: Binding(get: { showSolution && !wide }, set: { showSolution = $0 })) {
@@ -329,7 +376,7 @@ struct GrindProblemView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     SelectableProse(text: p.prompt)
                         .accessibilityIdentifier("grindPrompt")
-                    if hinted {
+                    if showHint {
                         VStack(alignment: .leading, spacing: 4) {
                             Label("Hint", systemImage: "lightbulb").font(.caption.weight(.semibold))
                                 .foregroundStyle(Theme.warn)
@@ -349,11 +396,12 @@ struct GrindProblemView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: hinted ? 300 : 220)
+            .frame(maxHeight: showHint ? 300 : 220)
             Divider()
             CodeEditor(text: $code, placeholder: CSharpRunner.isAvailable
                        ? "Write here as in the interview: notes for each step as // comments, then your C# solution and a line that calls it, such as Console.WriteLine(Solve(new[] {1, 2, 3}));"
-                       : "Write here as in the interview: notes for each step on the left (as // comments or plain lines), then your C# solution.")
+                       : "Write here as in the interview: notes for each step on the left (as // comments or plain lines), then your C# solution.",
+                       fontSize: codeFont.size(15))
                 .background(Theme.codeBackground)
             if CSharpRunner.isAvailable {
                 runPanel
@@ -493,8 +541,10 @@ struct GrindProblemView: View {
 
     private func talkList(_ p: Problem, _ topic: Topic) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("What to say").font(.headline)
-            Text(app.hasClaudeKey
+            Text(rehearsal ? "What to say: rehearsal" : "What to say").font(.headline)
+            Text(rehearsal
+                 ? "Each step's script is in the editor as a numbered note. Read it out loud. Under each step is what the interviewer is listening for; ask about any detail below it."
+                 : app.hasClaudeKey
                  ? "Write each step in the editor, as notes or comments, then click its check mark: Claude reads the editor and judges that step like an interviewer."
                  : "Write each step in the editor, then tick it. Add a Claude key in Settings to have each step judged.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -548,6 +598,12 @@ struct GrindProblemView: View {
                     if !collapsed {
                         Text(step.detail).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if st.feedback == nil, !st.waiting, app.hasClaudeKey {
+                            showMeButton(i, p, topic)
+                                .font(.caption)
+                                .buttonStyle(.borderless)
+                                .padding(.top, 2)
+                        }
                     }
                 }
                 .contentShape(Rectangle())
@@ -578,6 +634,8 @@ struct GrindProblemView: View {
                         }
                         .disabled(st.waiting)
                         .accessibilityIdentifier("grindStepAgain-\(i)")
+                        showMeButton(i, p, topic)
+                            .disabled(st.waiting)
                         Button {
                             UIPasteboard.general.string = feedback
                         } label: {
@@ -588,7 +646,9 @@ struct GrindProblemView: View {
                     }
                     .font(.caption)
                     .buttonStyle(.borderless)
-                    Text("Fix it in the editor, then check again, or ask about it below.")
+                    Text(rehearsal
+                         ? "Read step \(i + 1)'s note in the editor out loud. Ask about any detail below."
+                         : "Fix it in the editor, then check again, or ask about it below.")
                         .font(.caption2).foregroundStyle(.secondary)
                     if !st.thread.isEmpty {
                         FollowUpBox(system: grindSystem(p, topic), thread: Binding(
@@ -670,9 +730,10 @@ struct GrindProblemView: View {
     }
 
     /// Green steps fold to one line on their own; any step folds or unfolds from its title.
+    /// In a rehearsal every step is green and meant to be read, so nothing folds on its own.
     private func isCollapsed(_ i: Int, _ st: StepState) -> Bool {
         if let manual = folded[i] { return manual }
-        return st.verdict == .good && !st.waiting
+        return !rehearsal && st.verdict == .good && !st.waiting
     }
 
     private func toggleCollapsed(_ i: Int, _ st: StepState) {
@@ -787,6 +848,126 @@ struct GrindProblemView: View {
                 }
             } catch {
                 checkAllError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Rehearsal mode: one call writes what to say for every step. The notes go in the editor
+    /// above the reference solution, and each step shows why an interviewer wants to hear it,
+    /// with a follow-up box so details can be asked about. The sitting becomes a new draft
+    /// marked as a rehearsal; completed sessions are never overwritten.
+    private func rehearse(_ p: Problem, _ topic: Topic) {
+        guard let client = app.claude, !rehearsing else { return }
+        let system = grindSystem(p, topic)
+        let ask = TutorContext.grindRehearsalAsk(steps: Self.talk)
+        rehearsing = true
+        rehearsalError = nil
+        Task {
+            defer { rehearsing = false }
+            do {
+                let reply = try await client.complete(system: system, messages: [.init(role: "user", content: ask)],
+                                                      effort: "medium", schema: TutorContext.grindRehearsalSchema,
+                                                      thinkingOff: true, maxTokens: 12000)
+                guard let items = GrindRehearsal.parse(reply, count: Self.talk.count),
+                      items.count == Self.talk.count else {
+                    rehearsalError = "Claude didn't write all \(Self.talk.count) steps. Try again."
+                    return
+                }
+                // A rehearsal is its own sitting: whatever was here is saved where it belongs
+                // first, then it is never written over a completed session or offered back.
+                saveTask?.cancel()
+                saveDraft()
+                sessionIndex = nil
+                offerLast = nil
+                putUndo = [:]
+                notesUndo = nil
+                runResult = nil
+                review = nil
+                reviewModel = nil
+                reviewCompare = []
+                reviewThread = []
+                rehearsal = true
+                hinted = true
+                gaveUp = true
+                folded = [:]
+                var fresh: [Int: StepState] = [:]
+                for item in items {
+                    let i = item.number - 1
+                    var st = StepState(ticked: true, verdict: .good,
+                                       feedback: item.why.isEmpty ? "A model answer to read out loud." : item.why)
+                    st.model = client.model.rawValue
+                    // The exchange follow-up questions build on: the script is in the editor,
+                    // and quoted here so Claude knows exactly what it wrote for this step.
+                    st.thread = [
+                        .init(role: "user", content: "Rehearsal: write what I should say out loud for step \(item.number), \"\(Self.talk[i].title)\", and why the interviewer wants to hear it. I have the reference solution open, so you may name the pattern, idea, cost and code."),
+                        .init(role: "assistant", content: "GOOD\n\(st.feedback ?? "")\nSAY: \(item.say)"),
+                    ]
+                    fresh[i] = st
+                }
+                steps = fresh
+                code = GrindRehearsal.editor(items, code: p.code)
+            } catch {
+                rehearsalError = error.localizedDescription
+            }
+        }
+    }
+
+    /// "Show me": one step of the rehearsal at a time, for working a new problem step by step.
+    private func showMeButton(_ i: Int, _ p: Problem, _ topic: Topic) -> some View {
+        Button {
+            rehearseStep(i, p, topic)
+        } label: {
+            Label("Show me what to say", systemImage: "text.quote")
+        }
+        .help("Claude writes this one step's script into the editor, with why the interviewer wants to hear it")
+        .accessibilityIdentifier("grindStepShow-\(i)")
+    }
+
+    /// Writes one step's script into the editor (step 7 brings the reference code with it when
+    /// the editor has none) and shows why the interviewer wants to hear it. Anything the step
+    /// already had in the editor can be put back with Undo.
+    private func rehearseStep(_ i: Int, _ p: Problem, _ topic: Topic) {
+        guard let client = app.claude, steps[i]?.waiting != true else { return }
+        let n = i + 1
+        let talk = Self.talk[i]
+        let system = grindSystem(p, topic)
+        let ask = TutorContext.grindRehearsalStepAsk(number: n, step: talk.title, detail: talk.detail)
+        steps[i, default: StepState()].waiting = true
+        steps[i]?.error = nil
+        Task {
+            do {
+                let reply = try await client.complete(system: system, messages: [.init(role: "user", content: ask)],
+                                                      effort: "medium", schema: TutorContext.grindRehearsalSchema,
+                                                      thinkingOff: true, maxTokens: 4000)
+                guard let item = GrindRehearsal.parse(reply, count: Self.talk.count)?.first(where: { $0.number == n }) else {
+                    steps[i]?.error = "Couldn't read Claude's answer. Try again."
+                    steps[i]?.waiting = false
+                    return
+                }
+                let (text, replaced) = GrindRehearsal.insert(item, into: code, reference: p.code)
+                let line = GrindRehearsal.note(item)
+                let earlier = putUndo[i]
+                putUndo[i] = (earlier != nil && earlier?.new == replaced) ? (earlier!.old, line) : (replaced, line)
+                code = text
+                hinted = true
+                if n == GrindRehearsal.codeStep { gaveUp = true }
+                var st = steps[i] ?? StepState()
+                st.archive(before: client.model.rawValue)
+                st.ticked = true
+                st.verdict = .good
+                st.feedback = item.why.isEmpty ? "A model answer to read out loud." : item.why
+                st.suggestion = item.say
+                st.model = client.model.rawValue
+                st.thread = [
+                    .init(role: "user", content: "Rehearsal: write what I should say out loud for step \(n), \"\(talk.title)\", and why the interviewer wants to hear it. I have the reference solution open, so you may name the pattern, idea, cost and code."),
+                    .init(role: "assistant", content: "GOOD\n\(st.feedback ?? "")\nSAY: \(item.say)"),
+                ]
+                st.waiting = false
+                steps[i] = st
+                folded[i] = false
+            } catch {
+                steps[i]?.error = error.localizedDescription
+                steps[i]?.waiting = false
             }
         }
     }

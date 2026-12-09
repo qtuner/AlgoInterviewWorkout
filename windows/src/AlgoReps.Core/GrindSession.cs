@@ -98,6 +98,66 @@ public sealed class GrindSession(Problem problem, Topic topic, ProgressStore sto
         Save();
     }
 
+    static StepState RehearsedStep(int n, GrindRehearsal.Step item, string model, string? suggestion)
+    {
+        var why = item.Why.Length == 0 ? "A model answer to read out loud." : item.Why;
+        return new StepState
+        {
+            Ticked = true, Verdict = Core.Verdict.Good, Feedback = why, Suggestion = suggestion, Model = model,
+            // The exchange follow-up questions build on: the script is quoted so Claude knows what it wrote.
+            Thread =
+            [
+                Message.User($"Rehearsal: write what I should say out loud for step {n}, \"{Steps.Talk[n - 1].Title}\", and why the interviewer wants to hear it. I have the reference solution open, so you may name the pattern, idea, cost and code."),
+                Message.Assistant($"GOOD\n{why}\nSAY: {item.Say}"),
+            ],
+        };
+    }
+
+    /// Rehearsal mode: one call writes what to say for every step. The notes go in the editor
+    /// with the reference solution under step 7, and each step shows why an interviewer wants
+    /// to hear it. The sitting becomes a fresh draft marked as a rehearsal; a completed session
+    /// is saved first and never overwritten.
+    public async Task RehearseAsync(IClaude claude)
+    {
+        var reply = await claude.CompleteAsync(SystemPrompt, [Message.User(Prompts.RehearsalAsk())], "medium",
+                                               Prompts.RehearsalSchema(), thinkingOff: true, maxTokens: 12000);
+        var steps = GrindRehearsal.Parse(reply, Steps.Talk.Count);
+        if (steps is null || steps.Count != Steps.Talk.Count)
+            throw new ClaudeException($"Claude didn't write all {Steps.Talk.Count} steps. Try again.");
+        if (SessionIndex is not null)
+        {
+            Save();
+            SessionIndex = null;
+            Work = new GrindWork();
+        }
+        Work.Review = null;
+        Work.ReviewModel = null;
+        Work.ReviewThread = [];
+        Work.Rehearsal = true;
+        Work.Hinted = true;
+        Work.Steps = steps.ToDictionary(s => s.Number - 1, s => RehearsedStep(s.Number, s, claude.Model, null));
+        Work.Code = GrindRehearsal.Editor(steps, Problem.Code);
+        Save();
+    }
+
+    /// One step of the rehearsal: its script goes into the editor (step 7 brings the reference
+    /// code when the editor has none) and the step shows why the interviewer wants to hear it.
+    /// Returns the editor line the note replaced, if any.
+    public async Task<string?> RehearseStepAsync(IClaude claude, int i)
+    {
+        var n = i + 1;
+        var reply = await claude.CompleteAsync(SystemPrompt, [Message.User(Prompts.RehearsalStepAsk(n))], "medium",
+                                               Prompts.RehearsalSchema(), thinkingOff: true, maxTokens: 4000);
+        var item = GrindRehearsal.Parse(reply, Steps.Talk.Count)?.FirstOrDefault(s => s.Number == n)
+            ?? throw new ClaudeException("Couldn't read Claude's answer. Try again.");
+        var (text, replaced) = GrindRehearsal.Insert(item, Editor, Problem.Code);
+        Work.Code = text;
+        Work.Hinted = true;
+        Work.Steps[i] = RehearsedStep(n, item, claude.Model, item.Say);
+        Save();
+        return replaced;
+    }
+
     /// Asks a follow-up question in a thread (a step's, or the code review's).
     public async Task AskAsync(IClaude claude, List<Message> thread, string question)
     {
@@ -166,18 +226,20 @@ public static class Notebook
     {
         if (!store.Data.Grind.TryGetValue(id, out var r)) return "";
         var sb = new StringBuilder($"## {content.Find(id)?.Problem.Title ?? id}");
-        if (r.Draft is { IsEmpty: false } d) sb.Append("\n\n").Append(Work($"Session {r.History.Count + 1}, in progress", d));
+        if (r.Draft is { IsEmpty: false } d) sb.Append("\n\n").Append(Work($"Session {r.History.Count + 1}, in progress{(d.Rehearsal ? ", rehearsal" : "")}", d));
         for (var n = r.History.Count - 1; n >= 0; n--)
         {
             var a = r.History[n];
-            sb.Append("\n\n").Append(Work($"Session {n + 1}, completed {a.Date:g}, {Math.Max(1, a.Seconds / 60)} min", a.Work));
+            sb.Append("\n\n").Append(Work($"Session {n + 1}, {(a.Work.Rehearsal ? "rehearsal" : "completed")} {a.Date:g}, {Math.Max(1, a.Seconds / 60)} min", a.Work));
         }
         return sb.ToString();
     }
 
     static string Work(string heading, GrindWork w)
     {
-        var sb = new StringBuilder($"### {heading}\n\n```csharp\n{w.Code}\n```");
+        var sb = new StringBuilder($"### {heading}");
+        if (w.Rehearsal) sb.Append("\n\n_Rehearsal: the notes and code are Claude's model answers to read out loud, not the learner's own work. Don't grade them as the learner's._");
+        sb.Append($"\n\n```csharp\n{w.Code}\n```");
         foreach (var (i, s) in w.Steps.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value)))
         {
             if (s.Verdict is null && s.Feedback is null) continue;

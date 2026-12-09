@@ -74,6 +74,7 @@ sealed class ScratchWindow : Window
         _editor.Margin = new Thickness(12, 0, 12, 8);
         root.Children.Add(_editor);
         Content = root;
+        AlgoReps.Windows.App.Scale(this);
 
         PreviewKeyDown += (_, e) => { if (e.Key == Key.F5) { Run(); e.Handled = true; } };
         Loaded += (_, _) => _editor.Focus();

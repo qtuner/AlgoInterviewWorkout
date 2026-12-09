@@ -66,7 +66,15 @@ struct AlgoRepsApp: App {
             RootView()
                 .environment(app)
                 .tint(Theme.accent)
+                .dynamicTypeSize(Self.textSize(app.settings.textSize))
         }
+    }
+
+    /// The Dynamic Type size for the text-size setting; 0 leaves the system's own size.
+    static func textSize(_ index: Int) -> DynamicTypeSize {
+        let sizes: [DynamicTypeSize] = [.large, .xLarge, .xxLarge, .xxxLarge,
+                                        .accessibility1, .accessibility2, .accessibility3]
+        return sizes[min(max(index, 0), sizes.count - 1)]
     }
 }
 

@@ -287,6 +287,9 @@ struct GrindWork: Codable, Equatable {
     /// Earlier code reviews from other models, for comparison.
     var reviewCompare: [StepResult] = []
     var reviewThread: [ClaudeClient.Message] = []
+    /// Rehearsal mode wrote this sitting: the notes and code are Claude's model answers to
+    /// read out loud, not the learner's own work.
+    var rehearsal = false
     var saved = Date.now
 
     var isEmpty: Bool {
@@ -297,6 +300,7 @@ struct GrindWork: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        rehearsal = try c.decodeIfPresent(Bool.self, forKey: .rehearsal) ?? false
         code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
         steps = (try? c.decodeIfPresent([Int: StepState].self, forKey: .steps)) ?? [:]
         hinted = try c.decodeIfPresent(Bool.self, forKey: .hinted) ?? false
@@ -306,6 +310,98 @@ struct GrindWork: Codable, Equatable {
         reviewCompare = (try? c.decodeIfPresent([StepResult].self, forKey: .reviewCompare)) ?? []
         reviewThread = (try? c.decodeIfPresent([ClaudeClient.Message].self, forKey: .reviewThread)) ?? []
         saved = try c.decodeIfPresent(Date.self, forKey: .saved) ?? .distantPast
+    }
+}
+
+/// Rehearsal mode: Claude writes what to say out loud for every step of a problem the learner
+/// hasn't worked, so they can read it aloud instead of working it out. The code is always the
+/// reference solution, never the model's own.
+enum GrindRehearsal {
+    struct Step: Equatable {
+        /// 1-based step number.
+        let number: Int
+        /// What to say out loud, in the first person.
+        let say: String
+        /// Why an interviewer wants to hear this.
+        let why: String
+    }
+
+    /// Reads the JSON reply (see `TutorContext.grindRehearsalSchema`); steps out of range are
+    /// dropped and the rest come back in step order.
+    static func parse(_ json: String, count: Int) -> [Step]? {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let items = obj["steps"] as? [[String: Any]] else { return nil }
+        var out: [Step] = []
+        for item in items {
+            guard let n = item["number"] as? Int, (1...count).contains(n) else { continue }
+            let say = (item["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let why = (item["why"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !say.isEmpty else { continue }
+            out.removeAll { $0.number == n }
+            out.append(Step(number: n, say: say, why: why))
+        }
+        return out.isEmpty ? nil : out.sorted { $0.number < $1.number }
+    }
+
+    /// The step a `// n. …` note line belongs to, if the line is one.
+    static func stepNumber(_ line: String) -> Int? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("//") else { return nil }
+        let digits = t.dropFirst(2).trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }
+        return Int(digits)
+    }
+
+    /// A step's script as one `// n. …` note line (the format "Put in editor" uses, so the
+    /// step's line can still be found).
+    static func note(_ step: Step) -> String {
+        "// \(step.number). " + step.say.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// The step whose note the reference code follows: "Code while you explain".
+    static let codeStep = 7
+
+    /// The editor text: one note per step with a blank line between them, and the reference
+    /// solution right under step 7, so the trace and edge cases that follow read after the code.
+    static func editor(_ steps: [Step], code: String) -> String {
+        var blocks: [String] = []
+        for step in steps {
+            blocks.append(note(step))
+            if step.number == codeStep { blocks.append(code.trimmingCharacters(in: .newlines)) }
+        }
+        return blocks.joined(separator: "\n\n")
+    }
+
+    /// True when nothing in the editor is code: only blank lines and `//` comments.
+    static func hasNoCode(_ text: String) -> Bool {
+        text.components(separatedBy: "\n").allSatisfy {
+            let t = $0.trimmingCharacters(in: .whitespaces)
+            return t.isEmpty || t.hasPrefix("//")
+        }
+    }
+
+    /// Puts one step's note into existing editor text, set off by blank lines: it replaces
+    /// the step's own note line if there is one, otherwise it goes before the first note of a
+    /// later step, or at the end. For step 7 the reference code follows the note when the
+    /// editor has no code yet. Returns the new text and the line the note replaced, if any.
+    static func insert(_ step: Step, into text: String, reference: String) -> (text: String, replaced: String?) {
+        let line = note(step)
+        var lines = text.isEmpty ? [] : text.components(separatedBy: "\n")
+        if let at = lines.firstIndex(where: { stepNumber($0) == step.number }) {
+            let old = lines[at]
+            lines[at] = line
+            return (lines.joined(separator: "\n"), old)
+        }
+        var block = [line]
+        if step.number == codeStep, hasNoCode(text) {
+            block += [""] + reference.trimmingCharacters(in: .newlines).components(separatedBy: "\n")
+        }
+        let at = lines.firstIndex(where: { (stepNumber($0) ?? .min) > step.number }) ?? lines.count
+        // A blank line on each side, unless already at an edge or next to a blank.
+        var insert = block
+        if at > 0, !lines[at - 1].trimmingCharacters(in: .whitespaces).isEmpty { insert.insert("", at: 0) }
+        if at < lines.count, !lines[at].trimmingCharacters(in: .whitespaces).isEmpty { insert.append("") }
+        lines.insert(contentsOf: insert, at: at)
+        return (lines.joined(separator: "\n"), nil)
     }
 }
 

@@ -238,6 +238,79 @@ struct TutorContext: Identifiable {
         "additionalProperties": false,
     ]
 
+    /// Rehearsal mode: asks for a model answer to read out loud for every step (answered as
+    /// JSON, see the schema). The editor will hold the reference solution, so the narration
+    /// and the trace must match that code.
+    static func grindRehearsalAsk(steps: [(title: String, detail: String)]) -> String {
+        let list = steps.enumerated().map { "\($0.offset + 1). \($0.element.title): \($0.element.detail)" }
+            .joined(separator: "\n")
+        return """
+        Rehearsal: I haven't worked this problem. Instead of judging me, write what I should \
+        say out loud for every step below, so I can read it aloud and learn the shape of a good \
+        interview answer. I have the reference solution open, and my editor will contain exactly \
+        that code, so talk about that code: its variable names, its loops and its conditions.
+
+        For each step, "say" is the script, in the first person, in plain spoken sentences a \
+        candidate would actually say (no markdown, no code blocks; a variable or method name in \
+        words is fine): steps 1 to 6 and 9 to 10 in two to four sentences each; step 7 in four to \
+        eight sentences, walking through the reference code top to bottom and saying what each \
+        variable holds and why each loop or condition is there; step 8 in three to six sentences, \
+        tracing the given example through that code with the actual values. The clarifying \
+        questions in step 2 should be the ones that matter for this problem, with the answer I \
+        would assume. The cost in steps 6 and 10 must match the reference solution's.
+
+        "why" is one or two sentences, at most 40 words, on what the interviewer is listening \
+        for in this step and what would lose points.
+
+        Steps:
+        \(list)
+        """
+    }
+
+    /// Rehearsal, one step at a time: the same script and "why" for a single step (answered
+    /// as JSON with the same schema, holding just that step).
+    static func grindRehearsalStepAsk(number: Int, step: String, detail: String) -> String {
+        let length = switch number {
+        case 7: "four to eight sentences, walking through the reference code top to bottom and saying what each variable holds and why each loop or condition is there"
+        case 8: "three to six sentences, tracing the given example through the reference code with the actual values"
+        case 2: "two to four sentences: the clarifying questions that matter for this problem, each with the answer I would assume"
+        case 6, 10: "two to four sentences; the cost must match the reference solution's"
+        default: "two to four sentences"
+        }
+        return """
+        Rehearsal: I haven't worked this problem. Instead of judging me, write what I should \
+        say out loud for step \(number), "\(step)": \(detail)
+
+        I have the reference solution open and I'm learning the shape of a good interview \
+        answer, so talk about that code: its variable names, its loops and its conditions. \
+        "say" is the script, in the first person, in plain spoken sentences a candidate would \
+        actually say (no markdown, no code blocks; a variable or method name in words is fine), \
+        in \(length). "why" is one or two sentences, at most 40 words, on what the interviewer \
+        is listening for in this step and what would lose points. Return only step \(number).
+        """
+    }
+
+    static let grindRehearsalSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "steps": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "number": ["type": "integer"],
+                        "say": ["type": "string"],
+                        "why": ["type": "string"],
+                    ],
+                    "required": ["number", "say", "why"],
+                    "additionalProperties": false,
+                ],
+            ],
+        ],
+        "required": ["steps"],
+        "additionalProperties": false,
+    ]
+
     /// A self-contained prompt to paste into any chatbot (ChatGPT, Claude.ai, Gemini) for the
     /// same review the app does over the API: every step, then the code.
     static func grindChatbotPrompt(title: String, prompt: String, steps: [(title: String, detail: String)],

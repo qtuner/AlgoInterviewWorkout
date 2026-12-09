@@ -479,3 +479,117 @@ public class GrindPickerTests
         Assert.True(ask.Length < 40_000, $"ask is {ask.Length} chars");
     }
 }
+
+public class RehearsalTests
+{
+    static string[] Lines(string text) => text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+    static GrindRehearsal.Step S(int n, string say) => new(n, say, "");
+
+    [Fact]
+    public void ParsesStepsInOrderDroppingBadOnes()
+    {
+        const string reply = """
+            {"steps":[
+              {"number":2,"say":"Can the array be empty? I'll assume it has at least two numbers.","why":"Shows you check inputs."},
+              {"number":1,"say":"I'm given numbers and a target,\nand return two indices.","why":"Confirms you understood."},
+              {"number":1,"say":"Second answer for step one wins.","why":"Later entry replaces earlier."},
+              {"number":11,"say":"Out of range.","why":""},
+              {"number":3,"say":"","why":"Empty say is dropped."}
+            ]}
+            """;
+        var steps = GrindRehearsal.Parse(reply, 10)!;
+        Assert.Equal([1, 2], steps.Select(s => s.Number));
+        Assert.Equal("Second answer for step one wins.", steps[0].Say);
+        Assert.Equal("Shows you check inputs.", steps[1].Why);
+        Assert.Null(GrindRehearsal.Parse("not json", 10));
+        Assert.Null(GrindRehearsal.Parse("{\"steps\":[]}", 10));
+    }
+
+    [Fact]
+    public void EditorSpacesTheNotesAndPutsTheCodeUnderStep7()
+    {
+        var text = GrindRehearsal.Editor(
+            [S(1, "Restate it.\nSecond line."), S(7, "seen holds each value's index."), S(8, "Trace it.")],
+            "int[] TwoSum(int[] a) {\n    return a;\n}\n");
+        Assert.Equal(
+        [
+            "// 1. Restate it. Second line.", "", "// 7. seen holds each value's index.", "",
+            "int[] TwoSum(int[] a) {", "    return a;", "}", "", "// 8. Trace it.",
+        ], Lines(text));
+        // Every note is a line "Comment out notes" leaves alone.
+        Assert.Equal(text, CSharpRunner.CommentOutNotes(text));
+    }
+
+    [Fact]
+    public void InsertingOneStepKeepsOrderBlankLinesAndBringsTheCodeWithStep7()
+    {
+        const string reference = "int F() {\n    return 1;\n}";
+        var (text, replaced) = GrindRehearsal.Insert(S(1, "One."), "", reference);
+        Assert.Equal("// 1. One.", text);
+        Assert.Null(replaced);
+        (text, _) = GrindRehearsal.Insert(S(3, "Three."), text, reference);
+        Assert.Equal(["// 1. One.", "", "// 3. Three."], Lines(text));
+        (text, _) = GrindRehearsal.Insert(S(2, "Two."), text, reference);
+        Assert.Equal(["// 1. One.", "", "// 2. Two.", "", "// 3. Three."], Lines(text));
+        (text, _) = GrindRehearsal.Insert(S(7, "Seven."), text, reference);
+        Assert.Equal(["// 1. One.", "", "// 2. Two.", "", "// 3. Three.", "", "// 7. Seven.", "", "int F() {", "    return 1;", "}"], Lines(text));
+        (text, _) = GrindRehearsal.Insert(S(8, "Eight."), text, reference);
+        Assert.EndsWith("}\n\n// 8. Eight.", text);
+        (text, replaced) = GrindRehearsal.Insert(S(7, "Seven again."), text, reference);
+        Assert.Equal("// 7. Seven.", replaced);
+        Assert.Equal(2, text.Split("int F()").Length);
+        // With the learner's own code present, step 7 does not add the reference.
+        var own = GrindRehearsal.Insert(S(7, "Mine."), "// 1. x\r\nint G() { return 2; }", reference).Text;
+        Assert.DoesNotContain("int F()", own);
+        Assert.Equal("// 1. x\r\nint G() { return 2; }\r\n\r\n// 7. Mine.", own);
+    }
+
+    [Fact]
+    public void RehearsalFlagRoundTripsAndOldWorkLoads()
+    {
+        var w = new GrindWork { Code = "x", Rehearsal = true };
+        var back = System.Text.Json.JsonSerializer.Deserialize<GrindWork>(System.Text.Json.JsonSerializer.Serialize(w))!;
+        Assert.True(back.Rehearsal);
+        var old = System.Text.Json.JsonSerializer.Deserialize<GrindWork>("{\"Code\":\"y\",\"Steps\":{}}")!;
+        Assert.False(old.Rehearsal);
+        Assert.Equal("y", old.Code);
+    }
+
+    [Fact]
+    public void AsksNameEveryStepAndTheSchemaHoldsSayAndWhy()
+    {
+        var ask = Prompts.RehearsalAsk();
+        for (var i = 0; i < Steps.Talk.Count; i++) Assert.Contains($"{i + 1}. {Steps.Talk[i].Title}", ask);
+        Assert.Contains("first person", ask);
+        var seven = Prompts.RehearsalStepAsk(7);
+        Assert.Contains("reference code", seven);
+        Assert.Contains("Return only step 7", seven);
+        var schema = Prompts.RehearsalSchema();
+        Assert.Equal(["number", "say", "why"], schema["properties"]!["steps"]!["items"]!["required"]!.AsArray().Select(n => (string)n!));
+    }
+
+    [Fact]
+    public void TextSizeClampsAndMapsToAScale()
+    {
+        var s = new Settings { TextSize = 99 };
+        Assert.Equal(Settings.TextSizeNames.Length - 1, s.TextSize);
+        s.TextSize = -3;
+        Assert.Equal(0, s.TextSize);
+        Assert.Equal(1.0, Settings.TextScale(0));
+        Assert.Equal(1.8, Settings.TextScale(99));
+        var old = System.Text.Json.JsonSerializer.Deserialize<Settings>("{}")!;
+        Assert.Equal(0, old.TextSize);
+    }
+
+    [Fact]
+    public void NotebookMarksRehearsals()
+    {
+        var store = new ProgressStore(null);
+        var content = new ContentStore(ContentStore.FindFolder(AppContext.BaseDirectory));
+        var id = content.Topics.SelectMany(t => t.Problems).First().Id;
+        store.Record(id).Draft = new GrindWork { Code = "int x;", Rehearsal = true };
+        var text = Notebook.Problem(content, store, id);
+        Assert.Contains("in progress, rehearsal", text);
+        Assert.Contains("_Rehearsal:", text);
+    }
+}

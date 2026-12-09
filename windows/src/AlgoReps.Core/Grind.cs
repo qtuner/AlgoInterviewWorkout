@@ -102,10 +102,108 @@ public sealed class GrindWork
     public string? Review { get; set; }
     public string? ReviewModel { get; set; }
     public List<Message> ReviewThread { get; set; } = [];
+    /// Rehearsal mode wrote this sitting: the notes and code are Claude's model answers to
+    /// read out loud, not the learner's own work.
+    public bool Rehearsal { get; set; }
     public DateTime Saved { get; set; } = DateTime.Now;
 
     [JsonIgnore]
     public bool IsEmpty => IsBlank(Code) && Steps.Count == 0 && Review is null;
+}
+
+/// Rehearsal mode: Claude writes what to say out loud for every step of a problem the learner
+/// hasn't worked, so they can read it aloud instead of working it out. The code is always the
+/// reference solution, never the model's own.
+public static class GrindRehearsal
+{
+    /// One step's script (first person, to read aloud) and why an interviewer wants to hear it.
+    public sealed record Step(int Number, string Say, string Why);
+
+    /// The step whose note the reference code follows: "Code while you explain".
+    public const int CodeStep = 7;
+
+    /// Reads the JSON reply (see `Prompts.RehearsalSchema`); steps out of range or without a
+    /// script are dropped, a later duplicate wins, and the rest come back in step order.
+    public static List<Step>? Parse(string json, int count)
+    {
+        System.Text.Json.Nodes.JsonArray items;
+        try { items = System.Text.Json.Nodes.JsonNode.Parse(json)?["steps"]?.AsArray() ?? throw new FormatException(); }
+        catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException) { return null; }
+        var outList = new List<Step>();
+        foreach (var item in items)
+        {
+            if (item?["number"]?.GetValue<int>() is not int n || n < 1 || n > count) continue;
+            var say = ((string?)item["say"] ?? "").Trim();
+            var why = ((string?)item["why"] ?? "").Trim();
+            if (say.Length == 0) continue;
+            outList.RemoveAll(s => s.Number == n);
+            outList.Add(new Step(n, say, why));
+        }
+        return outList.Count == 0 ? null : outList.OrderBy(s => s.Number).ToList();
+    }
+
+    /// The step a `// n. …` note line belongs to, if the line is one.
+    public static int? StepNumber(string line)
+    {
+        var t = line.Trim();
+        if (!t.StartsWith("//")) return null;
+        var digits = new string(t[2..].TrimStart().TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var v) ? v : null;
+    }
+
+    /// A step's script as one `// n. …` note line (the format "Put in editor" uses, so the
+    /// step's line can still be found).
+    public static string Note(Step step) => $"// {step.Number}. " + step.Say.Replace("\r\n", " ").Replace("\n", " ");
+
+    static string TrimNewlines(string code) => code.Trim('\r', '\n');
+
+    /// The editor text: one note per step with a blank line between them, and the reference
+    /// solution right under step 7, so the trace and edge cases that follow read after the code.
+    public static string Editor(IReadOnlyList<Step> steps, string code)
+    {
+        var blocks = new List<string>();
+        foreach (var step in steps)
+        {
+            blocks.Add(Note(step));
+            if (step.Number == CodeStep) blocks.Add(TrimNewlines(code).Replace("\r\n", "\n"));
+        }
+        return string.Join("\n\n", blocks);
+    }
+
+    /// True when nothing in the editor is code: only blank lines and `//` comments.
+    public static bool HasNoCode(string text) =>
+        text.Replace("\r\n", "\n").Split('\n').All(l => l.Trim().Length == 0 || l.Trim().StartsWith("//"));
+
+    /// Puts one step's note into existing editor text, set off by blank lines: it replaces
+    /// the step's own note line if there is one, otherwise it goes before the first note of a
+    /// later step, or at the end. For step 7 the reference code follows the note when the
+    /// editor has no code yet. Returns the new text and the line the note replaced, if any.
+    public static (string Text, string? Replaced) Insert(Step step, string text, string reference)
+    {
+        var newline = text.Contains("\r\n") ? "\r\n" : "\n";
+        var line = Note(step);
+        var lines = text.Length == 0 ? new List<string>() : text.Replace("\r\n", "\n").Split('\n').ToList();
+        var at = lines.FindIndex(l => StepNumber(l) == step.Number);
+        if (at >= 0)
+        {
+            var old = lines[at];
+            lines[at] = line;
+            return (string.Join(newline, lines), old);
+        }
+        var block = new List<string> { line };
+        if (step.Number == CodeStep && HasNoCode(text))
+        {
+            block.Add("");
+            block.AddRange(TrimNewlines(reference).Replace("\r\n", "\n").Split('\n'));
+        }
+        at = lines.FindIndex(l => (StepNumber(l) ?? int.MinValue) > step.Number);
+        if (at < 0) at = lines.Count;
+        // A blank line on each side, unless already at an edge or next to a blank.
+        if (at > 0 && lines[at - 1].Trim().Length > 0) block.Insert(0, "");
+        if (at < lines.Count && lines[at].Trim().Length > 0) block.Add("");
+        lines.InsertRange(at, block);
+        return (string.Join(newline, lines), null);
+    }
 }
 
 public sealed record GrindAttempt(DateTime Date, int Seconds, GrindWork Work);
@@ -134,6 +232,16 @@ public sealed class Settings
     public string Theme { get; set; } = "System";
     /// What the scratchpad window holds; null when it is empty or still the starter.
     public string? ScratchCode { get; set; }
+
+    int _textSize;
+    /// How big all the app's text is: an index into `TextSizeNames` (0 is the normal size).
+    public int TextSize { get => _textSize; set => _textSize = Math.Clamp(value, 0, TextSizeNames.Length - 1); }
+
+    /// The text-size slider's stops, smallest first; the first is the default.
+    public static readonly string[] TextSizeNames = ["Default", "Larger", "Large +", "Big", "Bigger", "Huge", "Largest"];
+    /// How much every font grows at each stop.
+    public static readonly double[] TextSizeScales = [1.0, 1.1, 1.2, 1.3, 1.45, 1.6, 1.8];
+    public static double TextScale(int index) => TextSizeScales[Math.Clamp(index, 0, TextSizeScales.Length - 1)];
 }
 
 public sealed class ProgressData

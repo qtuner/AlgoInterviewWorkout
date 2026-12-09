@@ -50,6 +50,10 @@ struct CodeEditor: UIViewRepresentable {
             view.text = text
             context.coordinator.placeholder.isHidden = !text.isEmpty
         }
+        if view.font?.pointSize != fontSize {
+            view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+            context.coordinator.placeholder.font = view.font
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }

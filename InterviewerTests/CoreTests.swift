@@ -1077,6 +1077,102 @@ func taughtTopic(_ id: String) -> Topic {
     }
 }
 
+// MARK: - Rehearsal mode
+
+@Suite struct RehearsalTests {
+    static let reply = """
+    {"steps":[
+      {"number":2,"say":"Can the array be empty? I'll assume it has at least two numbers.","why":"Shows you check inputs."},
+      {"number":1,"say":"I'm given numbers and a target,\\nand return two indices.","why":"Confirms you understood."},
+      {"number":1,"say":"Second answer for step one wins.","why":"Later entry replaces earlier."},
+      {"number":11,"say":"Out of range.","why":""},
+      {"number":3,"say":"","why":"Empty say is dropped."}
+    ]}
+    """
+
+    @Test func parsesStepsInOrderDroppingBadOnes() {
+        let steps = try! #require(GrindRehearsal.parse(Self.reply, count: 10))
+        #expect(steps.map(\.number) == [1, 2])
+        #expect(steps[0].say == "Second answer for step one wins.")
+        #expect(steps[1].why == "Shows you check inputs.")
+        #expect(GrindRehearsal.parse("not json", count: 10) == nil)
+        #expect(GrindRehearsal.parse("{\"steps\":[]}", count: 10) == nil)
+    }
+
+    @Test func editorSpacesTheNotesAndPutsTheCodeUnderStep7() {
+        let steps = [
+            GrindRehearsal.Step(number: 1, say: "Restate it.\nSecond line.", why: ""),
+            GrindRehearsal.Step(number: 7, say: "seen holds each value's index.", why: ""),
+            GrindRehearsal.Step(number: 8, say: "Trace it.", why: ""),
+        ]
+        let text = GrindRehearsal.editor(steps, code: "int[] TwoSum(int[] a) {\n    return a;\n}\n")
+        #expect(text == """
+        // 1. Restate it. Second line.
+
+        // 7. seen holds each value's index.
+
+        int[] TwoSum(int[] a) {
+            return a;
+        }
+
+        // 8. Trace it.
+        """)
+        // Every note is a line "Comment out notes" leaves alone, and the code compiles as C#.
+        #expect(CSharpRunner.commentOutNotes(text) == text)
+    }
+
+    @Test func insertingOneStepKeepsOrderBlankLinesAndBringsTheCodeWithStep7() {
+        let ref = "int F() {\n    return 1;\n}"
+        func s(_ n: Int, _ say: String) -> GrindRehearsal.Step { .init(number: n, say: say, why: "") }
+        var (text, replaced) = GrindRehearsal.insert(s(1, "One."), into: "", reference: ref)
+        #expect(text == "// 1. One." && replaced == nil)
+        (text, replaced) = GrindRehearsal.insert(s(3, "Three."), into: text, reference: ref)
+        #expect(text == "// 1. One.\n\n// 3. Three.")
+        (text, replaced) = GrindRehearsal.insert(s(2, "Two."), into: text, reference: ref)
+        #expect(text == "// 1. One.\n\n// 2. Two.\n\n// 3. Three.")
+        (text, _) = GrindRehearsal.insert(s(7, "Seven."), into: text, reference: ref)
+        #expect(text == "// 1. One.\n\n// 2. Two.\n\n// 3. Three.\n\n// 7. Seven.\n\nint F() {\n    return 1;\n}")
+        (text, _) = GrindRehearsal.insert(s(8, "Eight."), into: text, reference: ref)
+        #expect(text.hasSuffix("}\n\n// 8. Eight."))
+        (text, replaced) = GrindRehearsal.insert(s(7, "Seven again."), into: text, reference: ref)
+        #expect(replaced == "// 7. Seven.")
+        #expect(text.components(separatedBy: "int F()").count == 2)
+        let own = GrindRehearsal.insert(s(7, "Mine."), into: "// 1. x\nint G() { return 2; }", reference: ref).text
+        #expect(!own.contains("int F()"))
+        #expect(own == "// 1. x\nint G() { return 2; }\n\n// 7. Mine.")
+    }
+
+    @Test func rehearsalFlagRoundTripsAndOldWorkLoads() throws {
+        var w = GrindWork()
+        w.code = "x"
+        w.rehearsal = true
+        let data = try JSONEncoder().encode(w)
+        #expect(try JSONDecoder().decode(GrindWork.self, from: data).rehearsal)
+        let old = try JSONDecoder().decode(GrindWork.self, from: Data("{\"code\":\"y\",\"steps\":{}}".utf8))
+        #expect(old.rehearsal == false)
+        #expect(old.code == "y")
+    }
+
+    @Test func askNamesEveryStepAndTheSchemaIsValidJSON() throws {
+        let ask = TutorContext.grindRehearsalAsk(steps: GrindProblemView.talk)
+        for (i, step) in GrindProblemView.talk.enumerated() {
+            #expect(ask.contains("\(i + 1). \(step.title)"))
+        }
+        #expect(ask.contains("first person"))
+        #expect(TutorContext.grindRehearsalStepAsk(number: 7, step: "Code", detail: "d").contains("reference code"))
+        _ = try JSONSerialization.data(withJSONObject: TutorContext.grindRehearsalSchema)
+    }
+
+    @Test func textSizeSettingClampsAndMapsToDynamicType() throws {
+        let raw = try JSONDecoder().decode(AppSettings.self, from: Data("{\"textSize\": 99}".utf8))
+        #expect(raw.textSize == AppSettings.textSizeRange.upperBound)
+        #expect(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).textSize == 0)
+        #expect(AlgoRepsApp.textSize(0) == .large)
+        #expect(AlgoRepsApp.textSize(AppSettings.textSizeRange.upperBound) == .accessibility3)
+        #expect(AlgoRepsApp.textSize(-5) == .large)
+    }
+}
+
 // MARK: - C# runner (Mac app only)
 
 @Suite(.serialized) struct CSharpRunnerTests {

@@ -14,8 +14,8 @@ struct GrindNotebookView: View {
     private var sessions: [(id: String, date: Date, title: String, open: Bool)] {
         var out: [(id: String, date: Date, title: String, open: Bool)] = []
         for (id, r) in app.progress.data.grind {
-            if let d = r.draft, !d.isEmpty { out.append((id, d.saved, "Session \(r.history.count + 1) · in progress", true)) }
-            for (n, a) in r.history.enumerated() { out.append((id, a.date, "Session \(n + 1) · completed", false)) }
+            if let d = r.draft, !d.isEmpty { out.append((id, d.saved, "Session \(r.history.count + 1) · in progress\(d.rehearsal ? " · rehearsal" : "")", true)) }
+            for (n, a) in r.history.enumerated() { out.append((id, a.date, "Session \(n + 1) · completed\(a.work.rehearsal ? " · rehearsal" : "")", false)) }
         }
         return out.sorted { $0.date > $1.date }
     }
@@ -125,7 +125,7 @@ struct GrindNoteView: View {
                     .card()
                 }
                 if let d = r?.draft, !d.isEmpty {
-                    workView("Session \((r?.history.count ?? 0) + 1) · in progress · last saved \(d.saved.formatted(date: .abbreviated, time: .shortened))", d, draft: true)
+                    workView("Session \((r?.history.count ?? 0) + 1) · in progress\(d.rehearsal ? " · rehearsal" : "") · last saved \(d.saved.formatted(date: .abbreviated, time: .shortened))", d, draft: true)
                 } else if !readOnly {
                     Button {
                         continuing = true
@@ -134,7 +134,7 @@ struct GrindNoteView: View {
                     }
                 }
                 ForEach(Array((r?.history ?? []).enumerated().reversed()), id: \.offset) { n, a in
-                    workView("Session \(n + 1) · completed \(a.date.formatted(date: .abbreviated, time: .shortened)) · \(max(1, a.seconds / 60)) min", a.work, draft: false)
+                    workView("Session \(n + 1) · \(a.work.rehearsal ? "rehearsal" : "completed") \(a.date.formatted(date: .abbreviated, time: .shortened)) · \(max(1, a.seconds / 60)) min", a.work, draft: false)
                 }
                 if let p = entry?.problem {
                     DisclosureGroup("Reference solution") {
@@ -207,6 +207,10 @@ struct GrindNoteView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 }
+            }
+            if w.rehearsal {
+                Text("Rehearsal: the notes and code below are Claude's model answers, written to be read out loud, not your own work.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if !w.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 CodeBlock(code: w.code, size: 13, copyable: true)
@@ -303,15 +307,18 @@ enum GrindNotes {
         guard let r = app.progress.data.grind[id] else { return "" }
         let title = app.content.problem(id)?.problem.title ?? id
         var out = ["## \(title)"]
-        if let d = r.draft, !d.isEmpty { out.append(work("Session \(r.history.count + 1), in progress", d)) }
+        if let d = r.draft, !d.isEmpty { out.append(work("Session \(r.history.count + 1), in progress\(d.rehearsal ? ", rehearsal" : "")", d)) }
         for (n, a) in r.history.enumerated().reversed() {
-            out.append(work("Session \(n + 1), completed \(a.date.formatted(date: .abbreviated, time: .shortened)), \(max(1, a.seconds / 60)) min", a.work))
+            out.append(work("Session \(n + 1), \(a.work.rehearsal ? "rehearsal" : "completed") \(a.date.formatted(date: .abbreviated, time: .shortened)), \(max(1, a.seconds / 60)) min", a.work))
         }
         return out.joined(separator: "\n\n")
     }
 
     private static func work(_ title: String, _ w: GrindWork) -> String {
         var out = ["### \(title)"]
+        if w.rehearsal {
+            out.append("_Rehearsal: the notes and code are Claude's model answers to read out loud, not the learner's own work. Don't grade them as the learner's._")
+        }
         if !w.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             out.append("```csharp\n\(w.code)\n```")
         }

@@ -73,6 +73,26 @@ sealed class SettingsWindow : Window
         }
         _page.Children.Add(themes);
 
+        var sizeName = Ui.Text(Settings.TextSizeNames[App.Settings.TextSize], 13, wrap: false);
+        sizeName.VerticalAlignment = VerticalAlignment.Center;
+        sizeName.Margin = new Thickness(12, 0, 0, 0);
+        var size = new Slider
+        {
+            Minimum = 0, Maximum = Settings.TextSizeNames.Length - 1, Value = App.Settings.TextSize,
+            IsSnapToTickEnabled = true, TickFrequency = 1, TickPlacement = System.Windows.Controls.Primitives.TickPlacement.BottomRight,
+            Width = 240, VerticalAlignment = VerticalAlignment.Center,
+        };
+        size.ValueChanged += (_, _) =>
+        {
+            App.Settings.TextSize = (int)Math.Round(size.Value);
+            App.Store.Save();
+            sizeName.Text = Settings.TextSizeNames[App.Settings.TextSize];
+            AlgoReps.Windows.App.ApplyTextSize(App.Settings.TextSize);
+        };
+        _page.Children.Add(Ui.Text("Text size", 13, FontWeights.SemiBold).Margin(0, 10, 0, 2));
+        _page.Children.Add(Ui.Line(size, sizeName));
+        _page.Children.Add(Ui.Caption("Every word in the app, code included, grows with this."));
+
         _page.Children.Add(Ui.Heading("Run (F5)").Margin(0, 18, 0, 4));
         _page.Children.Add(Ui.Caption(CSharpRunner.DotnetPath() is { } dotnet
             ? $".NET SDK found at {dotnet}."

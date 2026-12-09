@@ -106,6 +106,70 @@ public static class Prompts
         ["additionalProperties"] = false,
     };
 
+    /// Rehearsal mode: asks for a model answer to read out loud for every step (answered as
+    /// JSON, see the schema). The editor will hold the reference solution, so the narration
+    /// and the trace must match that code.
+    public static string RehearsalAsk()
+    {
+        var list = string.Join("\n", Steps.Talk.Select((s, i) => $"{i + 1}. {s.Title}: {s.Detail}"));
+        return $"""
+            Rehearsal: I haven't worked this problem. Instead of judging me, write what I should say out loud for every step below, so I can read it aloud and learn the shape of a good interview answer. I have the reference solution open, and my editor will contain exactly that code, so talk about that code: its variable names, its loops and its conditions.
+
+            For each step, "say" is the script, in the first person, in plain spoken sentences a candidate would actually say (no markdown, no code blocks; a variable or method name in words is fine): steps 1 to 6 and 9 to 10 in two to four sentences each; step 7 in four to eight sentences, walking through the reference code top to bottom and saying what each variable holds and why each loop or condition is there; step 8 in three to six sentences, tracing the given example through that code with the actual values. The clarifying questions in step 2 should be the ones that matter for this problem, with the answer I would assume. The cost in steps 6 and 10 must match the reference solution's.
+
+            "why" is one or two sentences, at most 40 words, on what the interviewer is listening for in this step and what would lose points.
+
+            Steps:
+            {list}
+            """;
+    }
+
+    /// Rehearsal, one step at a time: the same script and "why" for a single step (answered
+    /// as JSON with the same schema, holding just that step).
+    public static string RehearsalStepAsk(int number)
+    {
+        var (step, detail) = Steps.Talk[number - 1];
+        var length = number switch
+        {
+            7 => "four to eight sentences, walking through the reference code top to bottom and saying what each variable holds and why each loop or condition is there",
+            8 => "three to six sentences, tracing the given example through the reference code with the actual values",
+            2 => "two to four sentences: the clarifying questions that matter for this problem, each with the answer I would assume",
+            6 or 10 => "two to four sentences; the cost must match the reference solution's",
+            _ => "two to four sentences",
+        };
+        return $"""
+            Rehearsal: I haven't worked this problem. Instead of judging me, write what I should say out loud for step {number}, "{step}": {detail}
+
+            I have the reference solution open and I'm learning the shape of a good interview answer, so talk about that code: its variable names, its loops and its conditions. "say" is the script, in the first person, in plain spoken sentences a candidate would actually say (no markdown, no code blocks; a variable or method name in words is fine), in {length}. "why" is one or two sentences, at most 40 words, on what the interviewer is listening for in this step and what would lose points. Return only step {number}.
+            """;
+    }
+
+    public static JsonObject RehearsalSchema() => new()
+    {
+        ["type"] = "object",
+        ["properties"] = new JsonObject
+        {
+            ["steps"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["items"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["number"] = new JsonObject { ["type"] = "integer" },
+                        ["say"] = new JsonObject { ["type"] = "string" },
+                        ["why"] = new JsonObject { ["type"] = "string" },
+                    },
+                    ["required"] = new JsonArray("number", "say", "why"),
+                    ["additionalProperties"] = false,
+                },
+            },
+        },
+        ["required"] = new JsonArray("steps"),
+        ["additionalProperties"] = false,
+    };
+
     /// The user message asking for an interviewer's review of the finished code.
     public static string ReviewAsk(string editor) => $"""
         I'm done. Review my code as a senior interviewer would. In at most 150 words: say whether it would compile and give correct results, with the time and space cost. Then list each real bug with the line it is on and the fix, and any edge case it misses. If it is correct, say so in one line and name the one follow-up question an interviewer would most likely ask.

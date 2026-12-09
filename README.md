@@ -75,13 +75,21 @@ named the pattern, traced your code and checked edge cases. Grind practises all 
 of the built-in snippets for arrays, lists, dictionaries, sets, stacks and queues, strings,
 LINQ and recursion. What you type there is kept.
 
+**Rehearsal mode**, for a problem you've never seen: one button has Claude write what to say
+out loud for all 10 steps into the editor as numbered notes, with the reference solution under
+step 7, and under each step a line on what the interviewer is listening for. Read it aloud,
+then ask about any detail. **Show me what to say** on a single step does the same one step at
+a time, so you can think first and get spoon-fed only where you're stuck. Rehearsals are
+marked as such in the notebook, so they're never graded as your own work.
+
 Hints and full solutions (with a trace and the complexity reasoning) are one click away, but
-only when you ask for them. Claude is told not to give away the pattern until you have seen
-the hint. A timer (with pause) keeps you honest.
+only when you ask for them, and the hint toggles off again. Claude is told not to give away
+the pattern until you have seen the hint. A timer (with pause) keeps you honest. A **Text
+size** slider in Settings makes every word in the app bigger, code included.
 
 **A plan for the days you have**
 
-![The Grind list: interview date, today's problems and progress](docs/screenshots/grind-plan.png)
+![The Grind list on the Mac: the optional interview date, the next problem, and today's problems](docs/screenshots/grind-plan.png)
 
 The interview date is optional. Without one, Grind gives you a 14-day plan, about six
 problems a day, taken from every topic in turn so it still covers hash maps, sliding

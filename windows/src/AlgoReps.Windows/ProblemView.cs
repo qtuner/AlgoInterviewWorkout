@@ -44,6 +44,11 @@ sealed class ProblemView : Grid
     string? _reviewError;
     bool _running;
     RunResult? _runResult;
+    /// The hint card is on screen (a toggle; Work.Hinted only records that it was ever seen).
+    bool _showHint;
+    bool _rehearsing;
+    string? _rehearsalError;
+    readonly HashSet<int> _showing = [];
     (string Before, string After)? _notesUndo;
 
     // Clock
@@ -215,6 +220,50 @@ sealed class ProblemView : Grid
         RenderSteps();
     }
 
+    /// Rehearsal mode: Claude writes every step's script into the editor, over the reference
+    /// solution. Asks first when there is work to replace.
+    async void Rehearse()
+    {
+        if (_rehearsing || App.Claude is null) return;
+        if (!GrindWork.IsBlank(Work.Code) || Work.Steps.Count > 0)
+        {
+            var answer = MessageBox.Show(
+                "Rehearsal mode rewrites the editor and every step with Claude's model answers. Your notes and verdicts here are replaced. Earlier completed sessions are kept.",
+                "Replace what's in the editor?", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+        }
+        _rehearsing = true;
+        _rehearsalError = null;
+        RenderBar();
+        RenderSteps();
+        await Ask(c => _session.RehearseAsync(c), e => _rehearsalError = e);
+        _rehearsing = false;
+        if (_rehearsalError is null)
+        {
+            _finished = false;
+            _notesUndo = null;
+            _runResult = null;
+            _expanded.Clear();
+            for (var i = 0; i < Steps.Talk.Count; i++) _expanded.Add(i);
+            ShowCode();
+        }
+        RenderAll();
+    }
+
+    /// "Show me what to say": one step of the rehearsal at a time.
+    async void ShowMe(int i)
+    {
+        if (_showing.Contains(i) || App.Claude is null) return;
+        _showing.Add(i);
+        RenderSteps();
+        await Ask(c => _session.RehearseStepAsync(c, i), e => { if (e is null) _stepErrors.Remove(i); else _stepErrors[i] = e; });
+        _showing.Remove(i);
+        if (!_stepErrors.ContainsKey(i)) ShowCode();
+        _expanded.Add(i);
+        RenderSteps();
+        RenderStatement();
+    }
+
     async void AskFollowUp(List<Message> thread, string question, Action render)
     {
         if (question.Trim().Length == 0) return;
@@ -241,10 +290,13 @@ sealed class ProblemView : Grid
     void RenderSteps()
     {
         _steps.Children.Clear();
-        _steps.Children.Add(Ui.Heading("What to say", 17));
-        _steps.Children.Add(Ui.Caption(App.Claude is null
+        _steps.Children.Add(Ui.Heading(Work.Rehearsal ? "What to say: rehearsal" : "What to say", 17));
+        _steps.Children.Add(Ui.Caption(Work.Rehearsal
+            ? "Each step's script is in the editor as a numbered note. Read it out loud. Under each step is what the interviewer is listening for; ask about any detail below it."
+            : App.Claude is null
             ? "Write each step in the editor as notes or comments, then tick it. Connect Claude in Settings to have each step judged like an interviewer would."
             : "Write each step in the editor, as notes or comments, then check it: Claude reads the editor and judges that step like an interviewer.").Margin(0, 2, 0, 8));
+        if (_rehearsalError is { } rehearsalError) _steps.Children.Add(Ui.Text(rehearsalError, 12, color: Ui.Bad));
         if (App.Claude is not null)
         {
             var all = Ui.Button(_checkingAll ? "Checking all steps…" : "Check all steps", CheckAll, primary: true,
@@ -309,9 +361,18 @@ sealed class ProblemView : Grid
             ? (s is { Ticked: true } ? "Untick" : "Tick")
             : _checking.Contains(i) ? "Checking…" : s?.Feedback is null ? "Check" : "Check again";
         var check = Ui.Button(checkLabel, () => CheckStep(i));
-        check.IsEnabled = !_checking.Contains(i) && !_checkingAll;
+        check.IsEnabled = !_checking.Contains(i) && !_checkingAll && !_showing.Contains(i);
         check.Padding = new Thickness(10, 3, 10, 3);
-        body.Children.Add(Ui.Line(check).Margin(0, 6, 0, 2));
+        var actions = Ui.Line(check).Margin(0, 6, 0, 2);
+        if (App.Claude is not null)
+        {
+            var show = Ui.Button(_showing.Contains(i) ? "Writing…" : "Show me what to say", () => ShowMe(i),
+                                 tooltip: "Claude writes this one step's script into the editor, with why the interviewer wants to hear it");
+            show.IsEnabled = !_showing.Contains(i) && !_checking.Contains(i) && !_rehearsing;
+            show.Padding = new Thickness(10, 3, 10, 3);
+            actions.Children.Add(show);
+        }
+        body.Children.Add(actions);
 
         if (s?.Feedback is not null || s?.Verdict is not null)
         {
@@ -399,7 +460,7 @@ sealed class ProblemView : Grid
         _statement.Children.Clear();
         _statement.Children.Add(Ui.Caption(P.Difficulty + (P.Source is { } src ? " · " + src : "")));
         _statement.Children.Add(Ui.Selectable(Prose.Display(P.Prompt, App.TopicTitle), size: 15).Margin(0, 4, 0, 0));
-        if (Work.Hinted)
+        if (_showHint)
         {
             var hint = Ui.Stack(Ui.Text("Hint", 13, FontWeights.SemiBold, Ui.Warn), Ui.Selectable(Prose.Display(P.Insight, App.TopicTitle), size: 14));
             _statement.Children.Add(Ui.Card(hint, 0).Margin(0, 10, 0, 0));
@@ -576,8 +637,20 @@ sealed class ProblemView : Grid
     {
         _bar.Children.Clear();
         var right = Ui.Line();
-        if (!Work.Hinted)
-            right.Children.Add(Ui.Button("Hint", () => { Work.Hinted = true; _session.Save(); RenderStatement(); RenderBar(); }, tooltip: "The key idea, without code"));
+        if (App.Claude is not null && !_finished)
+        {
+            var rehearse = Ui.Button(_rehearsing ? "Writing the rehearsal…" : "Rehearsal mode", Rehearse,
+                tooltip: "Claude fills every step with what to say out loud and puts the reference solution in the editor. Read it aloud, then ask about any step.");
+            rehearse.IsEnabled = !_rehearsing;
+            right.Children.Add(rehearse);
+        }
+        right.Children.Add(Ui.Button(_showHint ? "Hide the hint" : "Hint", () =>
+        {
+            _showHint = !_showHint;
+            if (_showHint && !Work.Hinted) { Work.Hinted = true; _session.Save(); }
+            RenderStatement();
+            RenderBar();
+        }, tooltip: _showHint ? "Hide the key idea again" : "The key idea, without code"));
         right.Children.Add(Ui.Button(Work.SawSolution ? "Hide the solution" : "Show the solution", () =>
         {
             Work.SawSolution = !Work.SawSolution;
